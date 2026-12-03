@@ -17,6 +17,7 @@ A real-time collaborative kanban board. No accounts, no setup - just create a bo
 - 📋 **30+ templates** - retro, lean coffee, DAKI, SWOT, sailboat, starfish, and more
 - 🎨 **Customizable** - dark/light themes, board backgrounds (solids, gradients, patterns, custom images)
 - 📤 **Export** - Markdown, plain text, CSV, or JSON
+- 🔗 **Board series** - "Start next board" creates a linked board with the same columns and settings but no cards, "Link to previous board" connects an existing board, and Previous/Next buttons page between them
 
 ### Add, group, vote, discuss
 
