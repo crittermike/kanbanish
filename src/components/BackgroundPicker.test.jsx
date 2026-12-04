@@ -12,8 +12,8 @@ const renderPicker = (props = {}) => {
     onSetCustomBackground: vi.fn(),
     onSetCustomBackgroundSize: vi.fn()
   };
-  render(<BackgroundPicker currentBackgroundId="none" {...handlers} {...props} />);
-  return handlers;
+  const { container } = render(<BackgroundPicker currentBackgroundId="none" {...handlers} {...props} />);
+  return { ...handlers, container };
 };
 
 const openCustomTab = () => fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
@@ -94,6 +94,9 @@ describe('BackgroundPicker', () => {
       openCustomTab();
 
       const input = screen.getByPlaceholderText('Paste image URL...');
+      // type="url" inputs strip surrounding whitespace before onChange sees it;
+      // switch to text so the component's own trimming is what gets exercised.
+      input.setAttribute('type', 'text');
       fireEvent.change(input, { target: { value: '  https://x/y.png  ' } });
       const apply = screen.getByRole('button', { name: 'Apply' });
       expect(apply).toBeEnabled();
@@ -105,7 +108,7 @@ describe('BackgroundPicker', () => {
     });
 
     test('shows sizing controls and preview for an active custom background', () => {
-      const { onSetCustomBackgroundSize } = renderPicker({
+      const { onSetCustomBackgroundSize, container } = renderPicker({
         currentBackgroundId: 'custom',
         customBackgroundCss: 'url(https://x/y.png)'
       });
@@ -113,12 +116,32 @@ describe('BackgroundPicker', () => {
 
       expect(screen.queryByText('No custom background')).not.toBeInTheDocument();
       expect(screen.getByText('Image sizing')).toBeInTheDocument();
+      expect(container.querySelector('.bg-picker-custom-preview-image')).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: 'Tile' }));
       fireEvent.click(screen.getByRole('button', { name: 'Cover' }));
       fireEvent.click(screen.getByRole('button', { name: 'Stretch' }));
 
       expect(onSetCustomBackgroundSize.mock.calls).toEqual([['tile'], ['cover'], ['stretch']]);
+    });
+
+    test.each([
+      ['tile', 'auto', 'repeat', 'top left'],
+      ['cover', 'cover', 'no-repeat', 'center'],
+      ['stretch', '100% 100%', 'no-repeat', 'center']
+    ])('sizes the preview for %s', (size, backgroundSize, backgroundRepeat, backgroundPosition) => {
+      const { container } = renderPicker({
+        currentBackgroundId: 'custom',
+        customBackgroundCss: 'url(https://x/y.png)',
+        customBackgroundSize: size
+      });
+      openCustomTab();
+
+      expect(container.querySelector('.bg-picker-custom-preview-image')).toHaveStyle({
+        backgroundSize,
+        backgroundRepeat,
+        backgroundPosition
+      });
     });
 
     test('hides sizing controls when the custom background is not active', () => {
