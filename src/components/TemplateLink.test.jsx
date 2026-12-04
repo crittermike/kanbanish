@@ -23,31 +23,40 @@ describe('TemplateLink', () => {
 
   it('creates the board in place on a plain left click', () => {
     const { onSelect, link } = renderLink();
-    const notPrevented = fireEvent.click(link, { button: 0 });
-    expect(notPrevented).toBe(false);
+    const defaultAllowed = fireEvent.click(link, { button: 0 });
+    expect(defaultAllowed).toBe(false);
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith(template);
   });
 
   it.each([
     ['middle click', { button: 1 }],
-    ['right click', { button: 2 }],
     ['meta click', { button: 0, metaKey: true }],
     ['ctrl click', { button: 0, ctrlKey: true }],
     ['shift click', { button: 0, shiftKey: true }],
     ['alt click', { button: 0, altKey: true }]
   ])('leaves a %s to the browser', (_label, init) => {
     const { onSelect, link } = renderLink();
-    const notPrevented = fireEvent.click(link, init);
-    expect(notPrevented).toBe(true);
+    const defaultAllowed = fireEvent.click(link, init);
+    expect(defaultAllowed).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('leaves a right click to the browser', () => {
+    // React drops right-button click events before onClick, so call the handler directly.
+    const onSelect = vi.fn();
+    const preventDefault = vi.fn();
+    const element = TemplateLink({ template, onSelect, children: 'Retrospective' });
+    element.props.onClick({ button: 2, preventDefault });
+    expect(preventDefault).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
   });
 
   it('prevents navigation without selecting when disabled', () => {
     const { onSelect, link } = renderLink({ disabled: true });
     expect(link).toHaveAttribute('aria-disabled', 'true');
-    const notPrevented = fireEvent.click(link, { button: 0 });
-    expect(notPrevented).toBe(false);
+    const defaultAllowed = fireEvent.click(link, { button: 0 });
+    expect(defaultAllowed).toBe(false);
     expect(onSelect).not.toHaveBeenCalled();
   });
 });
