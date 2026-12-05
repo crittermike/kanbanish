@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../../context/BoardContext';
 import CardDetailModal from './CardDetailModal';
@@ -132,13 +132,13 @@ describe('CardDetailModal', () => {
     useBoardContext.mockReturnValue(baseContext);
   });
 
-  const renderModal = (onClose = vi.fn()) => render(
+  const renderModal = (onClose = vi.fn(), onNavigateCard = vi.fn()) => render(
     <CardDetailModal
       isOpen={true}
       onClose={onClose}
       cardId="card-1"
       columnId="col-1"
-      onNavigateCard={vi.fn()}
+      onNavigateCard={onNavigateCard}
       cardList={[
         { cardId: 'card-1', columnId: 'col-1' },
         { cardId: 'card-2', columnId: 'col-1' }
@@ -184,8 +184,8 @@ describe('CardDetailModal', () => {
       expect(options).toEqual(['Started', 'To improve']);
     });
 
-    it('moves the card with moveCard and closes the modal', () => {
-      const moveCard = vi.fn();
+    it('moves the card with moveCard and closes the modal', async () => {
+      const moveCard = vi.fn().mockResolvedValue();
       const onClose = vi.fn();
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
       renderModal(onClose);
@@ -193,7 +193,31 @@ describe('CardDetailModal', () => {
       fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
 
       expect(moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-2', null);
-      expect(onClose).toHaveBeenCalled();
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
+    it('keeps the modal open and reports the error when the move fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const moveCard = vi.fn().mockRejectedValue(new Error('permission denied'));
+      const onClose = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      renderModal(onClose);
+
+      fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not move the card');
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('does not page to another card when arrow keys are used in the picker', () => {
+      const onNavigateCard = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal(vi.fn(), onNavigateCard);
+
+      fireEvent.keyDown(getMoveSelect(), { key: 'ArrowRight' });
+      fireEvent.keyDown(getMoveSelect(), { key: 'ArrowLeft' });
+
+      expect(onNavigateCard).not.toHaveBeenCalled();
     });
 
     it('is enabled when the steps are not running', () => {

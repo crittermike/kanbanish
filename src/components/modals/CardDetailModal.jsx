@@ -159,10 +159,20 @@ const CardDetailModal = ({
     .map(([colId, colData]) => ({ id: colId, title: colData?.title || 'Untitled column' })),
   [columns, columnId]);
 
-  const handleMoveCard = useCallback((e) => {
+  const [moveError, setMoveError] = useState(null);
+  useEffect(() => setMoveError(null), [cardId, columnId]);
+
+  const handleMoveCard = useCallback(async (e) => {
     const targetColumnId = e.target.value;
     if (!canMoveCard || !targetColumnId || !moveCard) return;
-    moveCard(cardId, columnId, targetColumnId, null);
+    setMoveError(null);
+    try {
+      await moveCard(cardId, columnId, targetColumnId, null);
+    } catch (error) {
+      console.error('Error moving card:', error);
+      setMoveError('Could not move the card. Please try again.');
+      return;
+    }
     onClose();
   }, [canMoveCard, moveCard, cardId, columnId, onClose]);
 
@@ -268,7 +278,7 @@ const CardDetailModal = ({
   }, [cardId, columnId, setShowEmojiPicker, cardData?.description]);
 
   const handleKeyDown = useCallback((e) => {
-    const isInInput = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
+    const isInInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
     if (e.key === 'Escape') {
       if (isEditingContent) {
         e.stopPropagation();
@@ -611,6 +621,9 @@ const CardDetailModal = ({
                 </label>
                 {moveDisabledReason && (
                   <p id="card-detail-move-reason" className="card-detail-move-reason">{moveDisabledReason}</p>
+                )}
+                {moveError && (
+                  <p className="card-detail-move-reason card-detail-move-error" role="alert">{moveError}</p>
                 )}
               </>
             )}

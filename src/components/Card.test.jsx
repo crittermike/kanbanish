@@ -781,4 +781,25 @@ describe('Card Component', () => {
     // Verify the vote was NOT recorded (set was not called)
     expect(set).not.toHaveBeenCalled();
   });
+  test('Open card details button opens the detail view even during Grouping', () => {
+    useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'GROUPING' });
+    const onExpandCard = vi.fn();
+    render(<Card {...mockProps} onExpandCard={onExpandCard} />);
+
+    fireEvent.click(screen.getByTestId('card-content'));
+    expect(onExpandCard).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open card details' }));
+    expect(onExpandCard).toHaveBeenCalledWith('card123', 'column1');
+  });
+
+  test('Open card details is the only hover action during Add', () => {
+    useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'CREATION' });
+    render(<Card {...mockProps} onExpandCard={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'Open card details' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit card' })).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Toggle comments')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add reaction' })).not.toBeInTheDocument();
+  });
 });
