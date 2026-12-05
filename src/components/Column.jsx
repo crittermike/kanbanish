@@ -115,11 +115,19 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   // Save column title
   const saveColumnTitle = () => {
     if (boardId) {
+      const trimmedTitle = title.trim();
+      if (!trimmedTitle) {
+        setTitle(columnData.title || 'New Column');
+        setIsEditing(false);
+        return;
+      }
+      setTitle(trimmedTitle);
+
       // Create a direct reference to the title path
       const titlePath = `boards/${boardId}/columns/${columnId}/title`;
       const titleRef = ref(database, titlePath);
 
-      set(titleRef, title)
+      set(titleRef, trimmedTitle)
         .then(() => {
           // Column title updated successfully
           setIsEditing(false);
