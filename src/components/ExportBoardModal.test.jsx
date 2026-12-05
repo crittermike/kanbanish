@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import ExportBoardModal from './modals/ExportBoardModal';
 
@@ -58,8 +58,10 @@ const mockBoardContext = {
   }
 };
 
+let boardContext = mockBoardContext;
+
 vi.mock('../context/BoardContext', () => ({
-  useBoardContext: () => mockBoardContext,
+  useBoardContext: () => boardContext,
   DEFAULT_BOARD_TITLE: 'My Board'
 }));
 // Mock the NotificationContext
@@ -83,6 +85,21 @@ describe('ExportBoardModal with Card Grouping', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  test('renders nothing when closed', () => {
+    const { container } = render(<ExportBoardModal {...mockProps} isOpen={false} />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('default markdown preview has the board title and column headings', () => {
+    render(<ExportBoardModal {...mockProps} />);
+
+    const content = screen.getByRole('textbox').value;
+    expect(content.startsWith('# Test Board\n')).toBe(true);
+    expect(content).toContain('## To Do');
   });
 
   test('includes groups in markdown export', () => {
@@ -224,6 +241,69 @@ describe('ExportBoardModal - CSV format', () => {
   });
 });
 
+describe('ExportBoardModal - CSV rows and escaping', () => {
+  const HEADER = 'Column,Group,Card,Votes,Tags,Comments,Reactions';
+
+  const renderCsv = () => {
+    render(<ExportBoardModal isOpen={true} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('radio', { name: /csv/i }));
+    return screen.getByRole('textbox').value;
+  };
+
+  beforeEach(() => {
+    boardContext = { boardTitle: 'Test Board', columns: {} };
+  });
+
+  afterEach(() => {
+    boardContext = mockBoardContext;
+  });
+
+  test('exports only the header row for an empty board', () => {
+    expect(renderCsv()).toBe(HEADER);
+  });
+
+  test('exports grouped cards before ungrouped cards, with columns in ID order', () => {
+    boardContext.columns = {
+      b_second: {
+        title: 'Second',
+        cards: {
+          card3: { content: 'Third card', votes: 0 }
+        }
+      },
+      a_first: {
+        title: 'First',
+        cards: {
+          loose: { content: 'Loose card', votes: 1 },
+          grouped: { content: 'Grouped card', votes: 2, groupId: 'g1' }
+        },
+        groups: {
+          g1: { name: 'Theme', cardIds: ['grouped'] }
+        }
+      }
+    };
+
+    expect(renderCsv().split('\n')).toEqual([
+      HEADER,
+      'First,Theme,Grouped card,2,,,',
+      'First,,Loose card,1,,,',
+      'Second,,Third card,0,,,'
+    ]);
+  });
+
+  test('quotes and escapes fields containing commas, double quotes and newlines', () => {
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: {
+          c1: { content: 'Hello, "world"\nnext line', votes: 0 }
+        }
+      }
+    };
+
+    expect(renderCsv()).toBe(`${HEADER}\nCol,,"Hello, ""world""\nnext line",0,,,`);
+  });
+});
+
 describe('ExportBoardModal - JSON format', () => {
   const mockProps = {
     isOpen: true,
@@ -361,6 +441,23 @@ describe('ExportBoardModal - format selector UI', () => {
     fireEvent.click(copyButton);
 
     expect(mockWriteText).toHaveBeenCalled();
+  });
+
+  test('copy writes the preview text, then notifies and closes', async () => {
+    const mockWriteText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: { writeText: mockWriteText }
+    });
+
+    render(<ExportBoardModal {...mockProps} />);
+    fireEvent.click(screen.getByRole('radio', { name: /json/i }));
+    const preview = screen.getByRole('textbox').value;
+
+    fireEvent.click(screen.getByText('Copy to Clipboard'));
+
+    expect(mockWriteText).toHaveBeenCalledWith(preview);
+    await waitFor(() => expect(mockProps.onClose).toHaveBeenCalledTimes(1));
+    expect(mockShowNotification).toHaveBeenCalledWith('Copied to clipboard');
   });
 });
 
