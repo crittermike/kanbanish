@@ -97,7 +97,7 @@
 }
 
 .results-counter-btn:focus-visible {
-  outline: 2px solid var(--primary-color);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -135,19 +135,19 @@
   cursor: pointer;
 }
 
-.results-jump-item:hover,
-.results-jump-item:focus-visible {
+.results-jump-item:hover {
   background: var(--hover-bg);
-  outline: none;
 }
 
 .results-jump-item:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--primary-color);
+  background: var(--hover-bg);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .results-jump-item.current {
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--primary-color);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .results-jump-index {
