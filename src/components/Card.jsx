@@ -237,8 +237,10 @@ function Card({
     }
   }
 
-  // Never offer to copy text the viewer can't see (other people's cards during Add)
-  const contentHiddenFromViewer = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator;
+  // Never offer to copy text the viewer can't see (other people's cards during Add).
+  // Mirrors CardContent's explicit UID check, so legacy cards without createdBy stay hidden.
+  const viewerCreatedCard = !!cardData.createdBy && !!user?.uid && cardData.createdBy === user.uid;
+  const contentHiddenFromViewer = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !viewerCreatedCard;
 
   const copyCardText = async () => {
     try {

@@ -827,6 +827,19 @@ describe('Card Component', () => {
       expect(screen.queryByRole('button', { name: 'Copy card text' })).not.toBeInTheDocument();
     });
 
+    test('is not offered for hidden legacy cards without an author', () => {
+      useBoardContext.mockReturnValue({
+        ...mockBoardContext,
+        retrospectiveMode: true,
+        workflowPhase: 'CREATION'
+      });
+      const { createdBy: _createdBy, ...legacyCard } = mockCardData;
+      render(<Card {...mockProps} cardData={legacyCard} />);
+
+      expect(screen.getByRole('img', { name: 'Hidden card' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy card text' })).not.toBeInTheDocument();
+    });
+
     test('is offered for the viewer\'s own card during Add, without the other review tools', () => {
       useBoardContext.mockReturnValue({
         ...mockBoardContext,
