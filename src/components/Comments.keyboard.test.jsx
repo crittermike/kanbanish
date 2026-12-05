@@ -62,4 +62,15 @@ describe('Comments editor keyboard handling', () => {
     expect(onEditComment).toHaveBeenCalledWith('c1', 'Changed');
     expect(screen.queryByRole('textbox', { name: 'Edit comment' })).not.toBeInTheDocument();
   });
+
+  it('ignores Enter while an IME composition is in progress', () => {
+    const input = renderAndStartEditing();
+    fireEvent.change(input, { target: { value: 'へんしゅう' } });
+
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+
+    expect(onEditComment).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('へんしゅう');
+  });
 });

@@ -22,6 +22,10 @@ const CommentEditor = ({
       autoFocus
       aria-label="Edit comment"
       onKeyDown={e => {
+        // Enter or Escape during IME composition belongs to the IME
+        if (e.nativeEvent.isComposing || e.keyCode === 229) {
+          return;
+        }
         if (e.key === 'Enter' && editedComment.trim()) {
           saveComment();
         } else if (e.key === 'Escape') {
