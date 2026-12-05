@@ -61,8 +61,8 @@ vi.mock('../utils/boardUtils', () => ({
 
 vi.mock('firebase/database', () => ({
   ref: vi.fn((_db, path) => ({ path })),
-  set: vi.fn().mockResolvedValue(),
-  remove: vi.fn().mockResolvedValue()
+  set: vi.fn().mockResolvedValue(undefined),
+  remove: vi.fn().mockResolvedValue(undefined)
 }));
 
 vi.mock('../utils/firebase', () => ({
@@ -166,46 +166,6 @@ const mockProps = {
     expect(columnEl).toContainElement(formEl);
   });
 
-  describe('pasting a list', () => {
-    const paste = (text) => {
-      fireEvent.click(screen.getByRole('button', { name: /add card/i }));
-      const textarea = screen.getByPlaceholderText('Enter card content...');
-      fireEvent.paste(textarea, { clipboardData: { getData: () => text } });
-      fireEvent.change(textarea, { target: { value: text } });
-      return textarea;
-    };
-
-    test('a multi-line paste adds one card per line', async () => {
-      render(<Column {...mockProps} />);
-      paste('- One\n- Two\n\n- Three');
-
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add 3 cards' })));
-
-      expect(addCards).toHaveBeenCalledWith('board1', 'col1', ['One', 'Two', 'Three'], { uid: 'user1' }, undefined, undefined);
-      expect(addCard).not.toHaveBeenCalled();
-    });
-
-    test('"Add as 1" keeps a multi-line paste as a single card', async () => {
-      render(<Column {...mockProps} />);
-      paste('One\nTwo');
-
-      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add as 1' })));
-
-      expect(addCard).toHaveBeenCalledWith('board1', 'col1', 'One\nTwo', { uid: 'user1' }, undefined, undefined);
-      expect(addCards).not.toHaveBeenCalled();
-    });
-
-    test('a single-line paste behaves as before', async () => {
-      render(<Column {...mockProps} />);
-      const textarea = paste('Just one');
-
-      expect(screen.queryByRole('button', { name: 'Add as 1' })).not.toBeInTheDocument();
-      await act(async () => fireEvent.keyDown(textarea, { key: 'Enter' }));
-
-      expect(addCard).toHaveBeenCalledWith('board1', 'col1', 'Just one', { uid: 'user1' }, undefined, undefined);
-    });
-  });
-
   describe('editing the title', () => {
     const startEditing = (value) => {
       fireEvent.click(screen.getByTitle('Click to edit column title'));
@@ -213,6 +173,23 @@ const mockProps = {
       fireEvent.change(input, { target: { value } });
       return input;
     };
+
+    test('does not save a whitespace-only title and restores the original', () => {
+      render(<Column {...mockProps} />);
+      fireEvent.keyDown(startEditing('   '), { key: 'Enter' });
+
+      expect(set).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox', { name: 'Column title' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /test column/i })).toBeInTheDocument();
+    });
+
+    test('saves the trimmed title', async () => {
+      render(<Column {...mockProps} />);
+      fireEvent.keyDown(startEditing('  New name  '), { key: 'Enter' });
+
+      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'New name');
+      expect(await screen.findByRole('button', { name: /new name/i })).toBeInTheDocument();
+    });
 
     test('Escape restores the saved title without saving', () => {
       render(<Column {...mockProps} />);
@@ -253,6 +230,65 @@ const mockProps = {
       await act(async () => fireEvent.blur(input));
 
       expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
+    });
+
+    describe.each([
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('during IME composition (%s)', (_label, composition) => {
+      test.each(['Enter', 'Escape'])('%s keeps the editor open without saving', (key) => {
+        const parentKeyDown = vi.fn();
+        render(<div onKeyDown={parentKeyDown}><Column {...mockProps} /></div>);
+        const input = startEditing('Renamed');
+
+        fireEvent.keyDown(input, { key, ...composition });
+
+        expect(screen.getByRole('textbox', { name: 'Column title' })).toHaveValue('Renamed');
+        expect(set).not.toHaveBeenCalled();
+        if (key === 'Escape') {
+          expect(parentKeyDown).not.toHaveBeenCalled();
+        }
+      });
+    });
+  });
+
+  describe('pasting a list', () => {
+    const paste = (text) => {
+      fireEvent.click(screen.getByRole('button', { name: /add card/i }));
+      const textarea = screen.getByPlaceholderText('Enter card content...');
+      fireEvent.paste(textarea, { clipboardData: { getData: () => text } });
+      fireEvent.change(textarea, { target: { value: text } });
+      return textarea;
+    };
+
+    test('a multi-line paste adds one card per line', async () => {
+      render(<Column {...mockProps} />);
+      paste('- One\n- Two\n\n- Three');
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add 3 cards' })));
+
+      expect(addCards).toHaveBeenCalledWith('board1', 'col1', ['One', 'Two', 'Three'], { uid: 'user1' }, undefined, undefined);
+      expect(addCard).not.toHaveBeenCalled();
+    });
+
+    test('"Add as 1" keeps a multi-line paste as a single card', async () => {
+      render(<Column {...mockProps} />);
+      paste('One\nTwo');
+
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add as 1' })));
+
+      expect(addCard).toHaveBeenCalledWith('board1', 'col1', 'One\nTwo', { uid: 'user1' }, undefined, undefined);
+      expect(addCards).not.toHaveBeenCalled();
+    });
+
+    test('a single-line paste behaves as before', async () => {
+      render(<Column {...mockProps} />);
+      const textarea = paste('Just one');
+
+      expect(screen.queryByRole('button', { name: 'Add as 1' })).not.toBeInTheDocument();
+      await act(async () => fireEvent.keyDown(textarea, { key: 'Enter' }));
+
+      expect(addCard).toHaveBeenCalledWith('board1', 'col1', 'Just one', { uid: 'user1' }, undefined, undefined);
     });
   });
 
