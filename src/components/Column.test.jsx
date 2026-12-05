@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { set } from 'firebase/database';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import { addCard, addCards } from '../utils/boardUtils';
@@ -56,6 +57,12 @@ vi.mock('../hooks/useOnClickOutside', () => ({
 vi.mock('../utils/boardUtils', () => ({
   addCard: vi.fn().mockResolvedValue('new-card'),
   addCards: vi.fn().mockResolvedValue(['new-1', 'new-2', 'new-3'])
+}));
+
+vi.mock('firebase/database', () => ({
+  ref: vi.fn((_db, path) => ({ path })),
+  set: vi.fn().mockResolvedValue(),
+  remove: vi.fn().mockResolvedValue()
 }));
 
 vi.mock('../utils/firebase', () => ({
@@ -196,6 +203,56 @@ const mockProps = {
       await act(async () => fireEvent.keyDown(textarea, { key: 'Enter' }));
 
       expect(addCard).toHaveBeenCalledWith('board1', 'col1', 'Just one', { uid: 'user1' }, undefined, undefined);
+    });
+  });
+
+  describe('editing the title', () => {
+    const startEditing = (value) => {
+      fireEvent.click(screen.getByTitle('Click to edit column title'));
+      const input = screen.getByRole('textbox', { name: 'Column title' });
+      fireEvent.change(input, { target: { value } });
+      return input;
+    };
+
+    test('Escape restores the saved title without saving', () => {
+      render(<Column {...mockProps} />);
+      const input = startEditing('Renamed');
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+      fireEvent.blur(input);
+
+      expect(screen.queryByRole('textbox', { name: 'Column title' })).not.toBeInTheDocument();
+      expect(screen.getByTitle('Click to edit column title')).toHaveTextContent('Test Column');
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    test('Escape does not reach parent handlers', () => {
+      const parentKeyDown = vi.fn();
+      render(<div onKeyDown={parentKeyDown}><Column {...mockProps} /></div>);
+      const input = startEditing('Renamed');
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(parentKeyDown).not.toHaveBeenCalled();
+    });
+
+    test('Enter saves the new title', async () => {
+      render(<Column {...mockProps} />);
+      const input = startEditing('Renamed');
+
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
+    });
+
+    test('blur after an earlier Escape still saves', async () => {
+      render(<Column {...mockProps} />);
+      fireEvent.keyDown(startEditing('Discarded'), { key: 'Escape' });
+      const input = startEditing('Renamed');
+
+      await act(async () => fireEvent.blur(input));
+
+      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
     });
   });
 
