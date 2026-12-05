@@ -826,5 +826,26 @@ describe('Card Component', () => {
       expect(screen.getByRole('img', { name: 'Hidden card' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Copy card text' })).not.toBeInTheDocument();
     });
+
+    test('is offered for the viewer\'s own card during Add, without the other review tools', () => {
+      useBoardContext.mockReturnValue({
+        ...mockBoardContext,
+        retrospectiveMode: true,
+        workflowPhase: 'CREATION'
+      });
+      render(<Card {...mockProps} cardData={{ ...mockCardData, createdBy: 'user123' }} />);
+
+      expect(screen.getByRole('button', { name: 'Copy card text' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Toggle comments' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add reaction' })).not.toBeInTheDocument();
+    });
+
+    test('is offered for cards inside a group, without the other review tools', () => {
+      render(<Card {...mockProps} groupId="group1" />);
+
+      expect(screen.getByRole('button', { name: 'Copy card text' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Edit card' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Toggle comments' })).not.toBeInTheDocument();
+    });
   });
 });

@@ -59,9 +59,18 @@
     background: linear-gradient(90deg, transparent, var(--card-bg) 24px);
 }
 
-/* Show the entire container on hover */
-.card:hover .card-hover-actions {
+/* On cards, keep the actions in the tab order (invisible until hover or keyboard focus) */
+.card .card-hover-actions {
     display: flex;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Show the entire container on hover or when an action has keyboard focus */
+.card:hover .card-hover-actions,
+.card:focus-within .card-hover-actions {
+    opacity: 1;
+    pointer-events: auto;
 }
 
 /* Individual buttons are shown by default within the visible container */
@@ -74,7 +83,8 @@
     display: none;
 }
 
-.card:hover .card-hover-actions .emoji-action {
+.card:hover .card-hover-actions .emoji-action,
+.card:focus-within .card-hover-actions .emoji-action {
     display: flex;
 }
 

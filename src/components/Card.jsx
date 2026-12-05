@@ -409,7 +409,7 @@ function Card({
                 retrospectiveMode={retrospectiveMode}
                 workflowPhase={workflowPhase}
               >
-                {reviewToolsVisible && (
+                {reviewToolsVisible ? (
                   <CardHoverActions
                     showEmojiPicker={showEmojiPicker}
                     setShowEmojiPicker={setShowEmojiPicker}
@@ -424,6 +424,22 @@ function Card({
                     showEmojiAction={reactionsVisible}
                     onEdit={toggleEditMode}
                     onCopy={contentHiddenFromViewer ? undefined : copyCardText}
+                  />
+                ) : !contentHiddenFromViewer && (
+                  // Copy stays available for visible cards during Add and inside groups,
+                  // where the other review tools are hidden
+                  <CardHoverActions
+                    showEmojiPicker={false}
+                    setShowEmojiPicker={setShowEmojiPicker}
+                    setShowComments={setShowComments}
+                    toggleComments={toggleComments}
+                    setEmojiPickerPosition={setEmojiPickerPosition}
+                    emojiPickerPosition={emojiPickerPosition}
+                    addReaction={addReaction}
+                    hasUserReactedWithEmoji={hasUserReactedWithEmoji}
+                    showEmojiAction={false}
+                    showCommentAction={false}
+                    onCopy={copyCardText}
                   />
                 )}
               </CardContent>
