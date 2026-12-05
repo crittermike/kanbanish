@@ -24,10 +24,13 @@ describe('emojiSearchData search', () => {
     expect(search('grinning face')[0]).toMatchObject({ emoji: '😀', rank: 0 });
   });
 
-  it('ranks exact matches before prefix, word-prefix and substring matches', () => {
-    const ranks = search('smile').map(result => result.rank);
-    expect(ranks[0]).toBe(0);
-    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+  it.each([
+    ['thumbs', THUMBS_UP, 1, 'prefix'],
+    ['popper', '🎉', 2, 'word prefix'],
+    ['rinning', '😀', 3, 'substring'],
+    ['smiling', '😀', 4, 'tag only']
+  ])('scores %j for %s at rank %i (%s)', (query, emoji, rank) => {
+    expect(search(query).find(result => result.emoji === emoji)).toMatchObject({ rank });
   });
 
   it.each(['thumbs up', 'thumbs_up', 'thumbs-up', '  Thumbs Up  '])(
