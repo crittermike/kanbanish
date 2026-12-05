@@ -48,6 +48,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   const [newGroupId, setNewGroupId] = useState(null);
   const columnRef = useRef(null);
   const typingTimeoutRef = useRef(null);
+  const cancelingTitleEditRef = useRef(false);
   const newCardTextareaRef = useRef(null);
 
   const emojiAC = useEmojiAutocomplete(newCardContent, setNewCardContent, newCardTextareaRef);
@@ -64,6 +65,13 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
       setTitle(columnData.title);
     }
   }, [columnData, isEditing, title]);
+
+  // A new edit starts with no pending cancel
+  useEffect(() => {
+    if (isEditing) {
+      cancelingTitleEditRef.current = false;
+    }
+  }, [isEditing]);
 
   // Hide add card form when card creation is no longer allowed
   useEffect(() => {
@@ -114,6 +122,11 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
 
   // Save column title
   const saveColumnTitle = () => {
+    // The blur that follows an Escape cancel must not save
+    if (cancelingTitleEditRef.current) {
+      cancelingTitleEditRef.current = false;
+      return;
+    }
     if (boardId) {
       const trimmedTitle = title.trim();
       if (!trimmedTitle) {
@@ -138,10 +151,21 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
     }
   };
 
-  // Handle key press (save on Enter)
-  const handleKeyPress = e => {
+  // Save on Enter, cancel on Escape
+  const handleTitleKeyDown = e => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+    }
+    // Enter or Escape during IME composition belongs to the IME
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      return;
+    }
     if (e.key === 'Enter') {
       saveColumnTitle();
+    } else if (e.key === 'Escape') {
+      cancelingTitleEditRef.current = true;
+      setTitle(columnData.title || 'New Column');
+      setIsEditing(false);
     }
   };
 
@@ -398,7 +422,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
             value={title}
             onChange={handleTitleChange}
             onBlur={saveColumnTitle}
-            onKeyPress={handleKeyPress}
+            onKeyDown={handleTitleKeyDown}
             className="column-title-input"
             autoFocus
             aria-label="Column title"

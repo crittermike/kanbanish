@@ -167,16 +167,16 @@ const mockProps = {
   });
 
   describe('editing the title', () => {
-    const editTitle = value => {
-      fireEvent.click(screen.getByRole('button', { name: /test column/i }));
+    const startEditing = (value) => {
+      fireEvent.click(screen.getByTitle('Click to edit column title'));
       const input = screen.getByRole('textbox', { name: 'Column title' });
       fireEvent.change(input, { target: { value } });
-      fireEvent.keyPress(input, { key: 'Enter', code: 'Enter', charCode: 13 });
+      return input;
     };
 
     test('does not save a whitespace-only title and restores the original', () => {
       render(<Column {...mockProps} />);
-      editTitle('   ');
+      fireEvent.keyDown(startEditing('   '), { key: 'Enter' });
 
       expect(set).not.toHaveBeenCalled();
       expect(screen.queryByRole('textbox', { name: 'Column title' })).not.toBeInTheDocument();
@@ -185,10 +185,70 @@ const mockProps = {
 
     test('saves the trimmed title', async () => {
       render(<Column {...mockProps} />);
-      editTitle('  New name  ');
+      fireEvent.keyDown(startEditing('  New name  '), { key: 'Enter' });
 
       expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'New name');
       expect(await screen.findByRole('button', { name: /new name/i })).toBeInTheDocument();
+    });
+
+    test('Escape restores the saved title without saving', () => {
+      render(<Column {...mockProps} />);
+      const input = startEditing('Renamed');
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+      fireEvent.blur(input);
+
+      expect(screen.queryByRole('textbox', { name: 'Column title' })).not.toBeInTheDocument();
+      expect(screen.getByTitle('Click to edit column title')).toHaveTextContent('Test Column');
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    test('Escape does not reach parent handlers', () => {
+      const parentKeyDown = vi.fn();
+      render(<div onKeyDown={parentKeyDown}><Column {...mockProps} /></div>);
+      const input = startEditing('Renamed');
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(parentKeyDown).not.toHaveBeenCalled();
+    });
+
+    test('Enter saves the new title', async () => {
+      render(<Column {...mockProps} />);
+      const input = startEditing('Renamed');
+
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
+    });
+
+    test('blur after an earlier Escape still saves', async () => {
+      render(<Column {...mockProps} />);
+      fireEvent.keyDown(startEditing('Discarded'), { key: 'Escape' });
+      const input = startEditing('Renamed');
+
+      await act(async () => fireEvent.blur(input));
+
+      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
+    });
+
+    describe.each([
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('during IME composition (%s)', (_label, composition) => {
+      test.each(['Enter', 'Escape'])('%s keeps the editor open without saving', (key) => {
+        const parentKeyDown = vi.fn();
+        render(<div onKeyDown={parentKeyDown}><Column {...mockProps} /></div>);
+        const input = startEditing('Renamed');
+
+        fireEvent.keyDown(input, { key, ...composition });
+
+        expect(screen.getByRole('textbox', { name: 'Column title' })).toHaveValue('Renamed');
+        expect(set).not.toHaveBeenCalled();
+        if (key === 'Escape') {
+          expect(parentKeyDown).not.toHaveBeenCalled();
+        }
+      });
     });
   });
 
