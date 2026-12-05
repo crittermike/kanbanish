@@ -1,4 +1,4 @@
-import { Check, FileText, Layers, Link2, Moon, MoreVertical, RotateCcw, Scissors, Share2 } from 'react-feather';
+import { Check, Command, FileText, Layers, Link2, Moon, MoreVertical, RotateCcw, Scissors, Share2 } from 'react-feather';
 import HeaderMenu from './HeaderMenu';
 
 const SORT_OPTIONS = [
@@ -6,12 +6,12 @@ const SORT_OPTIONS = [
   { byVotes: true, label: 'Most votes' },
 ];
 
-const MenuItem = ({ icon: Icon, label, onSelect, close, danger }) => (
+const MenuItem = ({ icon: Icon, label, onSelect, close, danger, restoreFocus = false }) => (
   <button
     role="menuitem"
     className={`header-menu-item${danger ? ' header-menu-item-danger' : ''}`}
     onClick={() => {
-      close(false);
+      close(restoreFocus);
       onSelect();
     }}
   >
@@ -38,6 +38,7 @@ const BoardActionsMenu = ({
   darkMode,
   onToggleDarkMode,
   onResetVotes,
+  onOpenShortcuts,
 }) => (
   <HeaderMenu
     className="board-actions-menu"
@@ -84,6 +85,10 @@ const BoardActionsMenu = ({
           <MenuItem icon={Scissors} label="Remove from series" onSelect={onUnlinkSeries} close={close} />
         )}
         <Separator />
+        {onOpenShortcuts && (
+          // Focus the trigger first so the dialog returns focus there on close
+          <MenuItem icon={Command} label="Keyboard shortcuts" onSelect={onOpenShortcuts} close={close} restoreFocus />
+        )}
         {/* Stays open so the theme change is visible */}
         <button
           role="menuitemcheckbox"

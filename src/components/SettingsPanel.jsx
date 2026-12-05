@@ -62,7 +62,8 @@ const SettingsPanel = ({
   nextBoardId,
   onStartNextBoard,
   onOpenLinkPrevious,
-  onUnlinkSeries
+  onUnlinkSeries,
+  onOpenShortcuts
 }) => {
   // Voting is always on while the steps are running
   const votingActive = votingEnabled || retrospectiveMode;
@@ -120,6 +121,7 @@ const SettingsPanel = ({
         onUnlinkSeries={onUnlinkSeries}
         inSeries={!!(previousBoardId || nextBoardId)}
         onResetVotes={votingActive ? resetAllVotes : null}
+        onOpenShortcuts={onOpenShortcuts}
       />
       <button
         id="settings-dropdown-button"
