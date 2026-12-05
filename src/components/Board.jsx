@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search } from 'react-feather';
 import { useBoardContext, DEFAULT_BOARD_TITLE } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
@@ -118,9 +118,40 @@ function Board({ onNavigateToBoard }) {
     setBoardTitle(newTitle);
   };
 
+  // Title as it was when editing started, restored on Escape
+  const savedBoardTitleRef = useRef(boardTitle);
+  const cancelingBoardTitleEditRef = useRef(false);
+
+  const handleBoardTitleFocus = () => {
+    savedBoardTitleRef.current = boardTitle;
+  };
+
   // Handle board title blur (update Firebase)
   const handleBoardTitleBlur = () => {
-    updateBoardTitle(boardTitle);
+    // The blur that follows an Escape cancel must not save
+    if (cancelingBoardTitleEditRef.current) {
+      cancelingBoardTitleEditRef.current = false;
+      return;
+    }
+    updateBoardTitle((boardTitle || '').trim());
+  };
+
+  // Save on Enter, revert on Escape
+  const handleBoardTitleKeyDown = e => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+    }
+    // Enter or Escape during IME composition belongs to the IME
+    if (e.nativeEvent.isComposing || e.keyCode === 229) {
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.currentTarget.blur();
+    } else if (e.key === 'Escape') {
+      cancelingBoardTitleEditRef.current = true;
+      setBoardTitle(savedBoardTitleRef.current);
+      e.currentTarget.blur();
+    }
   };
 
 
@@ -232,6 +263,8 @@ function Board({ onNavigateToBoard }) {
             boardTitle={boardTitle}
             handleBoardTitleChange={handleBoardTitleChange}
             handleBoardTitleBlur={handleBoardTitleBlur}
+            handleBoardTitleFocus={handleBoardTitleFocus}
+            handleBoardTitleKeyDown={handleBoardTitleKeyDown}
             previousBoardId={previousBoardId}
             nextBoardId={nextBoardId}
             onNavigateToBoard={onNavigateToBoard}

@@ -194,6 +194,68 @@ describe('Board Component', () => {
     expect(mockUpdateBoardTitle).toHaveBeenCalledWith('Updated Board Title');
   });
 
+  describe('board title keyboard editing', () => {
+    const renderWithTitle = (title, overrides) => {
+      useBoardContext.mockReturnValue({ ...mockContextValue, boardTitle: title, ...overrides });
+      return (
+        <DndProvider backend={HTML5Backend}>
+          <Board />
+        </DndProvider>
+      );
+    };
+
+    test('Enter saves the title', () => {
+      const updateBoardTitle = vi.fn();
+      render(renderWithTitle('Sprint 5', { updateBoardTitle }));
+      const input = screen.getByLabelText('Board title');
+      input.focus();
+
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(updateBoardTitle).toHaveBeenCalledWith('Sprint 5');
+      expect(input).not.toHaveFocus();
+    });
+
+    test('Escape restores the title from before editing without saving', () => {
+      const updateBoardTitle = vi.fn();
+      const setBoardTitle = vi.fn();
+      const { rerender } = render(renderWithTitle('Original', { updateBoardTitle, setBoardTitle }));
+      const input = screen.getByLabelText('Board title');
+      input.focus();
+      rerender(renderWithTitle('Half-typed edit', { updateBoardTitle, setBoardTitle }));
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(setBoardTitle).toHaveBeenCalledWith('Original');
+      expect(updateBoardTitle).not.toHaveBeenCalled();
+      expect(input).not.toHaveFocus();
+    });
+
+    test('Enter during IME composition does not save', () => {
+      const updateBoardTitle = vi.fn();
+      render(renderWithTitle('Sprint 5', { updateBoardTitle }));
+      const input = screen.getByLabelText('Board title');
+      input.focus();
+
+      fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });
+
+      expect(updateBoardTitle).not.toHaveBeenCalled();
+      expect(input).toHaveFocus();
+    });
+
+    test.each([
+      ['  Sprint 5  ', 'Sprint 5'],
+      ['   ', '']
+    ])('saves %j trimmed as %j', (typed, saved) => {
+      const updateBoardTitle = vi.fn();
+      render(renderWithTitle(typed, { updateBoardTitle }));
+
+      fireEvent.blur(screen.getByLabelText('Board title'));
+
+      expect(updateBoardTitle).toHaveBeenCalledWith(saved);
+    });
+  });
+
   test('handles copying share URL to clipboard', async () => {
     // Mock window.location
     const originalLocation = window.location;
