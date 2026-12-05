@@ -160,7 +160,7 @@
 .results-jump-votes {
   flex: 0 0 auto;
   min-width: 4.5em;
-  color: var(--primary-color);
+  color: var(--accent);
   font-size: 0.85rem;
 }
 

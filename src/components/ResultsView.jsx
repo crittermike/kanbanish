@@ -25,6 +25,9 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
   const wrapperRef = useRef(null);
   const toggleRef = useRef(null);
   const itemRefs = useRef([]);
+  const focusTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(focusTimerRef.current), []);
 
   const close = (returnFocus = true) => {
     setIsOpen(false);
@@ -42,7 +45,17 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
 
     const handlePointerDown = e => {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        const hadFocus = wrapperRef.current.contains(document.activeElement);
         setIsOpen(false);
+        if (hadFocus) {
+          // Clicking non-focusable background would otherwise drop focus on the document
+          focusTimerRef.current = setTimeout(() => {
+            const active = document.activeElement;
+            if (!active || active === document.body || !active.isConnected) {
+              toggleRef.current?.focus();
+            }
+          }, 0);
+        }
       }
     };
 
@@ -61,7 +74,10 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
     itemRefs.current[clamped]?.focus();
   };
 
-  const handleListKeyDown = e => {
+  const handleKeyDown = e => {
+    if (!isOpen) {
+      return;
+    }
     const focusedIndex = itemRefs.current.indexOf(document.activeElement);
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -85,13 +101,25 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
     }
   };
 
+  // Tabbing out of the counter and list dismisses it, so it never lingers without keyboard control
+  const handleBlur = e => {
+    if (isOpen && e.relatedTarget && !wrapperRef.current?.contains(e.relatedTarget)) {
+      setIsOpen(false);
+    }
+  };
+
   const handleSelect = index => {
     onSelect(index);
     close();
   };
 
   return (
-    <div className="results-jump" ref={wrapperRef}>
+    <div
+      className="results-jump"
+      ref={wrapperRef}
+      onKeyDown={handleKeyDown}
+      onBlur={handleBlur}
+    >
       <button
         ref={toggleRef}
         type="button"
@@ -112,7 +140,6 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
           id="results-jump-list"
           className="results-jump-list"
           aria-label="Discussion items"
-          onKeyDown={handleListKeyDown}
         >
           {items.map((item, index) => {
             const label = getItemLabel(item);

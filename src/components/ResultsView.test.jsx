@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import ResultsView from './ResultsView';
@@ -224,6 +224,46 @@ describe('ResultsView', () => {
 
       openList();
       fireEvent.mouseDown(document.body);
+
+      expect(screen.queryByRole('list', { name: 'Discussion items' })).not.toBeInTheDocument();
+    });
+
+    it('returns focus to the counter when an outside click would leave it on the document', async () => {
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult: vi.fn() });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const list = openList();
+      expect(within(list).getAllByRole('button')[0]).toHaveFocus();
+      fireEvent.mouseDown(document.body);
+
+      await waitFor(() => expect(screen.getByRole('button', { name: /Item 1 of 2/ })).toHaveFocus());
+    });
+
+    it('keeps handling Escape and navigation keys when focus is back on the counter', () => {
+      const goToResult = vi.fn();
+      const navigateResults = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult, navigateResults });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      openList();
+      const counter = screen.getByRole('button', { name: /Item 1 of 2/ });
+      counter.focus();
+      fireEvent.keyDown(counter, { key: 'ArrowRight' });
+      fireEvent.keyDown(counter, { key: 'End' });
+      expect(navigateResults).not.toHaveBeenCalled();
+      expect(goToResult).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(counter, { key: 'Escape' });
+      expect(screen.queryByRole('list', { name: 'Discussion items' })).not.toBeInTheDocument();
+    });
+
+    it('closes when focus leaves the counter and list', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult: vi.fn() });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const list = openList();
+      const entries = within(list).getAllByRole('button');
+      fireEvent.blur(entries[entries.length - 1], { relatedTarget: screen.getByRole('button', { name: /Next/ }) });
 
       expect(screen.queryByRole('list', { name: 'Discussion items' })).not.toBeInTheDocument();
     });
