@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { set } from 'firebase/database';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import { addCard, addCards } from '../utils/boardUtils';
@@ -56,6 +57,12 @@ vi.mock('../hooks/useOnClickOutside', () => ({
 vi.mock('../utils/boardUtils', () => ({
   addCard: vi.fn().mockResolvedValue('new-card'),
   addCards: vi.fn().mockResolvedValue(['new-1', 'new-2', 'new-3'])
+}));
+
+vi.mock('firebase/database', () => ({
+  ref: vi.fn((_db, path) => ({ path })),
+  set: vi.fn().mockResolvedValue(undefined),
+  remove: vi.fn().mockResolvedValue(undefined)
 }));
 
 vi.mock('../utils/firebase', () => ({
@@ -157,6 +164,32 @@ const mockProps = {
     
     expect(columnContentEl).not.toContainElement(formEl);
     expect(columnEl).toContainElement(formEl);
+  });
+
+  describe('editing the title', () => {
+    const editTitle = value => {
+      fireEvent.click(screen.getByRole('button', { name: /test column/i }));
+      const input = screen.getByRole('textbox', { name: 'Column title' });
+      fireEvent.change(input, { target: { value } });
+      fireEvent.keyPress(input, { key: 'Enter', code: 'Enter', charCode: 13 });
+    };
+
+    test('does not save a whitespace-only title and restores the original', () => {
+      render(<Column {...mockProps} />);
+      editTitle('   ');
+
+      expect(set).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox', { name: 'Column title' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /test column/i })).toBeInTheDocument();
+    });
+
+    test('saves the trimmed title', async () => {
+      render(<Column {...mockProps} />);
+      editTitle('  New name  ');
+
+      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'New name');
+      expect(await screen.findByRole('button', { name: /new name/i })).toBeInTheDocument();
+    });
   });
 
   describe('pasting a list', () => {
