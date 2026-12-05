@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { MessageSquare, Smile, Edit2 } from 'react-feather';
+import { Copy, MessageSquare, Smile, Edit2 } from 'react-feather';
 import {
   shouldUseDisabledStyling,
   shouldHideFeature,
@@ -21,6 +21,7 @@ const CardHoverActions = React.memo(({
   showEmojiAction = true,
   showCommentAction = true,
   onEdit,
+  onCopy,
   children
 }) => {
   const emojiButtonRef = useRef(null);
@@ -50,6 +51,20 @@ const CardHoverActions = React.memo(({
           aria-label="Edit card"
         >
           <Edit2 size={16} aria-hidden="true" />
+        </button>
+      )}
+
+      {onCopy && (
+        <button
+          className="card-hover-action copy-action"
+          onClick={e => {
+            e.stopPropagation();
+            onCopy();
+          }}
+          title="Copy text"
+          aria-label="Copy card text"
+        >
+          <Copy size={16} aria-hidden="true" />
         </button>
       )}
 

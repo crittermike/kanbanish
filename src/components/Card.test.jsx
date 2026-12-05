@@ -781,4 +781,50 @@ describe('Card Component', () => {
     // Verify the vote was NOT recorded (set was not called)
     expect(set).not.toHaveBeenCalled();
   });
+
+  describe('copy card text', () => {
+    const mockWriteText = vi.fn();
+
+    beforeEach(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: mockWriteText },
+        configurable: true
+      });
+    });
+
+    test('copies the raw card content and confirms', async () => {
+      mockWriteText.mockResolvedValue();
+      const onExpandCard = vi.fn();
+      const props = { ...mockProps, cardData: { ...mockCardData, content: '**Ship** it' }, onExpandCard };
+      render(<Card {...props} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy card text' }));
+
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Card text copied'));
+      expect(mockWriteText).toHaveBeenCalledWith('**Ship** it');
+      expect(onExpandCard).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    test('shows an error when the clipboard write fails', async () => {
+      mockWriteText.mockRejectedValue(new Error('denied'));
+      render(<Card {...mockProps} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy card text' }));
+
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Couldn\'t copy card text'));
+    });
+
+    test('is not offered for cards hidden from the viewer', () => {
+      useBoardContext.mockReturnValue({
+        ...mockBoardContext,
+        retrospectiveMode: true,
+        workflowPhase: 'CREATION'
+      });
+      render(<Card {...mockProps} cardData={{ ...mockCardData, createdBy: 'someone-else' }} />);
+
+      expect(screen.getByRole('img', { name: 'Hidden card' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy card text' })).not.toBeInTheDocument();
+    });
+  });
 });
