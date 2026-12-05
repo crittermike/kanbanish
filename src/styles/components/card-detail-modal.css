@@ -556,10 +556,6 @@
   color: var(--text-muted);
 }
 
-.card-detail-move-error {
-  color: var(--danger);
-}
-
 .card-detail-move-select:disabled {
   cursor: not-allowed;
 }

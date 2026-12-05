@@ -6,6 +6,7 @@ import {
   Plus, Sliders, ArrowRight
 } from 'react-feather';
 import { useBoardContext } from '../../context/BoardContext';
+import { useNotification } from '../../context/NotificationContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { getInitials } from '../../utils/avatarColors';
@@ -71,6 +72,7 @@ const CardDetailModal = ({
     showDisplayNames,
     moveCard
   } = useBoardContext();
+  const { showNotification } = useNotification();
 
   const columnData = columns?.[columnId];
   const cardData = columnData?.cards?.[cardId];
@@ -159,22 +161,19 @@ const CardDetailModal = ({
     .map(([colId, colData]) => ({ id: colId, title: colData?.title || 'Untitled column' })),
   [columns, columnId]);
 
-  const [moveError, setMoveError] = useState(null);
-  useEffect(() => setMoveError(null), [cardId, columnId]);
-
-  const handleMoveCard = useCallback(async (e) => {
+  // Close right away: Firebase removes the card optimistically, so waiting for the ack would
+  // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
+  const handleMoveCard = useCallback((e) => {
     const targetColumnId = e.target.value;
     if (!canMoveCard || !targetColumnId || !moveCard) return;
-    setMoveError(null);
-    try {
-      await moveCard(cardId, columnId, targetColumnId, null);
-    } catch (error) {
-      console.error('Error moving card:', error);
-      setMoveError('Could not move the card. Please try again.');
-      return;
-    }
     onClose();
-  }, [canMoveCard, moveCard, cardId, columnId, onClose]);
+    Promise.resolve()
+      .then(() => moveCard(cardId, columnId, targetColumnId, null))
+      .catch(error => {
+        console.error('Error moving card:', error);
+        showNotification('Could not move the card. Please try again.');
+      });
+  }, [canMoveCard, moveCard, cardId, columnId, onClose, showNotification]);
 
   // Pager data (keyboard navigation)
   const allCardsList = useMemo(() => {
@@ -621,9 +620,6 @@ const CardDetailModal = ({
                 </label>
                 {moveDisabledReason && (
                   <p id="card-detail-move-reason" className="card-detail-move-reason">{moveDisabledReason}</p>
-                )}
-                {moveError && (
-                  <p className="card-detail-move-reason card-detail-move-error" role="alert">{moveError}</p>
                 )}
               </>
             )}

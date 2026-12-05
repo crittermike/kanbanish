@@ -7,6 +7,11 @@ vi.mock('../../context/BoardContext', () => ({
   useBoardContext: vi.fn()
 }));
 
+const mockShowNotification = vi.fn();
+vi.mock('../../context/NotificationContext', () => ({
+  useNotification: () => ({ showNotification: mockShowNotification })
+}));
+
 vi.mock('../../hooks/useCardOperations', () => ({
   useCardOperations: vi.fn(() => ({
     showEmojiPicker: false,
@@ -184,7 +189,7 @@ describe('CardDetailModal', () => {
       expect(options).toEqual(['Started', 'To improve']);
     });
 
-    it('moves the card with moveCard and closes the modal', async () => {
+    it('closes the modal immediately and moves the card with moveCard', () => {
       const moveCard = vi.fn().mockResolvedValue();
       const onClose = vi.fn();
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
@@ -192,12 +197,13 @@ describe('CardDetailModal', () => {
 
       fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
 
-      expect(moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-2', null);
-      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(onClose).toHaveBeenCalled();
+      return waitFor(() => expect(moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-2', null));
     });
 
-    it('keeps the modal open and reports the error when the move fails', async () => {
+    it('reports a failed move as a notification after closing', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockShowNotification.mockClear();
       const moveCard = vi.fn().mockRejectedValue(new Error('permission denied'));
       const onClose = vi.fn();
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
@@ -205,8 +211,8 @@ describe('CardDetailModal', () => {
 
       fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Could not move the card');
-      expect(onClose).not.toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalled();
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not move the card. Please try again.'));
     });
 
     it('does not page to another card when arrow keys are used in the picker', () => {
