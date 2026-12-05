@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import ResultsView from './ResultsView';
@@ -155,5 +155,163 @@ describe('ResultsView', () => {
     fireEvent.keyDown(screen.getByLabelText('typing'), { key: 'ArrowRight' });
 
     expect(navigateResults).not.toHaveBeenCalled();
+  });
+
+  describe('jump list', () => {
+    const openList = () => {
+      fireEvent.click(screen.getByRole('button', { name: /Item 1 of 2/ }));
+      return screen.getByRole('list', { name: 'Discussion items' });
+    };
+
+    it('lists every item in discussion order with the current one marked', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult: vi.fn() });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const toggle = screen.getByRole('button', { name: /Item 1 of 2/ });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+
+      const list = openList();
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const entries = within(list).getAllByRole('button');
+      expect(entries).toHaveLength(2);
+      expect(entries[0]).toHaveTextContent('5 votes');
+      expect(entries[0]).toHaveTextContent('Highest vote card');
+      expect(entries[0]).toHaveAttribute('aria-current', 'true');
+      expect(entries[1]).toHaveTextContent('4 votes');
+      expect(entries[1]).toHaveTextContent('Cluster');
+      expect(entries[1]).not.toHaveAttribute('aria-current');
+      expect(entries[0]).toHaveFocus();
+    });
+
+    it('jumps to the chosen item, closes, and returns focus to the counter', () => {
+      const goToResult = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const list = openList();
+      fireEvent.click(within(list).getByRole('button', { name: /Cluster/ }));
+
+      expect(goToResult).toHaveBeenCalledWith(1);
+      expect(screen.queryByRole('list', { name: 'Discussion items' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Item 1 of 2/ })).toHaveFocus();
+    });
+
+    it('supports arrow keys inside the list and closes on Escape', () => {
+      const goToResult = vi.fn();
+      const navigateResults = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult, navigateResults });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const list = openList();
+      const entries = within(list).getAllByRole('button');
+      fireEvent.keyDown(entries[0], { key: 'ArrowDown' });
+      expect(entries[1]).toHaveFocus();
+      fireEvent.keyDown(entries[1], { key: 'Home' });
+      expect(entries[0]).toHaveFocus();
+      fireEvent.keyDown(entries[0], { key: 'ArrowRight' });
+
+      expect(goToResult).not.toHaveBeenCalled();
+      expect(navigateResults).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(entries[0], { key: 'Escape' });
+      expect(screen.queryByRole('list', { name: 'Discussion items' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Item 1 of 2/ })).toHaveFocus();
+    });
+
+    it('closes on an outside click', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult: vi.fn() });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      openList();
+      fireEvent.mouseDown(document.body);
+
+      expect(screen.queryByRole('list', { name: 'Discussion items' })).not.toBeInTheDocument();
+    });
+
+    it('returns focus to the counter when an outside click would leave it on the document', async () => {
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult: vi.fn() });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const list = openList();
+      expect(within(list).getAllByRole('button')[0]).toHaveFocus();
+      fireEvent.mouseDown(document.body);
+
+      await waitFor(() => expect(screen.getByRole('button', { name: /Item 1 of 2/ })).toHaveFocus());
+    });
+
+    it('keeps handling Escape and navigation keys when focus is back on the counter', () => {
+      const goToResult = vi.fn();
+      const navigateResults = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult, navigateResults });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      openList();
+      const counter = screen.getByRole('button', { name: /Item 1 of 2/ });
+      counter.focus();
+      fireEvent.keyDown(counter, { key: 'ArrowRight' });
+      fireEvent.keyDown(counter, { key: 'End' });
+      expect(navigateResults).not.toHaveBeenCalled();
+      expect(goToResult).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(counter, { key: 'Escape' });
+      expect(screen.queryByRole('list', { name: 'Discussion items' })).not.toBeInTheDocument();
+    });
+
+    it('closes when focus leaves the counter and list', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult: vi.fn() });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const list = openList();
+      const entries = within(list).getAllByRole('button');
+      fireEvent.blur(entries[entries.length - 1], { relatedTarget: screen.getByRole('button', { name: /Next/ }) });
+
+      expect(screen.queryByRole('list', { name: 'Discussion items' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('Home / End', () => {
+    it('jump to the first and last item', () => {
+      const goToResult = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, resultsViewIndex: 1, goToResult });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      fireEvent.keyDown(window, { key: 'Home' });
+      fireEvent.keyDown(window, { key: 'End' });
+
+      expect(goToResult).toHaveBeenNthCalledWith(1, 0);
+      expect(goToResult).toHaveBeenNthCalledWith(2, 1);
+    });
+
+    it('are ignored while typing or when a modal is open', () => {
+      const goToResult = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult });
+      render(
+        <>
+          <textarea aria-label="typing" />
+          <div role="dialog" aria-modal="true" />
+          <ResultsView onExpandCard={vi.fn()} />
+        </>
+      );
+
+      fireEvent.keyDown(screen.getByLabelText('typing'), { key: 'End' });
+      fireEvent.keyDown(window, { key: 'End' });
+
+      expect(goToResult).not.toHaveBeenCalled();
+    });
+
+    it('are ignored while typing in an input', () => {
+      const goToResult = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, goToResult });
+      render(
+        <>
+          <input aria-label="typing" />
+          <ResultsView onExpandCard={vi.fn()} />
+        </>
+      );
+
+      fireEvent.keyDown(screen.getByLabelText('typing'), { key: 'Home' });
+
+      expect(goToResult).not.toHaveBeenCalled();
+    });
   });
 });
