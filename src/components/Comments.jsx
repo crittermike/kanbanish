@@ -21,7 +21,15 @@ const CommentEditor = ({
       className="comment-edit-input"
       autoFocus
       aria-label="Edit comment"
-      onKeyPress={e => {
+      onKeyDown={e => {
+        // Keep Escape from also closing an enclosing modal, even mid-composition
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+        }
+        // Enter or Escape during IME composition belongs to the IME
+        if (e.nativeEvent.isComposing || e.keyCode === 229) {
+          return;
+        }
         if (e.key === 'Enter' && editedComment.trim()) {
           saveComment();
         } else if (e.key === 'Escape') {

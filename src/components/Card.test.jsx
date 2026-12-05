@@ -617,7 +617,7 @@ describe('Card Component', () => {
     fireEvent.change(commentEditInput, { target: { value: 'Updated with Enter key' } });
 
     // Save with Enter key
-    fireEvent.keyPress(commentEditInput, { key: 'Enter', code: 13, charCode: 13 });
+    fireEvent.keyDown(commentEditInput, { key: 'Enter', code: 'Enter' });
 
     // Verify comment was updated
     await waitFor(() => {
