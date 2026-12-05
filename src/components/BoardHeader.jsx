@@ -27,8 +27,10 @@ const HeaderMoreToggle = () => {
  * @param {string} props.boardTitle - Current board title
  * @param {Function} props.handleBoardTitleChange - Called on title input change
  * @param {Function} props.handleBoardTitleBlur - Called on title input blur (persists to Firebase)
+ * @param {Function} [props.handleBoardTitleFocus] - Called on title input focus
+ * @param {Function} [props.handleBoardTitleKeyDown] - Called on title input keydown (Enter saves, Escape reverts)
  */
-const BoardHeader = ({ boardTitle, handleBoardTitleChange, handleBoardTitleBlur, previousBoardId, nextBoardId, onNavigateToBoard }) => (
+const BoardHeader = ({ boardTitle, handleBoardTitleChange, handleBoardTitleBlur, handleBoardTitleFocus, handleBoardTitleKeyDown, previousBoardId, nextBoardId, onNavigateToBoard }) => (
   <div className="board-title-container">
     <UserCounter />
     {onNavigateToBoard && (
@@ -46,6 +48,8 @@ const BoardHeader = ({ boardTitle, handleBoardTitleChange, handleBoardTitleBlur,
       value={boardTitle}
       onChange={handleBoardTitleChange}
       onBlur={handleBoardTitleBlur}
+      onFocus={handleBoardTitleFocus}
+      onKeyDown={handleBoardTitleKeyDown}
       className="header-input"
     />
     <HeaderMoreToggle />
