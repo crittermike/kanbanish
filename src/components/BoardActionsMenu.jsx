@@ -1,4 +1,4 @@
-import { Check, FileText, Layers, Link2, Moon, MoreVertical, RotateCcw, Scissors, Share2 } from 'react-feather';
+import { Check, Command, FileText, Layers, Link2, Moon, MoreVertical, RotateCcw, Scissors, Share2 } from 'react-feather';
 import HeaderMenu from './HeaderMenu';
 
 const SORT_OPTIONS = [
@@ -38,6 +38,7 @@ const BoardActionsMenu = ({
   darkMode,
   onToggleDarkMode,
   onResetVotes,
+  onOpenShortcuts,
 }) => (
   <HeaderMenu
     className="board-actions-menu"
@@ -84,6 +85,9 @@ const BoardActionsMenu = ({
           <MenuItem icon={Scissors} label="Remove from series" onSelect={onUnlinkSeries} close={close} />
         )}
         <Separator />
+        {onOpenShortcuts && (
+          <MenuItem icon={Command} label="Keyboard shortcuts" onSelect={onOpenShortcuts} close={close} />
+        )}
         {/* Stays open so the theme change is visible */}
         <button
           role="menuitemcheckbox"

@@ -59,6 +59,7 @@ src/
 │   ├── HealthCheckResults.jsx   # Health check results display
 │   └── modals/
 │       ├── ExportBoardModal.jsx
+│       ├── KeyboardShortcutsModal.jsx # Keyboard shortcuts help (press ? or Board actions menu)
 │       └── NewBoardTemplateModal.jsx  # "All templates" picker (one click creates)
 │
 ├── hooks/
@@ -72,6 +73,7 @@ src/
 │   ├── useCardOperations.jsx        # Card CRUD, voting, reactions, comments
 │   ├── useGroupOperations.jsx       # Group-level reactions and comments
 │   ├── useVoteCounterVisibility.jsx # Whether "Vote · N" (votes left) shows in StepSwitcher
+│   ├── useKeyboardShortcutsHelp.js  # `?` key opens the keyboard shortcuts dialog
 │   └── useRecentBoards.js           # localStorage-backed recent boards list (add, remove, pin)
 │
 ├── utils/

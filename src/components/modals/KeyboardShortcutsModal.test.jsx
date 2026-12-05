@@ -1,0 +1,82 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { useKeyboardShortcutsHelp } from '../../hooks/useKeyboardShortcutsHelp';
+import KeyboardShortcutsModal from './KeyboardShortcutsModal';
+
+const Harness = () => {
+  const { isOpen, open, close } = useKeyboardShortcutsHelp();
+  return (
+    <>
+      <button onClick={open}>Opener</button>
+      <input aria-label="Card text" />
+      <div contentEditable aria-label="Rich text" suppressContentEditableWarning />
+      <KeyboardShortcutsModal isOpen={isOpen} onClose={close} />
+    </>
+  );
+};
+
+const pressQuestionMark = target => fireEvent.keyDown(target, { key: '?', shiftKey: true });
+
+describe('KeyboardShortcutsModal', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('pressing ? on the board opens the dialog with every shortcut', () => {
+    render(<Harness />);
+    pressQuestionMark(document.body);
+
+    const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    [
+      'Search the board', 'Toggle the filter panel', 'Undo', 'Redo',
+      'Save', 'Cancel or close', 'Previous card', 'Next card',
+    ].forEach(text => expect(screen.getByText(text)).toBeInTheDocument());
+  });
+
+  test.each(['Card text', 'Rich text'])('typing ? in %s does not open the dialog', label => {
+    render(<Harness />);
+    const field = screen.getByLabelText(label);
+    if (label === 'Rich text') {
+      Object.defineProperty(field, 'isContentEditable', { value: true });
+    }
+    pressQuestionMark(field);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('Esc closes the dialog and returns focus to the previously focused element', () => {
+    vi.useFakeTimers();
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Opener' });
+    opener.focus();
+    pressQuestionMark(opener);
+    act(() => vi.runAllTimers());
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    vi.useRealTimers();
+  });
+
+  test('the close button and an overlay click close the dialog', () => {
+    render(<Harness />);
+    pressQuestionMark(document.body);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    pressQuestionMark(document.body);
+    fireEvent.click(screen.getByRole('dialog').parentElement);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['MacIntel', '⌘'],
+    ['Win32', 'Ctrl'],
+  ])('uses the right modifier on %s', (platform, mod) => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('');
+    render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    expect(screen.getAllByText(mod).length).toBeGreaterThan(0);
+  });
+});
