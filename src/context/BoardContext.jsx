@@ -144,7 +144,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       onValue(newBoardRef, snapshot => {
         const boardData = snapshot.val();
         if (boardData) {
-          if (boardData.title) {
+          if (typeof boardData.title === 'string') {
             setBoardTitle(boardData.title);
           }
           setColumns(boardData.columns || {});
