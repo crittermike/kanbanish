@@ -1,13 +1,21 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { useKeyboardShortcutsHelp } from '../../hooks/useKeyboardShortcutsHelp';
+import BoardActionsMenu from '../BoardActionsMenu';
 import KeyboardShortcutsModal from './KeyboardShortcutsModal';
 
-const Harness = () => {
+const Harness = ({ withMenu = false }) => {
   const { isOpen, open, close } = useKeyboardShortcutsHelp();
   return (
     <>
       <button onClick={open}>Opener</button>
+      {withMenu && (
+        <BoardActionsMenu
+          onSortChange={() => {}}
+          onToggleDarkMode={() => {}}
+          onOpenShortcuts={open}
+        />
+      )}
       <input aria-label="Card text" />
       <div contentEditable aria-label="Rich text" suppressContentEditableWarning />
       <KeyboardShortcutsModal isOpen={isOpen} onClose={close} />
@@ -57,6 +65,45 @@ describe('KeyboardShortcutsModal', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
     vi.useRealTimers();
+  });
+
+  test('opening from Board actions returns focus to the menu button on close', () => {
+    vi.useFakeTimers();
+    render(<Harness withMenu />);
+    const trigger = screen.getByRole('button', { name: 'Board actions' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Keyboard shortcuts' }));
+    act(() => vi.runAllTimers());
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    vi.useRealTimers();
+  });
+
+  test('board shortcuts do not reach document or window listeners while open', () => {
+    const documentListener = vi.fn();
+    const windowListener = vi.fn();
+    document.addEventListener('keydown', documentListener);
+    window.addEventListener('keydown', windowListener);
+    const onClose = vi.fn();
+    render(<KeyboardShortcutsModal isOpen onClose={onClose} />);
+
+    const close = screen.getByRole('button', { name: 'Close' });
+    fireEvent.keyDown(close, { key: 'f', ctrlKey: true });
+    fireEvent.keyDown(close, { key: 'z', metaKey: true });
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    fireEvent.keyDown(close, { key: 'Escape' });
+    expect(documentListener).not.toHaveBeenCalled();
+    expect(windowListener).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(close, { key: 'Tab' });
+    expect(documentListener).toHaveBeenCalledTimes(1);
+
+    document.removeEventListener('keydown', documentListener);
+    window.removeEventListener('keydown', windowListener);
   });
 
   test('the close button and an overlay click close the dialog', () => {

@@ -6,12 +6,12 @@ const SORT_OPTIONS = [
   { byVotes: true, label: 'Most votes' },
 ];
 
-const MenuItem = ({ icon: Icon, label, onSelect, close, danger }) => (
+const MenuItem = ({ icon: Icon, label, onSelect, close, danger, restoreFocus = false }) => (
   <button
     role="menuitem"
     className={`header-menu-item${danger ? ' header-menu-item-danger' : ''}`}
     onClick={() => {
-      close(false);
+      close(restoreFocus);
       onSelect();
     }}
   >
@@ -86,7 +86,8 @@ const BoardActionsMenu = ({
         )}
         <Separator />
         {onOpenShortcuts && (
-          <MenuItem icon={Command} label="Keyboard shortcuts" onSelect={onOpenShortcuts} close={close} />
+          // Focus the trigger first so the dialog returns focus there on close
+          <MenuItem icon={Command} label="Keyboard shortcuts" onSelect={onOpenShortcuts} close={close} restoreFocus />
         )}
         {/* Stays open so the theme change is visible */}
         <button

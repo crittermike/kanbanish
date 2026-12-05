@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 const isMacPlatform = () => {
@@ -41,7 +41,23 @@ const getShortcutGroups = mod => [
  */
 const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
   const modalRef = useRef(null);
-  useFocusTrap(modalRef, isOpen, { onClose });
+  useFocusTrap(modalRef, isOpen);
+
+  // Board shortcuts listen on document/window; keep them from acting behind the
+  // dialog. Escape closes it here; Tab is left to useFocusTrap.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = e => {
+      if (e.key === 'Tab') return;
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
