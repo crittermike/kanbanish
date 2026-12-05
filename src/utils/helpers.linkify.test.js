@@ -93,4 +93,29 @@ describe('linkifyText', () => {
     expect(result[0].props.href).toBe('https://start.com');
     expect(result[2].props.href).toBe('http://end.com');
   });
+
+  test.each([
+    ['See https://example.com.', 'See ', 'https://example.com', '.'],
+    ['Docs (https://example.com/a) here', 'Docs (', 'https://example.com/a', ') here'],
+    ['Is it https://example.com/page?', 'Is it ', 'https://example.com/page', '?'],
+    ['Wow https://example.com/a!', 'Wow ', 'https://example.com/a', '!'],
+    ['(see https://example.com/a).', '(see ', 'https://example.com/a', ').']
+  ])('excludes trailing punctuation from the link in %j', (text, before, url, after) => {
+    const result = linkifyText(text);
+
+    expect(result).toHaveLength(3);
+    expect(result[0]).toBe(before);
+    expect(result[1].props.href).toBe(url);
+    expect(result[1].props.children).toBe(url);
+    expect(result[2]).toBe(after);
+  });
+
+  test('keeps a closing parenthesis that balances one in the URL', () => {
+    const text = 'Read https://en.wikipedia.org/wiki/Foo_(bar).';
+    const result = linkifyText(text);
+
+    expect(result).toHaveLength(3);
+    expect(result[1].props.href).toBe('https://en.wikipedia.org/wiki/Foo_(bar)');
+    expect(result[2]).toBe('.');
+  });
 });
