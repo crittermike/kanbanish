@@ -50,6 +50,19 @@ describe('MarkdownContent', () => {
     expect(link).toHaveClass('auto-link');
   });
 
+  test.each([
+    ['See https://example.com.', 'https://example.com'],
+    ['Docs (https://example.com/a) here', 'https://example.com/a'],
+    ['Is it https://example.com/page?', 'https://example.com/page'],
+    ['Wow https://example.com!', 'https://example.com'],
+  ])('excludes trailing punctuation from bare URL in %j', (content, url) => {
+    const { container } = render(<MarkdownContent content={content} />);
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('href', url);
+    expect(link.textContent).toBe(url);
+    expect(container).toHaveTextContent(content);
+  });
+
   test('renders unordered lists', () => {
     render(<MarkdownContent content={'- Item 1\n- Item 2\n- Item 3'} />);
     const items = screen.getAllByRole('listitem');
