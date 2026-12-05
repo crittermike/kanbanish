@@ -227,6 +227,16 @@ describe('parseUrlSettings', () => {
       expect(result.boardSettings.votesPerUser).toBeUndefined();
     });
 
+    it.each(['5abc', '2.5', '-3', 'abc', '1e2'])('ignores malformed votes=%s', value => {
+      const result = parseUrlSettings(`votes=${value}`);
+      expect(result.boardSettings.votesPerUser).toBeUndefined();
+    });
+
+    it('trims whitespace around votes', () => {
+      const result = parseUrlSettings('votes= 7 ');
+      expect(result.boardSettings.votesPerUser).toBe(7);
+    });
+
     it('ignores empty votes', () => {
       const result = parseUrlSettings('votes=');
       expect(result.boardSettings.votesPerUser).toBeUndefined();

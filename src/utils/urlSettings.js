@@ -49,10 +49,10 @@ export function parseUrlSettings(queryString) {
     const multivote = parseBool(params.get('multivote'));
     if (multivote !== undefined) boardSettings.multipleVotesAllowed = multivote;
 
-    const votes = params.get('votes');
-    if (votes != null && votes !== '') {
-      const n = parseInt(votes, 10);
-      if (!Number.isNaN(n) && n > 0 && n < 1000) boardSettings.votesPerUser = n;
+    const votes = params.get('votes')?.trim();
+    if (votes && /^\d+$/.test(votes)) {
+      const n = Number(votes);
+      if (n > 0 && n < 1000) boardSettings.votesPerUser = n;
     }
 
     const retro = parseBool(params.get('retro'));
