@@ -67,4 +67,21 @@ describe('CardHoverActions', () => {
 
     expect(screen.queryByLabelText('Add reaction')).not.toBeInTheDocument();
   });
+
+  it('shows a copy button only when onCopy is provided and stops propagation', () => {
+    const onCopy = vi.fn();
+    const parentClick = vi.fn();
+    const { rerender } = render(<CardHoverActions {...defaultProps} />);
+    expect(screen.queryByLabelText('Copy card text')).not.toBeInTheDocument();
+
+    rerender(
+      <div onClick={parentClick}>
+        <CardHoverActions {...defaultProps} onCopy={onCopy} />
+      </div>
+    );
+    fireEvent.click(screen.getByLabelText('Copy card text'));
+
+    expect(onCopy).toHaveBeenCalledTimes(1);
+    expect(parentClick).not.toHaveBeenCalled();
+  });
 });

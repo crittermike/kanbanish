@@ -2,6 +2,7 @@ import { memo, useRef } from 'react';
 import { useDrag, useDrop } from 'react-dnd';
 import { MessageSquare } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
+import { useNotification } from '../context/NotificationContext';
 import { useCardOperations } from '../hooks/useCardOperations';
 import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
 import { getInitials } from '../utils/avatarColors';
@@ -153,6 +154,7 @@ function Card({
     showDisplayNames
   } = useBoardContext();
   const cardElementRef = useRef(null);
+  const { showNotification } = useNotification();
 
   // Use the custom hook for card operations
   const {
@@ -234,6 +236,20 @@ function Card({
       editingDisabled = true;
     }
   }
+
+  // Never offer to copy text the viewer can't see (other people's cards during Add).
+  // Mirrors CardContent's explicit UID check, so legacy cards without createdBy stay hidden.
+  const viewerCreatedCard = !!cardData.createdBy && !!user?.uid && cardData.createdBy === user.uid;
+  const contentHiddenFromViewer = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !viewerCreatedCard;
+
+  const copyCardText = async () => {
+    try {
+      await navigator.clipboard.writeText(cardData.content || '');
+      showNotification('Card text copied');
+    } catch {
+      showNotification('Couldn\'t copy card text');
+    }
+  };
 
   // When retrospective mode is enabled, hide others' interactions based on workflow phase
   const shouldHideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
@@ -395,7 +411,7 @@ function Card({
                 retrospectiveMode={retrospectiveMode}
                 workflowPhase={workflowPhase}
               >
-                {reviewToolsVisible && (
+                {reviewToolsVisible ? (
                   <CardHoverActions
                     showEmojiPicker={showEmojiPicker}
                     setShowEmojiPicker={setShowEmojiPicker}
@@ -409,6 +425,23 @@ function Card({
                     reactionDisabledReason={reactionDisabledReason}
                     showEmojiAction={reactionsVisible}
                     onEdit={toggleEditMode}
+                    onCopy={contentHiddenFromViewer ? undefined : copyCardText}
+                  />
+                ) : !contentHiddenFromViewer && (
+                  // Copy stays available for visible cards during Add and inside groups,
+                  // where the other review tools are hidden
+                  <CardHoverActions
+                    showEmojiPicker={false}
+                    setShowEmojiPicker={setShowEmojiPicker}
+                    setShowComments={setShowComments}
+                    toggleComments={toggleComments}
+                    setEmojiPickerPosition={setEmojiPickerPosition}
+                    emojiPickerPosition={emojiPickerPosition}
+                    addReaction={addReaction}
+                    hasUserReactedWithEmoji={hasUserReactedWithEmoji}
+                    showEmojiAction={false}
+                    showCommentAction={false}
+                    onCopy={copyCardText}
                   />
                 )}
               </CardContent>
