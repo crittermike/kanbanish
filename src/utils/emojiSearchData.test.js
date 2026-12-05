@@ -67,6 +67,12 @@ describe('emojiSearchData search', () => {
     expect(search(` ${THUMBS_UP} `)[0]).toMatchObject({ emoji: THUMBS_UP, rank: 0 });
   });
 
+  it('matches emojis with or without a trailing variation selector', () => {
+    expect(THUMBS_UP).toBe('\u{1F44D}\uFE0F');
+    expect(search('\u{1F44D}')[0]).toMatchObject({ emoji: THUMBS_UP, rank: 0 });
+    expect(search('\u{1F389}\uFE0F')[0]).toMatchObject({ emoji: '🎉', rank: 0 });
+  });
+
   it('returns the shortcode alias that best matches the query', () => {
     expect(search('thumbsup')[0].shortcode).toBe('thumbsup');
     expect(search('+1')[0].shortcode).toBe('+1');
@@ -84,6 +90,11 @@ describe('emojiSearchData getLabel', () => {
   it('returns the label for a known emoji', () => {
     expect(getLabel('🎉')).toBe('party popper');
     expect(getLabel(THUMBS_UP)).toBe('thumbs up');
+  });
+
+  it('ignores a variation selector on either side', () => {
+    expect(getLabel('\u{1F44D}')).toBe('thumbs up');
+    expect(getLabel('\u{1F389}\uFE0F')).toBe('party popper');
   });
 
   it('returns the input for an unknown string', () => {

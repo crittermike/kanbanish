@@ -3,6 +3,8 @@ import shortcodes from 'emojibase-data/en/shortcodes/emojibase.json';
 import githubShortcodes from 'emojibase-data/en/shortcodes/github.json';
 
 const normalize = value => value.toLowerCase().replace(/[_\s-]+/g, ' ').trim();
+// Emojibase stores some emojis with U+FE0F (e.g. 👍️); match with or without it.
+const stripVariation = value => value.replace(/\uFE0F/g, '');
 
 const entries = emojis
   .filter(emoji => emoji.group !== undefined)
@@ -22,8 +24,8 @@ const entries = emojis
     };
   });
 
-const labels = new Map(entries.map(entry => [entry.emoji, entry.label]));
-export const getLabel = emoji => labels.get(emoji) || emoji;
+const labels = new Map(entries.map(entry => [stripVariation(entry.emoji), entry.label]));
+export const getLabel = emoji => labels.get(stripVariation(emoji)) || emoji;
 
 function score(term, query) {
   if (term === query) return 0;
@@ -36,11 +38,12 @@ export function search(query, limit = Infinity) {
   const normalized = normalize(query || '');
   if (!normalized || limit <= 0) return [];
   const words = normalized.split(' ');
+  const emojiQuery = stripVariation(query.trim());
 
   return entries
     .map(entry => {
       // Names/shortcodes outrank tags; matches spread across words come last.
-      const rank = entry.emoji === query.trim()
+      const rank = stripVariation(entry.emoji) === emojiQuery
         ? 0
         : Math.min(
           ...entry.names.map(term => score(term, normalized)),
