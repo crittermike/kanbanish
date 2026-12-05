@@ -1,10 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../../context/BoardContext';
 import CardDetailModal from './CardDetailModal';
 
 vi.mock('../../context/BoardContext', () => ({
   useBoardContext: vi.fn()
+}));
+
+const mockShowNotification = vi.fn();
+vi.mock('../../context/NotificationContext', () => ({
+  useNotification: () => ({ showNotification: mockShowNotification })
 }));
 
 vi.mock('../../hooks/useCardOperations', () => ({
@@ -104,8 +109,11 @@ describe('CardDetailModal', () => {
             createdBy: 'user-2'
           }
         }
-      }
+      },
+      'col-0': { title: 'Started', cards: {} },
+      'col-2': { title: 'To improve', cards: {} }
     },
+    moveCard: vi.fn(),
     votingEnabled: true,
     downvotingEnabled: true,
     multipleVotesAllowed: false,
@@ -129,13 +137,13 @@ describe('CardDetailModal', () => {
     useBoardContext.mockReturnValue(baseContext);
   });
 
-  const renderModal = () => render(
+  const renderModal = (onClose = vi.fn(), onNavigateCard = vi.fn()) => render(
     <CardDetailModal
       isOpen={true}
-      onClose={vi.fn()}
+      onClose={onClose}
       cardId="card-1"
       columnId="col-1"
-      onNavigateCard={vi.fn()}
+      onNavigateCard={onNavigateCard}
       cardList={[
         { cardId: 'card-1', columnId: 'col-1' },
         { cardId: 'card-2', columnId: 'col-1' }
@@ -167,5 +175,81 @@ describe('CardDetailModal', () => {
     renderModal();
 
     expect(screen.queryByText(/use ← and → to review cards/i)).not.toBeInTheDocument();
+  });
+
+  describe('Move to', () => {
+    const getMoveSelect = () => screen.getByRole('combobox', { name: /move card to column/i });
+
+    it('lists every other column by title in board order', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal();
+
+      const options = Array.from(getMoveSelect().querySelectorAll('option:not([disabled])'))
+        .map(option => option.textContent);
+      expect(options).toEqual(['Started', 'To improve']);
+    });
+
+    it('closes the modal immediately and moves the card with moveCard', () => {
+      const moveCard = vi.fn().mockResolvedValue();
+      const onClose = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      renderModal(onClose);
+
+      fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
+
+      expect(onClose).toHaveBeenCalled();
+      return waitFor(() => expect(moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-2', null));
+    });
+
+    it('reports a failed move as a notification after closing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockShowNotification.mockClear();
+      const moveCard = vi.fn().mockRejectedValue(new Error('permission denied'));
+      const onClose = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      renderModal(onClose);
+
+      fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
+
+      expect(onClose).toHaveBeenCalled();
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not move the card. Please try again.'));
+    });
+
+    it('does not page to another card when arrow keys are used in the picker', () => {
+      const onNavigateCard = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal(vi.fn(), onNavigateCard);
+
+      fireEvent.keyDown(getMoveSelect(), { key: 'ArrowRight' });
+      fireEvent.keyDown(getMoveSelect(), { key: 'ArrowLeft' });
+
+      expect(onNavigateCard).not.toHaveBeenCalled();
+    });
+
+    it('is enabled when the steps are not running', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, retrospectiveMode: false, workflowPhase: 'CREATION' });
+      renderModal();
+
+      expect(getMoveSelect()).toBeEnabled();
+    });
+
+    it('lets the author move their own card during Add', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'CREATION' });
+      renderModal();
+
+      expect(getMoveSelect()).toBeEnabled();
+    });
+
+    it('is disabled with the dragging reason outside the allowed steps', () => {
+      const moveCard = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'RESULTS', moveCard });
+      renderModal();
+
+      const select = getMoveSelect();
+      expect(select).toBeDisabled();
+      expect(select).toHaveAccessibleDescription('Card dragging is only allowed during the grouping phase');
+      fireEvent.change(select, { target: { value: 'col-2' } });
+      expect(moveCard).not.toHaveBeenCalled();
+    });
   });
 });

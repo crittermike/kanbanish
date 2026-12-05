@@ -155,6 +155,12 @@
     display: flex;
 }
 
+.card-group-header:hover .card-hover-actions,
+.card-group-header:has(:focus-visible) .card-hover-actions {
+    opacity: 1;
+    pointer-events: auto;
+}
+
 .card-group-header:has(:focus-visible):not(:hover) .card-hover-actions {
     background: linear-gradient(90deg, transparent, var(--surface-2) 24px);
 }

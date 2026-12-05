@@ -3,9 +3,10 @@ import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
 import {
   X, Tag,
   AlignLeft, MessageSquare,
-  Plus, Sliders
+  Plus, Sliders, ArrowRight
 } from 'react-feather';
 import { useBoardContext } from '../../context/BoardContext';
+import { useNotification } from '../../context/NotificationContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { getInitials } from '../../utils/avatarColors';
@@ -22,6 +23,8 @@ import {
   areReactionsAllowed,
   areReactionsVisible,
   areReviewToolsVisible,
+  getWorkflowDisabledReason,
+  isCardDraggingAllowed,
   isCardMetadataEditingAllowed,
   isCardEditingAllowed,
   shouldObfuscateCards
@@ -66,8 +69,10 @@ const CardDetailModal = ({
     sortByVotes,
     detailNavigationHintsDismissed,
     updateBoardSettings,
-    showDisplayNames
+    showDisplayNames,
+    moveCard
   } = useBoardContext();
+  const { showNotification } = useNotification();
 
   const columnData = columns?.[columnId];
   const cardData = columnData?.cards?.[cardId];
@@ -145,6 +150,30 @@ const CardDetailModal = ({
       editingDisabled = true;
     }
   }
+
+  // Moving follows the same rules as dragging, including the Add-step exception for authors
+  const canMoveCard = isCardDraggingAllowed(workflowPhase, retrospectiveMode) ||
+    (workflowPhase === 'CREATION' && isCreator);
+  const moveDisabledReason = canMoveCard ? null : getWorkflowDisabledReason('dragging', workflowPhase, retrospectiveMode);
+  const moveTargetColumns = useMemo(() => Object.entries(columns || {})
+    .filter(([colId]) => colId !== columnId)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([colId, colData]) => ({ id: colId, title: colData?.title || 'Untitled column' })),
+  [columns, columnId]);
+
+  // Close right away: Firebase removes the card optimistically, so waiting for the ack would
+  // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
+  const handleMoveCard = useCallback((e) => {
+    const targetColumnId = e.target.value;
+    if (!canMoveCard || !targetColumnId || !moveCard) return;
+    onClose();
+    Promise.resolve()
+      .then(() => moveCard(cardId, columnId, targetColumnId, null))
+      .catch(error => {
+        console.error('Error moving card:', error);
+        showNotification('Could not move the card. Please try again.');
+      });
+  }, [canMoveCard, moveCard, cardId, columnId, onClose, showNotification]);
 
   // Pager data (keyboard navigation)
   const allCardsList = useMemo(() => {
@@ -248,7 +277,7 @@ const CardDetailModal = ({
   }, [cardId, columnId, setShowEmojiPicker, cardData?.description]);
 
   const handleKeyDown = useCallback((e) => {
-    const isInInput = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
+    const isInInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
     if (e.key === 'Escape') {
       if (isEditingContent) {
         e.stopPropagation();
@@ -567,6 +596,33 @@ const CardDetailModal = ({
             >
               <Sliders size={18} /> Color
             </button>
+            {moveTargetColumns.length > 0 && (
+              <>
+                <label
+                  className={`card-detail-sidebar-menu-item card-detail-move${canMoveCard ? '' : ' disabled'}`}
+                  title={moveDisabledReason || undefined}
+                >
+                  <ArrowRight size={18} aria-hidden="true" />
+                  <span>Move to</span>
+                  <select
+                    className="card-detail-move-select"
+                    aria-label="Move card to column"
+                    aria-describedby={moveDisabledReason ? 'card-detail-move-reason' : undefined}
+                    value=""
+                    onChange={handleMoveCard}
+                    disabled={!canMoveCard}
+                  >
+                    <option value="" disabled>Choose column…</option>
+                    {moveTargetColumns.map(col => (
+                      <option key={col.id} value={col.id}>{col.title}</option>
+                    ))}
+                  </select>
+                </label>
+                {moveDisabledReason && (
+                  <p id="card-detail-move-reason" className="card-detail-move-reason">{moveDisabledReason}</p>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
