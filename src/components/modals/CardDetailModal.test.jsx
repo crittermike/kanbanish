@@ -104,8 +104,11 @@ describe('CardDetailModal', () => {
             createdBy: 'user-2'
           }
         }
-      }
+      },
+      'col-0': { title: 'Started', cards: {} },
+      'col-2': { title: 'To improve', cards: {} }
     },
+    moveCard: vi.fn(),
     votingEnabled: true,
     downvotingEnabled: true,
     multipleVotesAllowed: false,
@@ -129,10 +132,10 @@ describe('CardDetailModal', () => {
     useBoardContext.mockReturnValue(baseContext);
   });
 
-  const renderModal = () => render(
+  const renderModal = (onClose = vi.fn()) => render(
     <CardDetailModal
       isOpen={true}
-      onClose={vi.fn()}
+      onClose={onClose}
       cardId="card-1"
       columnId="col-1"
       onNavigateCard={vi.fn()}
@@ -167,5 +170,56 @@ describe('CardDetailModal', () => {
     renderModal();
 
     expect(screen.queryByText(/use ← and → to review cards/i)).not.toBeInTheDocument();
+  });
+
+  describe('Move to', () => {
+    const getMoveSelect = () => screen.getByRole('combobox', { name: /move card to column/i });
+
+    it('lists every other column by title in board order', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal();
+
+      const options = Array.from(getMoveSelect().querySelectorAll('option:not([disabled])'))
+        .map(option => option.textContent);
+      expect(options).toEqual(['Started', 'To improve']);
+    });
+
+    it('moves the card with moveCard and closes the modal', () => {
+      const moveCard = vi.fn();
+      const onClose = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      renderModal(onClose);
+
+      fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
+
+      expect(moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-2', null);
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    it('is enabled when the steps are not running', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, retrospectiveMode: false, workflowPhase: 'CREATION' });
+      renderModal();
+
+      expect(getMoveSelect()).toBeEnabled();
+    });
+
+    it('lets the author move their own card during Add', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'CREATION' });
+      renderModal();
+
+      expect(getMoveSelect()).toBeEnabled();
+    });
+
+    it('is disabled with the dragging reason outside the allowed steps', () => {
+      const moveCard = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'RESULTS', moveCard });
+      renderModal();
+
+      const select = getMoveSelect();
+      expect(select).toBeDisabled();
+      expect(select).toHaveAccessibleDescription('Card dragging is only allowed during the grouping phase');
+      fireEvent.change(select, { target: { value: 'col-2' } });
+      expect(moveCard).not.toHaveBeenCalled();
+    });
   });
 });

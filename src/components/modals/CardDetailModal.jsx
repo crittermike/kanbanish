@@ -3,7 +3,7 @@ import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
 import {
   X, Tag,
   AlignLeft, MessageSquare,
-  Plus, Sliders
+  Plus, Sliders, ArrowRight
 } from 'react-feather';
 import { useBoardContext } from '../../context/BoardContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
@@ -22,6 +22,8 @@ import {
   areReactionsAllowed,
   areReactionsVisible,
   areReviewToolsVisible,
+  getWorkflowDisabledReason,
+  isCardDraggingAllowed,
   isCardMetadataEditingAllowed,
   isCardEditingAllowed,
   shouldObfuscateCards
@@ -66,7 +68,8 @@ const CardDetailModal = ({
     sortByVotes,
     detailNavigationHintsDismissed,
     updateBoardSettings,
-    showDisplayNames
+    showDisplayNames,
+    moveCard
   } = useBoardContext();
 
   const columnData = columns?.[columnId];
@@ -145,6 +148,23 @@ const CardDetailModal = ({
       editingDisabled = true;
     }
   }
+
+  // Moving follows the same rules as dragging, including the Add-step exception for authors
+  const canMoveCard = isCardDraggingAllowed(workflowPhase, retrospectiveMode) ||
+    (workflowPhase === 'CREATION' && isCreator);
+  const moveDisabledReason = canMoveCard ? null : getWorkflowDisabledReason('dragging', workflowPhase, retrospectiveMode);
+  const moveTargetColumns = useMemo(() => Object.entries(columns || {})
+    .filter(([colId]) => colId !== columnId)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([colId, colData]) => ({ id: colId, title: colData?.title || 'Untitled column' })),
+  [columns, columnId]);
+
+  const handleMoveCard = useCallback((e) => {
+    const targetColumnId = e.target.value;
+    if (!canMoveCard || !targetColumnId || !moveCard) return;
+    moveCard(cardId, columnId, targetColumnId, null);
+    onClose();
+  }, [canMoveCard, moveCard, cardId, columnId, onClose]);
 
   // Pager data (keyboard navigation)
   const allCardsList = useMemo(() => {
@@ -567,6 +587,33 @@ const CardDetailModal = ({
             >
               <Sliders size={18} /> Color
             </button>
+            {moveTargetColumns.length > 0 && (
+              <>
+                <label
+                  className={`card-detail-sidebar-menu-item card-detail-move${canMoveCard ? '' : ' disabled'}`}
+                  title={moveDisabledReason || undefined}
+                >
+                  <ArrowRight size={18} aria-hidden="true" />
+                  <span>Move to</span>
+                  <select
+                    className="card-detail-move-select"
+                    aria-label="Move card to column"
+                    aria-describedby={moveDisabledReason ? 'card-detail-move-reason' : undefined}
+                    value=""
+                    onChange={handleMoveCard}
+                    disabled={!canMoveCard}
+                  >
+                    <option value="" disabled>Choose column…</option>
+                    {moveTargetColumns.map(col => (
+                      <option key={col.id} value={col.id}>{col.title}</option>
+                    ))}
+                  </select>
+                </label>
+                {moveDisabledReason && (
+                  <p id="card-detail-move-reason" className="card-detail-move-reason">{moveDisabledReason}</p>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
