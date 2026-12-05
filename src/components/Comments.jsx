@@ -21,7 +21,7 @@ const CommentEditor = ({
       className="comment-edit-input"
       autoFocus
       aria-label="Edit comment"
-      onKeyPress={e => {
+      onKeyDown={e => {
         if (e.key === 'Enter' && editedComment.trim()) {
           saveComment();
         } else if (e.key === 'Escape') {

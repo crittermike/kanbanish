@@ -22,8 +22,7 @@ describe('Comments', () => {
     return screen.getByRole('textbox', { name: 'Edit comment' });
   };
 
-  const pressEnter = element =>
-    fireEvent.keyPress(element, { key: 'Enter', code: 'Enter', charCode: 13 });
+  const pressEnter = element => fireEvent.keyDown(element, { key: 'Enter' });
 
   beforeEach(() => {
     useBoardContext.mockReturnValue({ showDisplayNames: false });
@@ -78,6 +77,17 @@ describe('Comments', () => {
 
       expect(props.onEditComment).not.toHaveBeenCalled();
       expect(screen.getByRole('textbox', { name: 'Edit comment' })).toBeInTheDocument();
+    });
+
+    it('cancels editing on Escape without saving', () => {
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'Discarded' } });
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(props.onEditComment).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox', { name: 'Edit comment' })).not.toBeInTheDocument();
+      expect(screen.getByText('First comment')).toBeInTheDocument();
     });
 
     it('restores the read view with the Cancel button', () => {
