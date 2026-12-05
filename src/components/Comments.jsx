@@ -25,6 +25,7 @@ const CommentEditor = ({
         if (e.key === 'Enter' && editedComment.trim()) {
           saveComment();
         } else if (e.key === 'Escape') {
+          e.stopPropagation();
           cancelEdit();
         }
       }}

@@ -90,6 +90,26 @@ describe('Comments', () => {
       expect(screen.getByText('First comment')).toBeInTheDocument();
     });
 
+    it('keeps Escape in the editor from reaching parent and document handlers', () => {
+      const parentKeyDown = vi.fn();
+      const documentKeyDown = vi.fn();
+      document.addEventListener('keydown', documentKeyDown);
+      try {
+        render(
+          <div onKeyDown={parentKeyDown}>
+            <Comments {...props} />
+          </div>
+        );
+        fireEvent.keyDown(openEditor(), { key: 'Escape' });
+      } finally {
+        document.removeEventListener('keydown', documentKeyDown);
+      }
+
+      expect(screen.queryByRole('textbox', { name: 'Edit comment' })).not.toBeInTheDocument();
+      expect(parentKeyDown).not.toHaveBeenCalled();
+      expect(documentKeyDown).not.toHaveBeenCalled();
+    });
+
     it('restores the read view with the Cancel button', () => {
       renderComments();
       openEditor();
