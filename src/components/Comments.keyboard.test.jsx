@@ -73,4 +73,16 @@ describe('Comments editor keyboard handling', () => {
     expect(onEditComment).not.toHaveBeenCalled();
     expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('へんしゅう');
   });
+
+  it('keeps Escape during IME composition from reaching an enclosing handler without cancelling', () => {
+    const parentKeyDown = vi.fn();
+    const input = renderAndStartEditing({ onKeyDown: parentKeyDown });
+    fireEvent.change(input, { target: { value: 'へんしゅう' } });
+
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 });
+
+    expect(parentKeyDown).not.toHaveBeenCalled();
+    expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('へんしゅう');
+  });
 });
