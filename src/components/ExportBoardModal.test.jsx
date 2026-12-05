@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import ExportBoardModal from './modals/ExportBoardModal';
 
@@ -85,6 +85,21 @@ describe('ExportBoardModal with Card Grouping', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  test('renders nothing when closed', () => {
+    const { container } = render(<ExportBoardModal {...mockProps} isOpen={false} />);
+
+    expect(container).toBeEmptyDOMElement();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('default markdown preview has the board title and column headings', () => {
+    render(<ExportBoardModal {...mockProps} />);
+
+    const content = screen.getByRole('textbox').value;
+    expect(content.startsWith('# Test Board\n')).toBe(true);
+    expect(content).toContain('## To Do');
   });
 
   test('includes groups in markdown export', () => {
@@ -426,6 +441,23 @@ describe('ExportBoardModal - format selector UI', () => {
     fireEvent.click(copyButton);
 
     expect(mockWriteText).toHaveBeenCalled();
+  });
+
+  test('copy writes the preview text, then notifies and closes', async () => {
+    const mockWriteText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: { writeText: mockWriteText }
+    });
+
+    render(<ExportBoardModal {...mockProps} />);
+    fireEvent.click(screen.getByRole('radio', { name: /json/i }));
+    const preview = screen.getByRole('textbox').value;
+
+    fireEvent.click(screen.getByText('Copy to Clipboard'));
+
+    expect(mockWriteText).toHaveBeenCalledWith(preview);
+    await waitFor(() => expect(mockProps.onClose).toHaveBeenCalledTimes(1));
+    expect(mockShowNotification).toHaveBeenCalledWith('Copied to clipboard');
   });
 });
 
