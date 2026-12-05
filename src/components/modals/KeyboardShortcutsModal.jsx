@@ -79,7 +79,7 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
             &times;
           </button>
         </div>
-        <div className="modal-body">
+        <div className="modal-body" tabIndex={0} role="region" aria-label="Shortcut list">
           {groups.map(group => (
             <section key={group.title} className="keyboard-shortcuts-group">
               <h3>{group.title}</h3>

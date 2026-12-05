@@ -22,7 +22,8 @@ export function useKeyboardShortcutsHelp() {
       if (e.key !== '?' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) {
         return;
       }
-      if (isTypingTarget(e.target) || document.querySelector('[aria-modal="true"]')) {
+      // An open header menu has no focus-return path once the dialog closes it.
+      if (isTypingTarget(e.target) || e.target?.closest?.('[role="menu"]') || document.querySelector('[aria-modal="true"]')) {
         return;
       }
       e.preventDefault();

@@ -82,6 +82,29 @@ describe('KeyboardShortcutsModal', () => {
     vi.useRealTimers();
   });
 
+  test('? is ignored while a header menu is open', () => {
+    vi.useFakeTimers();
+    render(<Harness withMenu />);
+    const trigger = screen.getByRole('button', { name: 'Board actions' });
+    fireEvent.click(trigger);
+    act(() => vi.runAllTimers());
+    const item = screen.getAllByRole('menuitem')[0];
+    item.focus();
+    pressQuestionMark(item);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  test('the scrollable shortcut list is reachable by keyboard', () => {
+    render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    const list = screen.getByRole('region', { name: 'Shortcut list' });
+    expect(list).toHaveAttribute('tabindex', '0');
+    expect(list).toHaveClass('modal-body');
+  });
+
   test('board shortcuts do not reach document or window listeners while open', () => {
     const documentListener = vi.fn();
     const windowListener = vi.fn();
