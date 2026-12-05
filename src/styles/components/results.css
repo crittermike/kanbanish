@@ -75,6 +75,107 @@
   color: var(--text-secondary);
 }
 
+.results-jump {
+  position: relative;
+}
+
+.results-counter-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 1.1rem;
+  font-weight: 500;
+}
+
+.results-counter-btn:hover,
+.results-counter-btn[aria-expanded="true"] {
+  border-color: var(--border-color);
+  background: var(--hover-bg);
+}
+
+.results-counter-btn:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.results-jump-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  width: min(420px, 90vw);
+  max-height: 320px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.results-jump-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-color);
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.results-jump-item:hover,
+.results-jump-item:focus-visible {
+  background: var(--hover-bg);
+  outline: none;
+}
+
+.results-jump-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--primary-color);
+}
+
+.results-jump-item.current {
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--primary-color);
+}
+
+.results-jump-index {
+  flex: 0 0 auto;
+  min-width: 1.5em;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.results-jump-votes {
+  flex: 0 0 auto;
+  min-width: 4.5em;
+  color: var(--primary-color);
+  font-size: 0.85rem;
+}
+
+.results-jump-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.results-jump-kind {
+  color: var(--text-muted);
+}
+
 .no-results {
   text-align: center;
   padding: 40px 20px;
