@@ -16,6 +16,12 @@ describe('getDefaultGroupName', () => {
     expect(getDefaultGroupName('2) Fix the deploy')).toBe('Fix the deploy');
   });
 
+  it('strips blockquote markers with or without a space', () => {
+    expect(getDefaultGroupName('>quote')).toBe('quote');
+    expect(getDefaultGroupName('>>nested quote')).toBe('nested quote');
+    expect(getDefaultGroupName('> > - Fix CI')).toBe('Fix CI');
+  });
+
   it('keeps text that only looks like markdown', () => {
     expect(getDefaultGroupName('Use [x] checkbox syntax')).toBe('Use [x] checkbox syntax');
     expect(getDefaultGroupName('-5% revenue')).toBe('-5% revenue');

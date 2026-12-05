@@ -1,6 +1,7 @@
 const DEFAULT_GROUP_NAME_LENGTH = 40;
 // Leading headings, blockquotes, bullet/numbered list markers and task boxes
-const LEADING_MARKERS = /^\s*(?:(?:#+|>+|[-*+]|\d+[.)]|\[[ x]\])(?:\s+|$))*/i;
+// (blockquotes need no space after `>`; the others do)
+const LEADING_MARKERS = /^\s*(?:>\s*|(?:#+|[-*+]|\d+[.)]|\[[ x]\])(?:\s+|$))*/i;
 
 // First line of the card's text, stripped of markdown markers and truncated
 export const getDefaultGroupName = content => {
