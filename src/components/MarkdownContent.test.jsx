@@ -59,7 +59,7 @@ describe('MarkdownContent', () => {
     const { container } = render(<MarkdownContent content={content} />);
     const link = screen.getByRole('link');
     expect(link).toHaveAttribute('href', url);
-    expect(link).toHaveTextContent(url);
+    expect(link.textContent).toBe(url);
     expect(container).toHaveTextContent(content);
   });
 
