@@ -81,6 +81,15 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
     }
   }, [workflowPhase, retrospectiveMode, isAddingCard, stopCardCreation, columnId]);
 
+  // A restored draft opens with the cursor at the end
+  useEffect(() => {
+    const textarea = newCardTextareaRef.current;
+    if (isAddingCard && textarea) {
+      const end = textarea.value.length;
+      textarea.setSelectionRange(end, end);
+    }
+  }, [isAddingCard]);
+
   // Clean up typing timeout on unmount
   useEffect(() => {
     return () => {
@@ -188,20 +197,22 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
     }
   };
 
-  // Show the inline card form
+  // Show the inline card form, restoring any unsaved draft
   const showAddCardForm = () => {
     setIsAddingCard(true);
-    setNewCardContent('');
-    setSplitOnSave(false);
   };
 
-  // Hide the inline card form
+  // Hide the inline card form; the draft is kept until a card is saved
   const hideAddCardForm = () => {
     setIsAddingCard(false);
-    setNewCardContent('');
-    setSplitOnSave(false);
     clearTypingTimeout();
     stopCardCreation();
+  };
+
+  const clearDraftAndHideForm = () => {
+    setNewCardContent('');
+    setSplitOnSave(false);
+    hideAddCardForm();
   };
 
   // Handle typing in the new card textarea — trigger typing indicator
@@ -250,19 +261,19 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
         : addCard(boardId, columnId, newCardContent, user, displayName, userColor).then(cardId => [cardId]);
       save
         .then((cardIds) => {
-          hideAddCardForm();
+          clearDraftAndHideForm();
           highlightNewCards(cardIds);
         })
         .catch(error => {
           // Error adding card - handle user feedback
           if (error.message === 'Card content is required') {
-            hideAddCardForm();
+            clearDraftAndHideForm();
             showNotification('Empty cards are not allowed');
           }
         });
     } else {
       // Don't add empty cards
-      hideAddCardForm();
+      clearDraftAndHideForm();
       showNotification('Empty cards are not allowed');
     }
   };

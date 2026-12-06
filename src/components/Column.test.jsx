@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { set } from 'firebase/database';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
@@ -289,6 +289,93 @@ const mockProps = {
       await act(async () => fireEvent.keyDown(textarea, { key: 'Enter' }));
 
       expect(addCard).toHaveBeenCalledWith('board1', 'col1', 'Just one', { uid: 'user1' }, undefined, undefined);
+    });
+  });
+
+  describe('unsaved add-card draft', () => {
+    const openForm = (container = document.body) => {
+      fireEvent.click(within(container).getByRole('button', { name: /add card/i }));
+      return within(container).getByPlaceholderText('Enter card content...');
+    };
+
+    const typeDraft = (text, container) => {
+      const textarea = openForm(container);
+      fireEvent.change(textarea, { target: { value: text } });
+      return textarea;
+    };
+
+    test('Escape keeps the draft and reopening restores it with the cursor at the end', () => {
+      render(<Column {...mockProps} />);
+      fireEvent.keyDown(typeDraft('Long thought'), { key: 'Escape' });
+      expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument();
+
+      const textarea = openForm();
+      expect(textarea).toHaveValue('Long thought');
+      expect(textarea.selectionStart).toBe('Long thought'.length);
+      expect(textarea.selectionEnd).toBe('Long thought'.length);
+    });
+
+    test('Cancel keeps the draft', () => {
+      render(<Column {...mockProps} />);
+      typeDraft('Half written');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(openForm()).toHaveValue('Half written');
+    });
+
+    test('closing stops the typing indicator and restoring does not restart it', () => {
+      render(<Column {...mockProps} />);
+      fireEvent.keyDown(typeDraft('Draft'), { key: 'Escape' });
+      expect(mockBoardContext.stopCardCreation).toHaveBeenCalled();
+      mockBoardContext.startCardCreation.mockClear();
+
+      openForm();
+      expect(mockBoardContext.startCardCreation).not.toHaveBeenCalled();
+    });
+
+    test('saving clears the draft', async () => {
+      render(<Column {...mockProps} />);
+      const textarea = typeDraft('Saved card');
+      await act(async () => fireEvent.keyDown(textarea, { key: 'Enter' }));
+
+      expect(addCard).toHaveBeenCalled();
+      expect(openForm()).toHaveValue('');
+    });
+
+    test('saving a pasted list clears the draft', async () => {
+      render(<Column {...mockProps} />);
+      const textarea = openForm();
+      fireEvent.paste(textarea, { clipboardData: { getData: () => 'One\nTwo' } });
+      fireEvent.change(textarea, { target: { value: 'One\nTwo' } });
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' })));
+
+      expect(addCards).toHaveBeenCalled();
+      expect(openForm()).toHaveValue('');
+    });
+
+    test('drafts do not leak between columns', () => {
+      render(
+        <>
+          <div data-testid="first"><Column {...mockProps} /></div>
+          <div data-testid="second"><Column {...mockProps} columnId="col2" /></div>
+        </>
+      );
+      const first = screen.getByTestId('first');
+      const second = screen.getByTestId('second');
+      fireEvent.keyDown(typeDraft('Only in col1', first), { key: 'Escape' });
+
+      expect(openForm(second)).toHaveValue('');
+      expect(openForm(first)).toHaveValue('Only in col1');
+    });
+
+    test('drafts do not leak between boards', () => {
+      const { unmount } = render(<Column {...mockProps} />);
+      fireEvent.keyDown(typeDraft('Board one draft'), { key: 'Escape' });
+      unmount();
+
+      useBoardContext.mockReturnValue({ ...mockBoardContext, boardId: 'board2' });
+      render(<Column {...mockProps} />);
+      expect(openForm()).toHaveValue('');
     });
   });
 
