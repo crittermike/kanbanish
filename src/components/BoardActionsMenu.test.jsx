@@ -11,6 +11,7 @@ const renderMenu = (props = {}) => {
     onOpenLinkPrevious: vi.fn(),
     onUnlinkSeries: vi.fn(),
     onToggleDarkMode: vi.fn(),
+    onOpenShortcuts: vi.fn(),
   };
   render(<BoardActionsMenu showSort sortByVotes={false} inSeries={false} darkMode={false} {...handlers} {...props} />);
   fireEvent.click(screen.getByRole('button', { name: 'Board actions' }));
@@ -55,6 +56,7 @@ describe('BoardActionsMenu', () => {
     ['Export board', 'onExportBoard'],
     ['Start next board', 'onStartNextBoard'],
     ['Link to previous board', 'onOpenLinkPrevious'],
+    ['Keyboard shortcuts', 'onOpenShortcuts'],
   ])('"%s" calls %s and closes the menu', (label, handler) => {
     const handlers = renderMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: label }));

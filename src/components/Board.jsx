@@ -3,6 +3,7 @@ import { Search } from 'react-feather';
 import { useBoardContext, DEFAULT_BOARD_TITLE } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { getBackgroundById } from '../data/boardBackgrounds';
+import { useKeyboardShortcutsHelp } from '../hooks/useKeyboardShortcutsHelp';
 import { useSearchFilter } from '../hooks/useSearchFilter';
 import { addColumn } from '../utils/boardUtils';
 import { parseUrlSettings } from '../utils/urlSettings';
@@ -15,6 +16,7 @@ import HealthCheckResults from './HealthCheckResults';
 import HealthCheckVoting from './HealthCheckVoting';
 import CardDetailModal from './modals/CardDetailModal';
 import ExportBoardModal from './modals/ExportBoardModal';
+import KeyboardShortcutsModal from './modals/KeyboardShortcutsModal';
 import LinkPreviousBoardModal from './modals/LinkPreviousBoardModal';
 import PollResults from './PollResults';
 import PollVoting from './PollVoting';
@@ -33,6 +35,7 @@ function Board({ onNavigateToBoard }) {
   // State for modals
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isLinkPreviousModalOpen, setIsLinkPreviousModalOpen] = useState(false);
+  const shortcutsHelp = useKeyboardShortcutsHelp();
 
   // State for card detail modal
   const [expandedCard, setExpandedCard] = useState(null);
@@ -313,6 +316,7 @@ function Board({ onNavigateToBoard }) {
             onStartNextBoard={handleStartNextBoard}
             onOpenLinkPrevious={() => setIsLinkPreviousModalOpen(true)}
             onUnlinkSeries={handleUnlinkSeries}
+            onOpenShortcuts={shortcutsHelp.open}
           >
             <ProfileButton
               showDisplayNames={showDisplayNames}
@@ -392,6 +396,8 @@ function Board({ onNavigateToBoard }) {
         currentBoardId={boardId}
         onLink={linkToPreviousBoard}
       />
+
+      <KeyboardShortcutsModal isOpen={shortcutsHelp.isOpen} onClose={shortcutsHelp.close} />
 
       {/* Card Detail Modal */}
       {expandedCard && (
