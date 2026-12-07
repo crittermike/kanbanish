@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'react-feather';
+import { Check, ChevronLeft, ChevronRight } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 import Card from './Card';
@@ -162,6 +162,13 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
                     {item.type === 'group' && <span className="results-jump-kind">Group: </span>}
                     {label}
                   </span>
+                  {isCurrent && (
+                    <Check
+                      className="results-jump-current-icon"
+                      size={14}
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               </li>
             );
