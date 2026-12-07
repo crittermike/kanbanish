@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useSearchFilter } from './useSearchFilter';
 
 const createMockProps = (overrides = {}) => ({
@@ -312,6 +312,77 @@ describe('useSearchFilter', () => {
         result.current.setSearchQuery('comment');
       });
       expect(result.current.matchingCardIds.has('card1')).toBe(false);
+    });
+  });
+
+  describe('keyboard shortcuts', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const press = (init) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      act(() => {
+        document.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    it.each([
+      ['Ctrl', { ctrlKey: true }],
+      ['Cmd', { metaKey: true }]
+    ])('%s+Shift+F (uppercase key) opens search and toggles the filter panel', (_label, modifier) => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+
+      const event = press({ key: 'F', shiftKey: true, ...modifier });
+      expect(event.defaultPrevented).toBe(true);
+      expect(result.current.isOpen).toBe(true);
+      expect(result.current.isFilterPanelOpen).toBe(true);
+
+      press({ key: 'F', shiftKey: true, ...modifier });
+      expect(result.current.isFilterPanelOpen).toBe(false);
+      expect(result.current.isOpen).toBe(true);
+    });
+
+    it('Ctrl+Shift+F does not also run the plain Ctrl+F branch', () => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      act(() => {
+        result.current.openSearch();
+      });
+      const mockFocus = vi.fn();
+      result.current.searchInputRef.current = { focus: mockFocus };
+
+      press({ key: 'F', shiftKey: true, ctrlKey: true });
+
+      expect(result.current.isFilterPanelOpen).toBe(true);
+      expect(mockFocus).not.toHaveBeenCalled();
+    });
+
+    it('Ctrl+F with Caps Lock (uppercase key) opens search without the filter panel', () => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+
+      const event = press({ key: 'F', ctrlKey: true });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(result.current.isOpen).toBe(true);
+      expect(result.current.isFilterPanelOpen).toBe(false);
+    });
+
+    it('Ctrl+F with Caps Lock focuses search when it is already open', () => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      act(() => {
+        result.current.openSearch();
+      });
+      const mockFocus = vi.fn();
+      result.current.searchInputRef.current = { focus: mockFocus };
+
+      press({ key: 'F', ctrlKey: true });
+
+      expect(mockFocus).toHaveBeenCalled();
     });
   });
 
