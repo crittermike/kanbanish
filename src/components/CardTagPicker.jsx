@@ -33,6 +33,10 @@ const CardTagPicker = React.memo(({
   };
 
   const handleKeyDown = (e) => {
+    // Enter that confirms an IME composition must not add the tag
+    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+      return;
+    }
     if (e.key === 'Enter') {
       handleAddTag(e);
     } else if (e.key === 'Escape') {

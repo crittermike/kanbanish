@@ -29,6 +29,17 @@ describe('CardTagPicker', () => {
     expect(input).toHaveValue('');
   });
 
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('does not add a tag on an IME composition Enter (%s)', (_label, composition) => {
+    const { onTagAdd, input } = renderPicker();
+    fireEvent.change(input, { target: { value: 'かんじ' } });
+    fireEvent.keyDown(input, { key: 'Enter', ...composition });
+    expect(onTagAdd).not.toHaveBeenCalled();
+    expect(input).toHaveValue('かんじ');
+  });
+
   it('ignores empty and whitespace-only input', () => {
     const { onTagAdd, input } = renderPicker();
     fireEvent.keyDown(input, { key: 'Enter' });
