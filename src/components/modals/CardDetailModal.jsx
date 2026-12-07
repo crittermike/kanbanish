@@ -461,6 +461,9 @@ const CardDetailModal = ({
                     onChange={(e) => setNewComment(e.target.value)}
                     onClick={e => e.stopPropagation()}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                        return;
+                      }
                       if (e.key === 'Enter' && newComment.trim()) {
                         e.preventDefault();
                         e.stopPropagation();
