@@ -43,7 +43,7 @@ const findCardElements = cardId => Array.from(document.querySelectorAll('.card[d
   .filter(el => el.dataset.cardId === cardId);
 
 // Waits a few frames for the moved card to render in its new column (a new element, not the
-// source one), then focuses its first button. Gives up if the user has focused something else.
+// source one), then focuses its first button, or the card itself if it has none. Gives up if the user has focused something else.
 const focusMovedCard = cardId => {
   const sourceElements = new Set(findCardElements(cardId));
   let frames = 0;
@@ -56,6 +56,15 @@ const focusMovedCard = cardId => {
     const button = card?.querySelector('button');
     if (button) {
       button.focus();
+      return;
+    }
+    // Cards without buttons (e.g. during Add) get temporary programmatic focus instead.
+    if (card) {
+      if (!card.hasAttribute('tabindex')) {
+        card.setAttribute('tabindex', '-1');
+        card.addEventListener('blur', () => card.removeAttribute('tabindex'), { once: true });
+      }
+      card.focus();
       return;
     }
     frames += 1;

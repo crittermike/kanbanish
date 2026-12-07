@@ -238,6 +238,23 @@ describe('CardDetailModal', () => {
       moved.card.remove();
     });
 
+    it('focuses a moved card without buttons (Add step) after a keyboard move', async () => {
+      const moveCard = vi.fn().mockResolvedValue();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'CREATION', retrospectiveMode: true, moveCard });
+      const { unmount } = renderModal(vi.fn());
+
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'To improve' }), { detail: 0 });
+      unmount();
+      const moved = addCardElement();
+      moved.button.remove();
+
+      await waitFor(() => expect(moved.card).toHaveFocus());
+      moved.card.blur();
+      expect(moved.card).not.toHaveAttribute('tabindex');
+      moved.card.remove();
+    });
+
     it('does not move focus to the moved card after a mouse move', async () => {
       const moveCard = vi.fn().mockResolvedValue();
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
