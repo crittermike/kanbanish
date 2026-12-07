@@ -111,11 +111,11 @@ export function useRecentBoards() {
         updated = [newBoard, ...prev];
       }
 
-      // Trim: keep all pinned + most recent unpinned up to MAX_RECENT_BOARDS total
+      // Trim: keep all pinned + up to MAX_RECENT_BOARDS most recent unpinned
       const sorted = sortBoards(updated);
       const pinned = sorted.filter(b => b.pinned);
       const unpinned = sorted.filter(b => !b.pinned);
-      const trimmed = [...pinned, ...unpinned].slice(0, MAX_RECENT_BOARDS);
+      const trimmed = [...pinned, ...unpinned.slice(0, MAX_RECENT_BOARDS)];
 
       saveBoards(trimmed);
       return trimmed;
