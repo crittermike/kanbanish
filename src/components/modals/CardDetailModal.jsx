@@ -1,5 +1,6 @@
 import { ref, remove, set } from 'firebase/database';
 import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
+import ReactDOM from 'react-dom';
 import {
   X, Tag,
   AlignLeft, MessageSquare,
@@ -122,11 +123,15 @@ const CardDetailModal = ({
   const [editContent, setEditContent] = useState('');
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
+  const [showMoveMenu, setShowMoveMenu] = useState(false);
   const [colorPickerPosition, setColorPickerPosition] = useState({ top: 0, left: 0 });
   const [tagPickerPosition, setTagPickerPosition] = useState({ top: 0, left: 0 });
+  const [moveMenuPosition, setMoveMenuPosition] = useState({ top: 0, left: 0, width: 200, maxHeight: 320 });
   const [description, setDescription] = useState('');
   const colorButtonRef = useRef(null);
   const tagButtonRef = useRef(null);
+  const moveButtonRef = useRef(null);
+  const moveMenuRef = useRef(null);
 
   const disabledReason = getDisabledReason(retrospectiveMode, workflowPhase);
   const interactionsDisabled = !areInteractionsAllowed(workflowPhase, retrospectiveMode);
@@ -163,9 +168,9 @@ const CardDetailModal = ({
 
   // Close right away: Firebase removes the card optimistically, so waiting for the ack would
   // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
-  const handleMoveCard = useCallback((e) => {
-    const targetColumnId = e.target.value;
+  const handleMoveCard = useCallback((targetColumnId) => {
     if (!canMoveCard || !targetColumnId || !moveCard) return;
+    setShowMoveMenu(false);
     onClose();
     Promise.resolve()
       .then(() => moveCard(cardId, columnId, targetColumnId, null))
@@ -276,6 +281,10 @@ const CardDetailModal = ({
     setDescription(cardData?.description || '');
   }, [cardId, columnId, setShowEmojiPicker, cardData?.description]);
 
+  useEffect(() => {
+    setShowMoveMenu(false);
+  }, [cardId, columnId]);
+
   const handleKeyDown = useCallback((e) => {
     const isInInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
     if (e.key === 'Escape') {
@@ -305,7 +314,95 @@ const CardDetailModal = ({
       left: rect.left + window.scrollX - 100
     });
     setShowEmojiPicker(!showEmojiPicker);
+    setShowColorPicker(false);
+    setShowTagPicker(false);
+    setShowMoveMenu(false);
   };
+
+  const getMoveMenuPosition = useCallback(() => {
+    const buttonRect = moveButtonRef.current?.getBoundingClientRect();
+    const modalRect = modalRef.current?.getBoundingClientRect();
+    if (!buttonRect) return { top: 0, left: 0, width: 200, maxHeight: 320 };
+
+    const hasModalBounds = modalRect && modalRect.width > 0 && modalRect.height > 0;
+    const minLeft = Math.max(8, hasModalBounds ? modalRect.left + 8 : 8);
+    const maxRight = Math.min(window.innerWidth - 8, hasModalBounds ? modalRect.right - 8 : window.innerWidth - 8);
+    const minTop = Math.max(8, hasModalBounds ? modalRect.top + 8 : 8);
+    const maxBottom = Math.min(window.innerHeight - 8, hasModalBounds ? modalRect.bottom - 8 : window.innerHeight - 8);
+    const availableWidth = Math.max(0, maxRight - minLeft);
+    const width = Math.min(Math.max(buttonRect.width, 200), availableWidth);
+    const left = Math.min(Math.max(buttonRect.left, minLeft), maxRight - width);
+    const availableBelow = Math.max(0, maxBottom - buttonRect.bottom - 6);
+    const availableAbove = Math.max(0, buttonRect.top - minTop - 6);
+    const maxHeight = Math.min(320, Math.max(availableBelow, availableAbove));
+    const openAbove = availableBelow < Math.min(200, maxHeight) && availableAbove > availableBelow;
+    const top = openAbove
+      ? buttonRect.top - maxHeight - 6
+      : buttonRect.bottom + 6;
+
+    return { top, left, width, maxHeight };
+  }, []);
+
+  const openMoveMenu = useCallback((e) => {
+    e.stopPropagation();
+    if (!canMoveCard) return;
+    if (showMoveMenu) {
+      setShowMoveMenu(false);
+      return;
+    }
+
+    setMoveMenuPosition(getMoveMenuPosition());
+    setShowMoveMenu(true);
+    setShowColorPicker(false);
+    setShowTagPicker(false);
+    setShowEmojiPicker(false);
+  }, [canMoveCard, getMoveMenuPosition, setShowEmojiPicker, showMoveMenu]);
+
+  const handleMoveMenuKeyDown = useCallback((e) => {
+    e.stopPropagation();
+    const items = Array.from(moveMenuRef.current?.querySelectorAll('[role="menuitem"]:not([disabled])') || []);
+    if (!items.length) return;
+
+    const currentIndex = items.indexOf(document.activeElement);
+    let nextIndex;
+    if (e.key === 'ArrowDown') nextIndex = (currentIndex + 1) % items.length;
+    else if (e.key === 'ArrowUp') nextIndex = (currentIndex - 1 + items.length) % items.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = items.length - 1;
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      setShowMoveMenu(false);
+      moveButtonRef.current?.focus();
+      return;
+    } else if (e.key === 'Tab') {
+      setShowMoveMenu(false);
+      return;
+    } else {
+      return;
+    }
+
+    e.preventDefault();
+    items[nextIndex].focus();
+  }, []);
+
+  useEffect(() => {
+    if (!showMoveMenu) return undefined;
+
+    moveMenuRef.current?.querySelector('[role="menuitem"]')?.focus();
+
+    const handleClickOutside = (e) => {
+      if (!moveMenuRef.current?.contains(e.target) && !moveButtonRef.current?.contains(e.target)) {
+        setShowMoveMenu(false);
+      }
+    };
+    const handleResize = () => setMoveMenuPosition(getMoveMenuPosition());
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('resize', handleResize);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('resize', handleResize);
+    };
+  }, [getMoveMenuPosition, showMoveMenu]);
 
   const openColorPicker = useCallback((e) => {
     if (!metadataEditingAllowed || !colorButtonRef.current) return;
@@ -318,6 +415,7 @@ const CardDetailModal = ({
     setShowColorPicker(!showColorPicker);
     setShowTagPicker(false);
     setShowEmojiPicker(false);
+    setShowMoveMenu(false);
   }, [metadataEditingAllowed, setShowEmojiPicker, showColorPicker]);
 
   const openTagPicker = useCallback((e) => {
@@ -331,6 +429,7 @@ const CardDetailModal = ({
     setShowTagPicker(!showTagPicker);
     setShowColorPicker(false);
     setShowEmojiPicker(false);
+    setShowMoveMenu(false);
   }, [metadataEditingAllowed, setShowEmojiPicker, showTagPicker]);
 
   const handleEmojiSelect = (_e, emoji) => {
@@ -598,26 +697,20 @@ const CardDetailModal = ({
             </button>
             {moveTargetColumns.length > 0 && (
               <>
-                <label
-                  className={`card-detail-sidebar-menu-item card-detail-move${canMoveCard ? '' : ' disabled'}`}
+                <button
+                  type="button"
+                  className="card-detail-sidebar-menu-item"
+                  onClick={openMoveMenu}
+                  ref={moveButtonRef}
+                  disabled={!canMoveCard}
                   title={moveDisabledReason || undefined}
+                  aria-describedby={moveDisabledReason ? 'card-detail-move-reason' : undefined}
+                  aria-haspopup="menu"
+                  aria-expanded={showMoveMenu}
                 >
                   <ArrowRight size={18} aria-hidden="true" />
-                  <span>Move to</span>
-                  <select
-                    className="card-detail-move-select"
-                    aria-label="Move card to column"
-                    aria-describedby={moveDisabledReason ? 'card-detail-move-reason' : undefined}
-                    value=""
-                    onChange={handleMoveCard}
-                    disabled={!canMoveCard}
-                  >
-                    <option value="" disabled>Choose column…</option>
-                    {moveTargetColumns.map(col => (
-                      <option key={col.id} value={col.id}>{col.title}</option>
-                    ))}
-                  </select>
-                </label>
+                  Move to
+                </button>
                 {moveDisabledReason && (
                   <p id="card-detail-move-reason" className="card-detail-move-reason">{moveDisabledReason}</p>
                 )}
@@ -627,6 +720,38 @@ const CardDetailModal = ({
         </div>
       </div>
 
+      {showMoveMenu && ReactDOM.createPortal(
+        <div
+          ref={moveMenuRef}
+          className="card-detail-move-menu"
+          role="menu"
+          aria-label="Move card to column"
+          style={{
+            top: moveMenuPosition.top,
+            left: moveMenuPosition.left,
+            width: moveMenuPosition.width,
+            maxHeight: moveMenuPosition.maxHeight
+          }}
+          onKeyDown={handleMoveMenuKeyDown}
+          onClick={e => e.stopPropagation()}
+        >
+          {moveTargetColumns.map(col => (
+            <button
+              key={col.id}
+              type="button"
+              className="card-detail-move-menu-item"
+              role="menuitem"
+              onClick={e => {
+                e.stopPropagation();
+                handleMoveCard(col.id);
+              }}
+            >
+              {col.title}
+            </button>
+          ))}
+        </div>,
+        document.body
+      )}
       {showEmojiPicker && (
         <EmojiPicker
           position={emojiPickerPosition}

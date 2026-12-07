@@ -178,15 +178,20 @@ describe('CardDetailModal', () => {
   });
 
   describe('Move to', () => {
-    const getMoveSelect = () => screen.getByRole('combobox', { name: /move card to column/i });
+    const getMoveButton = () => screen.getByRole('button', { name: /move to/i });
+    const openMoveMenu = () => {
+      fireEvent.click(getMoveButton());
+      return screen.getByRole('menu', { name: /move card to column/i });
+    };
 
     it('lists every other column by title in board order', () => {
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
       renderModal();
 
-      const options = Array.from(getMoveSelect().querySelectorAll('option:not([disabled])'))
-        .map(option => option.textContent);
-      expect(options).toEqual(['Started', 'To improve']);
+      const menu = openMoveMenu();
+      const items = Array.from(menu.querySelectorAll('[role="menuitem"]'))
+        .map(item => item.textContent);
+      expect(items).toEqual(['Started', 'To improve']);
     });
 
     it('closes the modal immediately and moves the card with moveCard', () => {
@@ -195,7 +200,8 @@ describe('CardDetailModal', () => {
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
       renderModal(onClose);
 
-      fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'To improve' }));
 
       expect(onClose).toHaveBeenCalled();
       return waitFor(() => expect(moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-2', null));
@@ -209,35 +215,84 @@ describe('CardDetailModal', () => {
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
       renderModal(onClose);
 
-      fireEvent.change(getMoveSelect(), { target: { value: 'col-2' } });
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'To improve' }));
 
       expect(onClose).toHaveBeenCalled();
       await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not move the card. Please try again.'));
     });
 
-    it('does not page to another card when arrow keys are used in the picker', () => {
+    it('supports menu arrow keys without paging the modal', () => {
       const onNavigateCard = vi.fn();
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
       renderModal(vi.fn(), onNavigateCard);
 
-      fireEvent.keyDown(getMoveSelect(), { key: 'ArrowRight' });
-      fireEvent.keyDown(getMoveSelect(), { key: 'ArrowLeft' });
+      openMoveMenu();
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowDown' });
+      expect(screen.getByRole('menuitem', { name: 'To improve' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'Home' });
+      expect(screen.getByRole('menuitem', { name: 'Started' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'End' });
+      expect(screen.getByRole('menuitem', { name: 'To improve' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' });
 
       expect(onNavigateCard).not.toHaveBeenCalled();
+    });
+
+    it('closes only the menu on Escape and restores focus to its button', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal();
+
+      openMoveMenu();
+      fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+
+      expect(screen.queryByRole('menu', { name: /move card to column/i })).not.toBeInTheDocument();
+      expect(getMoveButton()).toHaveFocus();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('closes the menu on outside click and when the current card changes', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      const onClose = vi.fn();
+      const { rerender } = render(
+        <CardDetailModal
+          isOpen={true}
+          onClose={onClose}
+          cardId="card-1"
+          columnId="col-1"
+          cardList={[]}
+        />
+      );
+      openMoveMenu();
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByRole('menu', { name: /move card to column/i })).not.toBeInTheDocument();
+
+      openMoveMenu();
+      rerender(
+        <CardDetailModal
+          isOpen={true}
+          onClose={onClose}
+          cardId="card-2"
+          columnId="col-1"
+          cardList={[]}
+        />
+      );
+      expect(screen.queryByRole('menu', { name: /move card to column/i })).not.toBeInTheDocument();
     });
 
     it('is enabled when the steps are not running', () => {
       useBoardContext.mockReturnValue({ ...baseContext, retrospectiveMode: false, workflowPhase: 'CREATION' });
       renderModal();
 
-      expect(getMoveSelect()).toBeEnabled();
+      expect(getMoveButton()).toBeEnabled();
     });
 
     it('lets the author move their own card during Add', () => {
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'CREATION' });
       renderModal();
 
-      expect(getMoveSelect()).toBeEnabled();
+      expect(getMoveButton()).toBeEnabled();
     });
 
     it('is disabled with the dragging reason outside the allowed steps', () => {
@@ -245,10 +300,11 @@ describe('CardDetailModal', () => {
       useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'RESULTS', moveCard });
       renderModal();
 
-      const select = getMoveSelect();
-      expect(select).toBeDisabled();
-      expect(select).toHaveAccessibleDescription('Card dragging is only allowed during the grouping phase');
-      fireEvent.change(select, { target: { value: 'col-2' } });
+      const button = getMoveButton();
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription('Card dragging is only allowed during the grouping phase');
+      fireEvent.click(button);
+      expect(screen.queryByRole('menu', { name: /move card to column/i })).not.toBeInTheDocument();
       expect(moveCard).not.toHaveBeenCalled();
     });
   });
