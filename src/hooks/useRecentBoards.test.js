@@ -174,6 +174,55 @@ describe('useRecentBoards', () => {
     expect(result.current.recentBoards.length).toBeLessThanOrEqual(20);
   });
 
+  test('keeps all pinned boards and still adds a new board when 20 are pinned', () => {
+    const pinnedBoards = Array.from({ length: 20 }, (_, i) => ({
+      id: `pinned-${i}`,
+      title: `Pinned ${i}`,
+      lastVisited: 1000 + i,
+      cardCount: 0,
+      pinned: true
+    }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(pinnedBoards));
+
+    const { result } = renderHook(() => useRecentBoards());
+
+    act(() => {
+      result.current.addBoard({ id: 'new-board', title: 'New' });
+    });
+
+    const ids = result.current.recentBoards.map(b => b.id);
+    expect(ids).toContain('new-board');
+    expect(ids.filter(id => id.startsWith('pinned-'))).toHaveLength(20);
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    expect(stored.map(b => b.id)).toContain('new-board');
+  });
+
+  test('caps unpinned boards at 20 on top of pinned ones, dropping the oldest', () => {
+    const boards = [
+      { id: 'pinned', title: 'Pinned', lastVisited: 1, cardCount: 0, pinned: true },
+      ...Array.from({ length: 20 }, (_, i) => ({
+        id: `old-${i}`,
+        title: `Old ${i}`,
+        lastVisited: 100 + i,
+        cardCount: 0,
+        pinned: false
+      }))
+    ];
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(boards));
+
+    const { result } = renderHook(() => useRecentBoards());
+
+    act(() => {
+      result.current.addBoard({ id: 'new-board' });
+    });
+
+    const ids = result.current.recentBoards.map(b => b.id);
+    expect(ids).toHaveLength(21);
+    expect(ids).toContain('pinned');
+    expect(ids).toContain('new-board');
+    expect(ids).not.toContain('old-0');
+  });
+
   test('persists to localStorage', () => {
     const { result } = renderHook(() => useRecentBoards());
 
