@@ -160,6 +160,20 @@ describe('KeyboardShortcutsModal', () => {
     expect(isAddCardShortcutOn()).toBe(true);
   });
 
+  test('turning the N shortcut off still works when localStorage cannot save', () => {
+    localStorage.clear();
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Use N to add a card' }));
+    expect(isAddCardShortcutOn()).toBe(false);
+
+    setItem.mockRestore();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Use N to add a card' }));
+    expect(isAddCardShortcutOn()).toBe(true);
+  });
+
   test.each([
     ['MacIntel', '⌘'],
     ['Win32', 'Ctrl'],

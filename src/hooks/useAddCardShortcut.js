@@ -2,7 +2,13 @@ import { useEffect } from 'react';
 
 const STORAGE_KEY = 'kanbanish-add-card-shortcut';
 
+// Holds the choice for this session when localStorage can't save it.
+let unsavedChoice = null;
+
 export const isAddCardShortcutOn = () => {
+  if (unsavedChoice !== null) {
+    return unsavedChoice;
+  }
   try {
     return localStorage.getItem(STORAGE_KEY) !== 'off';
   } catch {
@@ -17,8 +23,9 @@ export const setAddCardShortcutOn = on => {
     } else {
       localStorage.setItem(STORAGE_KEY, 'off');
     }
+    unsavedChoice = null;
   } catch {
-    // localStorage unavailable — the setting just won't persist
+    unsavedChoice = !!on;
   }
 };
 
