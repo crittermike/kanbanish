@@ -279,6 +279,67 @@ describe('useWorkflow', () => {
     });
   });
 
+  describe('goToResult', () => {
+    const threeCards = {
+      col1: {
+        cards: {
+          card1: { content: 'Card 1', votes: 5 },
+          card2: { content: 'Card 2', votes: 3 },
+          card3: { content: 'Card 3', votes: 1 }
+        }
+      }
+    };
+
+    it('jumps to the given index during RESULTS', () => {
+      mockProps = createMockProps({
+        workflowPhase: WORKFLOW_PHASES.RESULTS,
+        resultsViewIndex: 0,
+        columns: threeCards
+      });
+      const { result } = renderHook(() => useWorkflow(mockProps));
+
+      act(() => {
+        result.current.goToResult(2);
+      });
+
+      expect(mockProps.updateBoardSettings).toHaveBeenCalledWith({ resultsViewIndex: 2 });
+    });
+
+    it.each([-1, 3, 1.5, NaN, '1', undefined])('ignores invalid index %s', index => {
+      mockProps = createMockProps({
+        workflowPhase: WORKFLOW_PHASES.RESULTS,
+        resultsViewIndex: 0,
+        columns: threeCards
+      });
+      const { result } = renderHook(() => useWorkflow(mockProps));
+
+      act(() => {
+        result.current.goToResult(index);
+      });
+
+      expect(mockProps.updateBoardSettings).not.toHaveBeenCalled();
+    });
+
+    it('does nothing outside RESULTS or when already on that item', () => {
+      mockProps = createMockProps({
+        workflowPhase: WORKFLOW_PHASES.INTERACTIONS,
+        columns: threeCards
+      });
+      const { result, rerender } = renderHook(props => useWorkflow(props), { initialProps: mockProps });
+
+      act(() => {
+        result.current.goToResult(1);
+      });
+
+      rerender({ ...mockProps, workflowPhase: WORKFLOW_PHASES.RESULTS, resultsViewIndex: 1 });
+      act(() => {
+        result.current.goToResult(1);
+      });
+
+      expect(mockProps.updateBoardSettings).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getSortedItemsForResults', () => {
     it('should return cards and groups sorted by votes descending', () => {
       mockProps = createMockProps({
