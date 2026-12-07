@@ -183,6 +183,10 @@ export function useCardOperations({
 
   // Handle key press
   const handleKeyPress = useCallback(e => {
+    // Enter that confirms an IME composition must not save the card
+    if (e.key === 'Enter' && (e.nativeEvent?.isComposing || e.keyCode === 229)) {
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       saveCardChanges();

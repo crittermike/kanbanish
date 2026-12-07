@@ -45,6 +45,10 @@ const DisplayNamePrompt = () => {
   }, [handleSubmit]);
 
   const handleKeyDown = useCallback((e) => {
+    // Enter that confirms an IME composition must not submit the name
+    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+      return;
+    }
     if (e.key === 'Enter' && name.trim()) {
       handleSubmit();
     } else if (e.key === 'Escape') {

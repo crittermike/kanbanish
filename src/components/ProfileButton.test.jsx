@@ -75,6 +75,21 @@ describe('ProfileButton', () => {
     expect(updateDisplayName).toHaveBeenCalledWith('Swift Hawk');
   });
 
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('does not blur or save on an IME composition Enter (%s)', (_label, composition) => {
+    const { updateDisplayName } = renderButton();
+    const input = openPopover();
+    input.focus();
+
+    fireEvent.change(input, { target: { value: 'かんじ' } });
+    fireEvent.keyDown(input, { key: 'Enter', ...composition });
+
+    expect(input).toHaveFocus();
+    expect(updateDisplayName).not.toHaveBeenCalled();
+  });
+
   it('does not save an unchanged name', () => {
     const { updateDisplayName } = renderButton();
     const input = openPopover();

@@ -244,6 +244,23 @@ describe('CardGroup Component', () => {
     });
   });
 
+  test.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('does not save the group name on an IME composition Enter (%s)', (_label, composition) => {
+    const groupingContext = { ...mockBoardContext, workflowPhase: 'GROUPING', retrospectiveMode: true };
+    useBoardContext.mockReturnValue(groupingContext);
+    render(<CardGroup {...mockProps} />);
+    fireEvent.click(screen.getByText('Test Group'));
+    const input = screen.getByDisplayValue('Test Group');
+
+    fireEvent.change(input, { target: { value: 'かんじ' } });
+    fireEvent.keyDown(input, { key: 'Enter', ...composition });
+
+    expect(groupingContext.updateGroupName).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('かんじ')).toBeInTheDocument();
+  });
+
   test('handles ungrouping', async () => {
     // Mock window.confirm to return true
     window.confirm = vi.fn().mockReturnValue(true);

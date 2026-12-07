@@ -969,6 +969,21 @@ describe('useCardOperations', () => {
       expect(set).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['isComposing', { nativeEvent: { isComposing: true } }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('should not save on an IME composition Enter (%s)', (_label, composition) => {
+      const { result } = renderHook(() => useCardOperations(mockProps));
+      const preventDefault = vi.fn();
+
+      act(() => {
+        result.current.handleKeyPress({ key: 'Enter', shiftKey: false, preventDefault, ...composition });
+      });
+
+      expect(set).not.toHaveBeenCalled();
+      expect(preventDefault).not.toHaveBeenCalled();
+    });
+
     it('should cancel editing on Escape key', () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
       const mockEvent = { stopPropagation: vi.fn() };

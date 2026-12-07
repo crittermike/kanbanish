@@ -79,6 +79,19 @@ describe('DisplayNamePrompt', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('does not submit on an IME composition Enter (%s)', (_label, composition) => {
+    renderPrompt();
+
+    fireEvent.change(nameInput(), { target: { value: 'かんじ' } });
+    fireEvent.keyDown(nameInput(), { key: 'Enter', ...composition });
+
+    expect(updateDisplayName).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('marks the clicked color swatch as pressed and submits that color', () => {
     renderPrompt();
 
