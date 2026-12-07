@@ -43,7 +43,7 @@ const findCardElements = cardId => Array.from(document.querySelectorAll('.card[d
   .filter(el => el.dataset.cardId === cardId);
 
 // Waits a few frames for the moved card to render in its new column (a new element, not the
-// source one), then focuses its details button. Gives up if the user has focused something else.
+// source one), then focuses its first button. Gives up if the user has focused something else.
 const focusMovedCard = cardId => {
   const sourceElements = new Set(findCardElements(cardId));
   let frames = 0;
@@ -53,7 +53,7 @@ const focusMovedCard = cardId => {
       Array.from(sourceElements).some(el => el.contains(active));
     if (!focusLost) return;
     const card = findCardElements(cardId).find(el => !sourceElements.has(el));
-    const button = card?.querySelector('button[aria-label="Open card details"]');
+    const button = card?.querySelector('button');
     if (button) {
       button.focus();
       return;
@@ -196,7 +196,7 @@ const CardDetailModal = ({
   // Close right away: Firebase removes the card optimistically, so waiting for the ack would
   // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
   // After a keyboard move, the focus trap restores focus to the source card's button, which the
-  // move unmounts, so focus the moved card's details button once it renders in its new column.
+  // move unmounts, so focus the moved card's first button once it renders in its new column.
   const handleMoveCard = useCallback((targetColumnId, { restoreFocus = false } = {}) => {
     if (!canMoveCard || !targetColumnId || !moveCard) return;
     setShowMoveMenu(false);

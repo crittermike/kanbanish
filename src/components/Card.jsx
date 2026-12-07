@@ -395,7 +395,7 @@ function Card({
                 retrospectiveMode={retrospectiveMode}
                 workflowPhase={workflowPhase}
               >
-                {(reviewToolsVisible || onExpandCard) && (
+                {reviewToolsVisible && (
                   <CardHoverActions
                     showEmojiPicker={showEmojiPicker}
                     setShowEmojiPicker={setShowEmojiPicker}
@@ -407,10 +407,8 @@ function Card({
                     hasUserReactedWithEmoji={hasUserReactedWithEmoji}
                     reactionDisabled={reactionsDisabled}
                     reactionDisabledReason={reactionDisabledReason}
-                    showEmojiAction={reviewToolsVisible && reactionsVisible}
-                    showCommentAction={reviewToolsVisible}
-                    onEdit={reviewToolsVisible ? toggleEditMode : undefined}
-                    onOpenDetails={onExpandCard ? () => onExpandCard(cardId, columnId) : undefined}
+                    showEmojiAction={reactionsVisible}
+                    onEdit={toggleEditMode}
                   />
                 )}
               </CardContent>

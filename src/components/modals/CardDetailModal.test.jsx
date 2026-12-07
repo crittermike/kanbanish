@@ -214,7 +214,7 @@ describe('CardDetailModal', () => {
       card.className = 'card';
       card.dataset.cardId = 'card-1';
       const button = document.createElement('button');
-      button.setAttribute('aria-label', 'Open card details');
+      button.setAttribute('aria-label', 'Edit card');
       card.appendChild(button);
       document.body.appendChild(card);
       return { card, button };

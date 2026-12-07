@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { MessageSquare, Smile, Edit2, Maximize2 } from 'react-feather';
+import { MessageSquare, Smile, Edit2 } from 'react-feather';
 import {
   shouldUseDisabledStyling,
   shouldHideFeature,
@@ -21,7 +21,6 @@ const CardHoverActions = React.memo(({
   showEmojiAction = true,
   showCommentAction = true,
   onEdit,
-  onOpenDetails,
   children
 }) => {
   const emojiButtonRef = useRef(null);
@@ -90,20 +89,6 @@ const CardHoverActions = React.memo(({
           aria-label="Toggle comments"
         >
           <MessageSquare size={16} aria-hidden="true" />
-        </button>
-      )}
-
-      {onOpenDetails && (
-        <button
-          className="card-hover-action open-details-action"
-          onClick={e => {
-            e.stopPropagation();
-            onOpenDetails();
-          }}
-          title="Open card details"
-          aria-label="Open card details"
-        >
-          <Maximize2 size={16} aria-hidden="true" />
         </button>
       )}
 
