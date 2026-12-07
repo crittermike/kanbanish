@@ -3,9 +3,10 @@ import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
 import {
   X, Tag,
   AlignLeft, MessageSquare,
-  Plus, Sliders
+  Plus, Sliders, ArrowRight
 } from 'react-feather';
 import { useBoardContext } from '../../context/BoardContext';
+import { useNotification } from '../../context/NotificationContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { getInitials } from '../../utils/avatarColors';
@@ -22,6 +23,8 @@ import {
   areReactionsAllowed,
   areReactionsVisible,
   areReviewToolsVisible,
+  getWorkflowDisabledReason,
+  isCardDraggingAllowed,
   isCardMetadataEditingAllowed,
   isCardEditingAllowed,
   shouldObfuscateCards
@@ -33,6 +36,35 @@ import Comments from '../Comments';
 import EmojiPicker from '../EmojiPicker';
 import MarkdownContent from '../MarkdownContent';
 import '../../styles/components/card-detail-modal.css';
+
+const FOCUS_MOVED_CARD_MAX_FRAMES = 20;
+
+const findCardElements = cardId => Array.from(document.querySelectorAll('.card[data-card-id]'))
+  .filter(el => el.dataset.cardId === cardId);
+
+// Waits a few frames for the moved card to render in its new column (a new element, not the
+// source one), then focuses its details button. Gives up if the user has focused something else.
+const focusMovedCard = cardId => {
+  const sourceElements = new Set(findCardElements(cardId));
+  let frames = 0;
+  const tryFocus = () => {
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body ||
+      Array.from(sourceElements).some(el => el.contains(active));
+    if (!focusLost) return;
+    const card = findCardElements(cardId).find(el => !sourceElements.has(el));
+    const button = card?.querySelector('button[aria-label="Open card details"]');
+    if (button) {
+      button.focus();
+      return;
+    }
+    frames += 1;
+    if (frames < FOCUS_MOVED_CARD_MAX_FRAMES) {
+      window.requestAnimationFrame(tryFocus);
+    }
+  };
+  window.requestAnimationFrame(tryFocus);
+};
 
 const CardDetailModal = ({
   isOpen,
@@ -66,8 +98,10 @@ const CardDetailModal = ({
     sortByVotes,
     detailNavigationHintsDismissed,
     updateBoardSettings,
-    showDisplayNames
+    showDisplayNames,
+    moveCard
   } = useBoardContext();
+  const { showNotification } = useNotification();
 
   const columnData = columns?.[columnId];
   const cardData = columnData?.cards?.[cardId];
@@ -117,11 +151,14 @@ const CardDetailModal = ({
   const [editContent, setEditContent] = useState('');
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
+  const [showMoveMenu, setShowMoveMenu] = useState(false);
   const [colorPickerPosition, setColorPickerPosition] = useState({ top: 0, left: 0 });
   const [tagPickerPosition, setTagPickerPosition] = useState({ top: 0, left: 0 });
   const [description, setDescription] = useState('');
   const colorButtonRef = useRef(null);
   const tagButtonRef = useRef(null);
+  const moveButtonRef = useRef(null);
+  const moveMenuRef = useRef(null);
 
   const disabledReason = getDisabledReason(retrospectiveMode, workflowPhase);
   const interactionsDisabled = !areInteractionsAllowed(workflowPhase, retrospectiveMode);
@@ -145,6 +182,35 @@ const CardDetailModal = ({
       editingDisabled = true;
     }
   }
+
+  // Moving follows the same rules as dragging, including the Add-step exception for authors
+  const canMoveCard = isCardDraggingAllowed(workflowPhase, retrospectiveMode) ||
+    (workflowPhase === 'CREATION' && isCreator);
+  const moveDisabledReason = canMoveCard ? null : getWorkflowDisabledReason('dragging', workflowPhase, retrospectiveMode);
+  const moveTargetColumns = useMemo(() => Object.entries(columns || {})
+    .filter(([colId]) => colId !== columnId)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([colId, colData]) => ({ id: colId, title: colData?.title || 'Untitled column' })),
+  [columns, columnId]);
+
+  // Close right away: Firebase removes the card optimistically, so waiting for the ack would
+  // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
+  // After a keyboard move, the focus trap restores focus to the source card's button, which the
+  // move unmounts, so focus the moved card's details button once it renders in its new column.
+  const handleMoveCard = useCallback((targetColumnId, { restoreFocus = false } = {}) => {
+    if (!canMoveCard || !targetColumnId || !moveCard) return;
+    setShowMoveMenu(false);
+    onClose();
+    if (restoreFocus) {
+      focusMovedCard(cardId);
+    }
+    Promise.resolve()
+      .then(() => moveCard(cardId, columnId, targetColumnId, null))
+      .catch(error => {
+        console.error('Error moving card:', error);
+        showNotification('Could not move the card. Please try again.');
+      });
+  }, [canMoveCard, moveCard, cardId, columnId, onClose, showNotification]);
 
   // Pager data (keyboard navigation)
   const allCardsList = useMemo(() => {
@@ -247,8 +313,12 @@ const CardDetailModal = ({
     setDescription(cardData?.description || '');
   }, [cardId, columnId, setShowEmojiPicker, cardData?.description]);
 
+  useEffect(() => {
+    setShowMoveMenu(false);
+  }, [cardId, columnId]);
+
   const handleKeyDown = useCallback((e) => {
-    const isInInput = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
+    const isInInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
     if (e.key === 'Escape') {
       if (isEditingContent) {
         e.stopPropagation();
@@ -276,7 +346,56 @@ const CardDetailModal = ({
       left: rect.left + window.scrollX - 100
     });
     setShowEmojiPicker(!showEmojiPicker);
+    setShowColorPicker(false);
+    setShowTagPicker(false);
+    setShowMoveMenu(false);
   };
+
+  const toggleMoveMenu = useCallback((e) => {
+    e.stopPropagation();
+    if (!canMoveCard) return;
+    if (showMoveMenu) {
+      setShowMoveMenu(false);
+      return;
+    }
+
+    setShowMoveMenu(true);
+    setShowColorPicker(false);
+    setShowTagPicker(false);
+    setShowEmojiPicker(false);
+  }, [canMoveCard, setShowEmojiPicker, showMoveMenu]);
+
+  // Tab is left alone so the dialog's focus trap keeps handling it
+  const handleMoveMenuKeyDown = useCallback((e) => {
+    if (e.key === 'Tab') return;
+    e.stopPropagation();
+    const items = Array.from(moveMenuRef.current?.querySelectorAll('button:not([disabled])') || []);
+    if (!items.length) return;
+
+    const currentIndex = items.indexOf(document.activeElement);
+    let nextIndex;
+    if (e.key === 'ArrowDown') nextIndex = (currentIndex + 1) % items.length;
+    else if (e.key === 'ArrowUp') nextIndex = (currentIndex - 1 + items.length) % items.length;
+    else if (e.key === 'Home') nextIndex = 0;
+    else if (e.key === 'End') nextIndex = items.length - 1;
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      setShowMoveMenu(false);
+      moveButtonRef.current?.focus();
+      return;
+    } else {
+      return;
+    }
+
+    e.preventDefault();
+    items[nextIndex].focus();
+  }, []);
+
+  useEffect(() => {
+    if (showMoveMenu) {
+      moveMenuRef.current?.querySelector('button')?.focus();
+    }
+  }, [showMoveMenu]);
 
   const openColorPicker = useCallback((e) => {
     if (!metadataEditingAllowed || !colorButtonRef.current) return;
@@ -289,6 +408,7 @@ const CardDetailModal = ({
     setShowColorPicker(!showColorPicker);
     setShowTagPicker(false);
     setShowEmojiPicker(false);
+    setShowMoveMenu(false);
   }, [metadataEditingAllowed, setShowEmojiPicker, showColorPicker]);
 
   const openTagPicker = useCallback((e) => {
@@ -302,6 +422,7 @@ const CardDetailModal = ({
     setShowTagPicker(!showTagPicker);
     setShowColorPicker(false);
     setShowEmojiPicker(false);
+    setShowMoveMenu(false);
   }, [metadataEditingAllowed, setShowEmojiPicker, showTagPicker]);
 
   const handleEmojiSelect = (_e, emoji) => {
@@ -461,6 +582,9 @@ const CardDetailModal = ({
                     onChange={(e) => setNewComment(e.target.value)}
                     onClick={e => e.stopPropagation()}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                        return;
+                      }
                       if (e.key === 'Enter' && newComment.trim()) {
                         e.preventDefault();
                         e.stopPropagation();
@@ -567,6 +691,52 @@ const CardDetailModal = ({
             >
               <Sliders size={18} /> Color
             </button>
+            {moveTargetColumns.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="card-detail-sidebar-menu-item"
+                  onClick={toggleMoveMenu}
+                  ref={moveButtonRef}
+                  disabled={!canMoveCard}
+                  title={moveDisabledReason || undefined}
+                  aria-describedby={moveDisabledReason ? 'card-detail-move-reason' : undefined}
+                  aria-expanded={showMoveMenu}
+                  aria-controls={showMoveMenu ? 'card-detail-move-list' : undefined}
+                >
+                  <ArrowRight size={18} aria-hidden="true" />
+                  Move to
+                </button>
+                {moveDisabledReason && (
+                  <p id="card-detail-move-reason" className="card-detail-move-reason">{moveDisabledReason}</p>
+                )}
+                {showMoveMenu && (
+                  <ul
+                    id="card-detail-move-list"
+                    ref={moveMenuRef}
+                    className="card-detail-move-menu"
+                    aria-label="Move card to column"
+                    onKeyDown={handleMoveMenuKeyDown}
+                  >
+                    {moveTargetColumns.map(col => (
+                      <li key={col.id}>
+                        <button
+                          type="button"
+                          className="card-detail-move-menu-item"
+                          onClick={e => {
+                            e.stopPropagation();
+                            // detail is 0 when the click comes from the keyboard
+                            handleMoveCard(col.id, { restoreFocus: e.detail === 0 });
+                          }}
+                        >
+                          {col.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>

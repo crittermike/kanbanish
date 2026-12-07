@@ -157,11 +157,26 @@ export const useWorkflow = ({
     updateBoardSettings({ resultsViewIndex: newIndex });
   }, [workflowPhase, resultsViewIndex, getSortedItemsForResults, updateBoardSettings]);
 
+  // Jump straight to one item in discussion order; invalid indexes are ignored
+  const goToResult = useCallback(index => {
+    if (workflowPhase !== WORKFLOW_PHASES.RESULTS || !Number.isInteger(index)) {
+      return;
+    }
+
+    const itemCount = getSortedItemsForResults().length;
+    if (index < 0 || index >= itemCount || index === resultsViewIndex) {
+      return;
+    }
+
+    updateBoardSettings({ resultsViewIndex: index });
+  }, [workflowPhase, resultsViewIndex, getSortedItemsForResults, updateBoardSettings]);
+
   return {
     startFlow,
     endFlow,
     goToPhase,
     navigateResults,
+    goToResult,
     getSortedItemsForResults
   };
 };

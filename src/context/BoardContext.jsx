@@ -391,7 +391,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   // Workflow phase transitions and results navigation
   const {
     startFlow, endFlow, goToPhase,
-    navigateResults, getSortedItemsForResults
+    navigateResults, goToResult, getSortedItemsForResults
   } = useWorkflow({
     updateBoardSettings, columns, workflowPhase, retrospectiveMode,
     resultsViewIndex, removeAllGrouping, flowStartedAt, resetPoll, resetHealthCheck
@@ -572,7 +572,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       setWorkflowPhase,
     resultsViewIndex, setResultsViewIndex,
     startFlow, endFlow, flowStartedAt,
-    goToPhase, navigateResults, getSortedItemsForResults,
+    goToPhase, navigateResults, goToResult, getSortedItemsForResults,
       // Poll system
     pollVotes, userPollVote, submitPollVote, getPollStats,
       // Health check system
@@ -634,7 +634,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     activeUsers, presenceData, workflowPhase, setWorkflowPhase,
     resultsViewIndex, setResultsViewIndex,
     startFlow, endFlow, flowStartedAt,
-    goToPhase, navigateResults, getSortedItemsForResults,
+    goToPhase, navigateResults, goToResult, getSortedItemsForResults,
     pollVotes, userPollVote, submitPollVote, getPollStats,
     healthCheckVotes, userHealthCheckVotes, submitHealthCheckVote,
     getHealthCheckStats, resetHealthCheck,

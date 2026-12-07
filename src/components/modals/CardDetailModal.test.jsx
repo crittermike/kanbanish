@@ -1,10 +1,16 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../../context/BoardContext';
+import { useCardOperations } from '../../hooks/useCardOperations';
 import CardDetailModal from './CardDetailModal';
 
 vi.mock('../../context/BoardContext', () => ({
   useBoardContext: vi.fn()
+}));
+
+const mockShowNotification = vi.fn();
+vi.mock('../../context/NotificationContext', () => ({
+  useNotification: () => ({ showNotification: mockShowNotification })
 }));
 
 vi.mock('../../hooks/useCardOperations', () => ({
@@ -104,8 +110,11 @@ describe('CardDetailModal', () => {
             createdBy: 'user-2'
           }
         }
-      }
+      },
+      'col-0': { title: 'Started', cards: {} },
+      'col-2': { title: 'To improve', cards: {} }
     },
+    moveCard: vi.fn(),
     votingEnabled: true,
     downvotingEnabled: true,
     multipleVotesAllowed: false,
@@ -129,13 +138,13 @@ describe('CardDetailModal', () => {
     useBoardContext.mockReturnValue(baseContext);
   });
 
-  const renderModal = () => render(
+  const renderModal = (onClose = vi.fn(), onNavigateCard = vi.fn()) => render(
     <CardDetailModal
       isOpen={true}
-      onClose={vi.fn()}
+      onClose={onClose}
       cardId="card-1"
       columnId="col-1"
-      onNavigateCard={vi.fn()}
+      onNavigateCard={onNavigateCard}
       cardList={[
         { cardId: 'card-1', columnId: 'col-1' },
         { cardId: 'card-2', columnId: 'col-1' }
@@ -167,5 +176,234 @@ describe('CardDetailModal', () => {
     renderModal();
 
     expect(screen.queryByText(/use ← and → to review cards/i)).not.toBeInTheDocument();
+  });
+
+  describe('Move to', () => {
+    const getMoveButton = () => screen.getByRole('button', { name: /move to/i });
+    const openMoveMenu = () => {
+      fireEvent.click(getMoveButton());
+      return screen.getByRole('list', { name: /move card to column/i });
+    };
+
+    it('lists every other column by title in board order', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal();
+
+      const menu = openMoveMenu();
+      const items = Array.from(menu.querySelectorAll('button'))
+        .map(item => item.textContent);
+      expect(items).toEqual(['Started', 'To improve']);
+      expect(getMoveButton()).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('closes the modal immediately and moves the card with moveCard', () => {
+      const moveCard = vi.fn().mockResolvedValue();
+      const onClose = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      renderModal(onClose);
+
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'To improve' }));
+
+      expect(onClose).toHaveBeenCalled();
+      return waitFor(() => expect(moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-2', null));
+    });
+
+    const addCardElement = () => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.dataset.cardId = 'card-1';
+      const button = document.createElement('button');
+      button.setAttribute('aria-label', 'Open card details');
+      card.appendChild(button);
+      document.body.appendChild(card);
+      return { card, button };
+    };
+
+    it('focuses the moved card in its new column after a keyboard move', async () => {
+      const source = addCardElement();
+      const moveCard = vi.fn(() => {
+        source.card.remove();
+        return Promise.resolve();
+      });
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      const { unmount } = renderModal(vi.fn());
+
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'To improve' }), { detail: 0 });
+      unmount();
+      const moved = addCardElement();
+
+      await waitFor(() => expect(moved.button).toHaveFocus());
+      moved.card.remove();
+    });
+
+    it('does not move focus to the moved card after a mouse move', async () => {
+      const moveCard = vi.fn().mockResolvedValue();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      const { unmount } = renderModal(vi.fn());
+
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'To improve' }), { detail: 1 });
+      unmount();
+      const moved = addCardElement();
+
+      await waitFor(() => expect(moveCard).toHaveBeenCalled());
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+      expect(moved.button).not.toHaveFocus();
+      moved.card.remove();
+    });
+
+    it('reports a failed move as a notification after closing', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockShowNotification.mockClear();
+      const moveCard = vi.fn().mockRejectedValue(new Error('permission denied'));
+      const onClose = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      renderModal(onClose);
+
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'To improve' }));
+
+      expect(onClose).toHaveBeenCalled();
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not move the card. Please try again.'));
+    });
+
+    it('supports arrow keys in the list without paging the modal', () => {
+      const onNavigateCard = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal(vi.fn(), onNavigateCard);
+
+      openMoveMenu();
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowDown' });
+      expect(screen.getByRole('button', { name: 'To improve' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'Home' });
+      expect(screen.getByRole('button', { name: 'Started' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'End' });
+      expect(screen.getByRole('button', { name: 'To improve' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' });
+
+      expect(onNavigateCard).not.toHaveBeenCalled();
+    });
+
+    it('closes only the list on Escape and restores focus to its button', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal();
+
+      openMoveMenu();
+      fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+
+      expect(screen.queryByRole('list', { name: /move card to column/i })).not.toBeInTheDocument();
+      expect(getMoveButton()).toHaveFocus();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('renders the list inside the dialog and leaves Tab to the focus trap', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      renderModal();
+
+      const menu = openMoveMenu();
+      expect(screen.getByRole('dialog')).toContainElement(menu);
+
+      const documentKeyDown = vi.fn();
+      document.addEventListener('keydown', documentKeyDown);
+      fireEvent.keyDown(document.activeElement, { key: 'Tab' });
+      document.removeEventListener('keydown', documentKeyDown);
+
+      expect(documentKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Tab' }));
+      expect(screen.getByRole('dialog')).toContainElement(document.activeElement);
+    });
+
+    it('closes the list from its toggle button and when the current card changes', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING' });
+      const onClose = vi.fn();
+      const { rerender } = render(
+        <CardDetailModal
+          isOpen={true}
+          onClose={onClose}
+          cardId="card-1"
+          columnId="col-1"
+          cardList={[]}
+        />
+      );
+      openMoveMenu();
+      fireEvent.click(getMoveButton());
+      expect(getMoveButton()).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('list', { name: /move card to column/i })).not.toBeInTheDocument();
+
+      openMoveMenu();
+      rerender(
+        <CardDetailModal
+          isOpen={true}
+          onClose={onClose}
+          cardId="card-2"
+          columnId="col-1"
+          cardList={[]}
+        />
+      );
+      expect(screen.queryByRole('list', { name: /move card to column/i })).not.toBeInTheDocument();
+    });
+
+    it('is enabled when the steps are not running', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, retrospectiveMode: false, workflowPhase: 'CREATION' });
+      renderModal();
+
+      expect(getMoveButton()).toBeEnabled();
+    });
+
+    it('lets the author move their own card during Add', () => {
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'CREATION' });
+      renderModal();
+
+      expect(getMoveButton()).toBeEnabled();
+    });
+
+    it('is disabled with the dragging reason outside the allowed steps', () => {
+      const moveCard = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'RESULTS', moveCard });
+      renderModal();
+
+      const button = getMoveButton();
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription('Card dragging is only allowed during the grouping phase');
+      fireEvent.click(button);
+      expect(screen.queryByRole('list', { name: /move card to column/i })).not.toBeInTheDocument();
+      expect(moveCard).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('adding a comment', () => {
+    const defaultImplementation = useCardOperations.getMockImplementation();
+
+    const renderWithComment = () => {
+      const ops = { ...defaultImplementation(), newComment: 'かんじ', addComment: vi.fn() };
+      useCardOperations.mockReturnValue(ops);
+      renderModal();
+      return { ops, input: screen.getByPlaceholderText('Write a comment...') };
+    };
+
+    afterEach(() => {
+      useCardOperations.mockImplementation(defaultImplementation);
+    });
+
+    it('adds the comment on Enter', () => {
+      const { ops, input } = renderWithComment();
+
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(ops.addComment).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('does not add on Enter during IME composition (%s)', (_label, composition) => {
+      const { ops, input } = renderWithComment();
+
+      fireEvent.keyDown(input, { key: 'Enter', ...composition });
+
+      expect(ops.addComment).not.toHaveBeenCalled();
+    });
   });
 });

@@ -273,7 +273,16 @@ export function useSearchFilter({ columns, userId }) {
   // Keyboard shortcut: Ctrl+F / Cmd+F to open search
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+      // Shift (or Caps Lock) reports an uppercase key, so compare case-insensitively
+      const isFKey = (e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'f';
+      if (isFKey && e.shiftKey) {
+        // Ctrl/Cmd+Shift+F for filter panel
+        e.preventDefault();
+        if (!isOpen) {
+          openSearch();
+        }
+        setIsFilterPanelOpen(prev => !prev);
+      } else if (isFKey) {
         e.preventDefault();
         if (isOpen) {
           searchInputRef.current?.focus();
@@ -281,16 +290,14 @@ export function useSearchFilter({ columns, userId }) {
           openSearch();
         }
       }
-      // Ctrl/Cmd+Shift+F for filter panel
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'f') {
-        e.preventDefault();
-        if (!isOpen) {
-          openSearch();
-        }
-        setIsFilterPanelOpen(prev => !prev);
-      }
-      // Escape to close
-      if (e.key === 'Escape' && isOpen) {
+      // Escape closes search only when it comes from the search UI itself
+      if (
+        e.key === 'Escape' &&
+        isOpen &&
+        !e.defaultPrevented &&
+        e.target instanceof Element &&
+        e.target.closest('.search-filter-bar')
+      ) {
         closeSearch();
       }
     };

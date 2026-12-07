@@ -39,6 +39,7 @@ describe('KeyboardShortcutsModal', () => {
     [
       'Search the board', 'Toggle the filter panel', 'Undo', 'Redo',
       'Save', 'Cancel or close', 'Previous card', 'Next card',
+      'First item (Discuss)', 'Last item (Discuss)',
     ].forEach(text => expect(screen.getByText(text)).toBeInTheDocument());
   });
 

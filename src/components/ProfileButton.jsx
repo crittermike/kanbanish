@@ -115,7 +115,8 @@ const ProfileButton = ({
                 onChange={(e) => setLocalName(e.target.value)}
                 onBlur={handleNameBlur}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  // Enter that confirms an IME composition must not blur (and save)
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                     e.target.blur();
                   }
                 }}

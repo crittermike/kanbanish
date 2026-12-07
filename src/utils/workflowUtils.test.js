@@ -500,6 +500,13 @@ describe('getWorkflowDisabledReason', () => {
     expect(getWorkflowDisabledReason('editing', null)).toBeNull();
     expect(getWorkflowDisabledReason('dragging', null)).toBeNull();
   });
+
+  it('uses retrospectiveMode when provided', () => {
+    expect(getWorkflowDisabledReason('dragging', WORKFLOW_PHASES.RESULTS, true))
+      .toBe('Card dragging is only allowed during the grouping phase');
+    expect(getWorkflowDisabledReason('dragging', WORKFLOW_PHASES.GROUPING, true)).toBeNull();
+    expect(getWorkflowDisabledReason('dragging', WORKFLOW_PHASES.RESULTS, false)).toBeNull();
+  });
 });
 
 describe('getPhaseDescription', () => {

@@ -281,6 +281,19 @@ const mockProps = {
       expect(addCards).not.toHaveBeenCalled();
     });
 
+    test.each([
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('Enter during IME composition (%s) does not save the card', async (_label, composition) => {
+      render(<Column {...mockProps} />);
+      const textarea = paste('かんじ');
+
+      await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', ...composition }));
+
+      expect(addCard).not.toHaveBeenCalled();
+      expect(textarea).toHaveValue('かんじ');
+    });
+
     test('a single-line paste behaves as before', async () => {
       render(<Column {...mockProps} />);
       const textarea = paste('Just one');

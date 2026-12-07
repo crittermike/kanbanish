@@ -285,6 +285,10 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
       emojiAC.onKeyDown(e);
       if (e.defaultPrevented) return;
     }
+    // Enter that confirms an IME composition must not submit the card
+    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       saveNewCard();
