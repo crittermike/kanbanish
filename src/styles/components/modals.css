@@ -311,3 +311,64 @@
     padding: var(--space-sm);
   }
 }
+
+/* Keyboard shortcuts dialog */
+.keyboard-shortcuts-modal {
+  max-width: 440px;
+}
+
+.keyboard-shortcuts-group + .keyboard-shortcuts-group {
+  margin-top: 16px;
+}
+
+.keyboard-shortcuts-group h3 {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.keyboard-shortcuts-group dl {
+  margin: 0;
+}
+
+.keyboard-shortcuts-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.keyboard-shortcuts-row dt {
+  order: 2;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.keyboard-shortcuts-row dd {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.keyboard-shortcuts-row kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 2px 6px;
+  border: 1px solid var(--border-color);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.keyboard-shortcuts-plus {
+  margin: 0 4px;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
