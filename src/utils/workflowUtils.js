@@ -228,27 +228,28 @@ export const isCardDraggingAllowed = (workflowPhase, retrospectiveMode = false) 
  * Gets the disabled reason for an action
  * @param {string} action - The action being attempted
  * @param {string} workflowPhase - Current workflow phase
+ * @param {boolean} [retrospectiveMode] - Whether the steps are running; omitted uses each check's default
  * @returns {string|null}
  */
-export const getWorkflowDisabledReason = (action, workflowPhase) => {
+export const getWorkflowDisabledReason = (action, workflowPhase, retrospectiveMode) => {
   switch (action) {
     case 'grouping':
-      if (!isGroupingAllowed(workflowPhase)) {
+      if (!isGroupingAllowed(workflowPhase, retrospectiveMode)) {
         return 'Grouping is only allowed during the grouping phase';
       }
       break;
     case 'interactions':
-      if (!areInteractionsAllowed(workflowPhase)) {
+      if (!areInteractionsAllowed(workflowPhase, retrospectiveMode)) {
         return 'Interactions are only allowed during the interactions phase';
       }
       break;
     case 'editing':
-      if (!isCardEditingAllowed(workflowPhase)) {
+      if (!isCardEditingAllowed(workflowPhase, retrospectiveMode)) {
         return 'Card editing is only allowed during creation and grouping phases';
       }
       break;
     case 'dragging':
-      if (!isCardDraggingAllowed(workflowPhase)) {
+      if (!isCardDraggingAllowed(workflowPhase, retrospectiveMode)) {
         return 'Card dragging is only allowed during the grouping phase';
       }
       break;

@@ -52,16 +52,21 @@
     position: absolute;
     top: calc((1.4em - 28px) / 2);
     right: -4px;
-    display: none;
+    display: flex;
     gap: 2px;
     z-index: 10;
     padding-left: 28px;
     background: linear-gradient(90deg, transparent, var(--card-bg) 24px);
+    opacity: 0;
+    pointer-events: none;
 }
 
-/* Show the entire container on hover */
-.card:hover .card-hover-actions {
-    display: flex;
+/* Show the entire container on hover, or when keyboard focus is inside it.
+   It stays rendered while hidden so its buttons are reachable with Tab. */
+.card:hover .card-hover-actions,
+.card-hover-actions:focus-within {
+    opacity: 1;
+    pointer-events: auto;
 }
 
 /* Individual buttons are shown by default within the visible container */
@@ -74,7 +79,8 @@
     display: none;
 }
 
-.card:hover .card-hover-actions .emoji-action {
+.card:hover .card-hover-actions .emoji-action,
+.card-hover-actions:focus-within .emoji-action {
     display: flex;
 }
 
