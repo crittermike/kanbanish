@@ -32,6 +32,8 @@ const getShortcutGroups = mod => [
     shortcuts: [
       { keys: ['←'], description: 'Previous card' },
       { keys: ['→'], description: 'Next card' },
+      { keys: ['Home'], description: 'First item (Discuss)' },
+      { keys: ['End'], description: 'Last item (Discuss)' },
     ],
   },
 ];

@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { ChevronLeft, ChevronRight } from 'react-feather';
+import { useEffect, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 import Card from './Card';
@@ -13,11 +13,178 @@ const isTypingTarget = target => {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 };
 
+const getItemLabel = item => {
+  const text = item.type === 'group'
+    ? (item.data?.name || 'Unnamed Group')
+    : (item.data?.content || 'Untitled card');
+  return String(text).replace(/\s+/g, ' ').trim();
+};
+
+const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const wrapperRef = useRef(null);
+  const toggleRef = useRef(null);
+  const itemRefs = useRef([]);
+  const focusTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(focusTimerRef.current), []);
+
+  const close = (returnFocus = true) => {
+    setIsOpen(false);
+    if (returnFocus) {
+      toggleRef.current?.focus();
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      return undefined;
+    }
+
+    itemRefs.current[currentIndex]?.focus();
+
+    const handlePointerDown = e => {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        const hadFocus = wrapperRef.current.contains(document.activeElement);
+        setIsOpen(false);
+        if (hadFocus) {
+          // Clicking non-focusable background would otherwise drop focus on the document
+          focusTimerRef.current = setTimeout(() => {
+            const active = document.activeElement;
+            if (!active || active === document.body || !active.isConnected) {
+              toggleRef.current?.focus();
+            }
+          }, 0);
+        }
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+    // Only move focus when the list opens, not when the shared index changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  const focusItem = index => {
+    const clamped = Math.max(0, Math.min(items.length - 1, index));
+    itemRefs.current[clamped]?.focus();
+  };
+
+  const handleKeyDown = e => {
+    if (!isOpen) {
+      return;
+    }
+    const focusedIndex = itemRefs.current.indexOf(document.activeElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      focusItem(focusedIndex + 1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusItem(focusedIndex - 1);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      focusItem(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      focusItem(items.length - 1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      // Keep the list in charge of the keyboard while it is open
+      e.preventDefault();
+    }
+  };
+
+  // Tabbing out of the counter and list dismisses it, so it never lingers without keyboard control
+  const handleBlur = e => {
+    if (isOpen && e.relatedTarget && !wrapperRef.current?.contains(e.relatedTarget)) {
+      setIsOpen(false);
+    }
+  };
+
+  const handleSelect = index => {
+    onSelect(index);
+    close();
+  };
+
+  return (
+    <div
+      className="results-jump"
+      ref={wrapperRef}
+      onKeyDown={handleKeyDown}
+      onBlur={handleBlur}
+    >
+      <button
+        ref={toggleRef}
+        type="button"
+        className="results-counter results-counter-btn"
+        aria-expanded={isOpen}
+        aria-controls="results-jump-list"
+        aria-label={`Item ${currentIndex + 1} of ${items.length}. Show all items`}
+        title="Show all items (Home / End jump to first / last)"
+        onClick={() => (isOpen ? close() : setIsOpen(true))}
+      >
+        <span className="current-position">{currentIndex + 1}</span>
+        <span className="divider"> / </span>
+        <span className="total-count">{items.length}</span>
+      </button>
+
+      {isOpen && (
+        <ol
+          id="results-jump-list"
+          className="results-jump-list"
+          aria-label="Discussion items"
+        >
+          {items.map((item, index) => {
+            const label = getItemLabel(item);
+            const isCurrent = index === currentIndex;
+            return (
+              <li key={`${item.type}-${item.id}`}>
+                <button
+                  ref={el => { itemRefs.current[index] = el; }}
+                  type="button"
+                  className={`results-jump-item${isCurrent ? ' current' : ''}`}
+                  aria-current={isCurrent ? 'true' : undefined}
+                  title={label}
+                  onClick={() => handleSelect(index)}
+                >
+                  <span className="results-jump-index">{index + 1}</span>
+                  <span className="results-jump-votes">
+                    {item.votes} {Math.abs(item.votes) === 1 ? 'vote' : 'votes'}
+                  </span>
+                  <span className="results-jump-label">
+                    {item.type === 'group' && <span className="results-jump-kind">Group: </span>}
+                    {label}
+                  </span>
+                  {isCurrent && (
+                    <Check
+                      className="results-jump-current-icon"
+                      size={14}
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+};
+
 const ResultsView = ({ onExpandCard = null }) => {
   const {
     workflowPhase,
     resultsViewIndex,
     navigateResults,
+    goToResult,
     getSortedItemsForResults,
     columns
   } = useBoardContext();
@@ -28,7 +195,7 @@ const ResultsView = ({ onExpandCard = null }) => {
     }
 
     const handleKeyDown = e => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target)) {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isTypingTarget(e.target)) {
         return;
       }
       if (document.querySelector('[aria-modal="true"]')) {
@@ -40,12 +207,18 @@ const ResultsView = ({ onExpandCard = null }) => {
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         navigateResults('prev');
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        goToResult(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        goToResult(getSortedItemsForResults().length - 1);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [workflowPhase, navigateResults]);
+  }, [workflowPhase, navigateResults, goToResult, getSortedItemsForResults]);
 
   if (workflowPhase !== WORKFLOW_PHASES.RESULTS) {
     return null;
@@ -110,11 +283,11 @@ const ResultsView = ({ onExpandCard = null }) => {
           Previous
         </button>
 
-        <div className="results-counter">
-          <span className="current-position">{resultsViewIndex + 1}</span>
-          <span className="divider"> / </span>
-          <span className="total-count">{totalItems}</span>
-        </div>
+        <ResultsJumpList
+          items={sortedItems}
+          currentIndex={resultsViewIndex}
+          onSelect={goToResult}
+        />
 
         <button
           className="btn navigation-btn"
