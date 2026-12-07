@@ -781,25 +781,23 @@ describe('Card Component', () => {
     // Verify the vote was NOT recorded (set was not called)
     expect(set).not.toHaveBeenCalled();
   });
-  test('Open card details button opens the detail view even during Grouping', () => {
-    useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'GROUPING' });
+  test('hover bar has only edit, reaction and comment actions, and clicking the card opens details', () => {
     const onExpandCard = vi.fn();
     render(<Card {...mockProps} onExpandCard={onExpandCard} />);
 
-    fireEvent.click(screen.getByTestId('card-content'));
-    expect(onExpandCard).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Edit card' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add reaction' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Toggle comments' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open card details' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open card details' }));
+    fireEvent.click(screen.getByTestId('card-content'));
     expect(onExpandCard).toHaveBeenCalledWith('card123', 'column1');
   });
 
-  test('Open card details is the only hover action during Add', () => {
+  test('no hover actions during Add, even when the card can open details', () => {
     useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'CREATION' });
-    render(<Card {...mockProps} onExpandCard={vi.fn()} />);
+    const { container } = render(<Card {...mockProps} onExpandCard={vi.fn()} />);
 
-    expect(screen.getByRole('button', { name: 'Open card details' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Edit card' })).not.toBeInTheDocument();
-    expect(screen.queryByTitle('Toggle comments')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add reaction' })).not.toBeInTheDocument();
+    expect(container.querySelector('.card-hover-actions')).toBeNull();
   });
 });
