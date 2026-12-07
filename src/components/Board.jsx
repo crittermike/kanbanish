@@ -3,11 +3,12 @@ import { Search } from 'react-feather';
 import { useBoardContext, DEFAULT_BOARD_TITLE } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { getBackgroundById } from '../data/boardBackgrounds';
+import { useAddCardShortcut } from '../hooks/useAddCardShortcut';
 import { useKeyboardShortcutsHelp } from '../hooks/useKeyboardShortcutsHelp';
 import { useSearchFilter } from '../hooks/useSearchFilter';
 import { addColumn } from '../utils/boardUtils';
 import { parseUrlSettings } from '../utils/urlSettings';
-import { WORKFLOW_PHASES } from '../utils/workflowUtils';
+import { isCardCreationAllowed, WORKFLOW_PHASES } from '../utils/workflowUtils';
 import BoardHeader from './BoardHeader';
 import CardCreationIndicator from './CardCreationIndicator';
 import ColumnsContainer from './ColumnsContainer';
@@ -84,6 +85,8 @@ function Board({ onNavigateToBoard }) {
     linkToPreviousBoard,
     unlinkFromSeries
   } = useBoardContext();
+
+  useAddCardShortcut(isCardCreationAllowed(workflowPhase, retrospectiveMode));
 
   // Search state
   const searchFilter = useSearchFilter({ columns, userId: user?.uid });

@@ -13,6 +13,7 @@ const getShortcutGroups = mod => [
   {
     title: 'Board',
     shortcuts: [
+      { keys: ['N'], description: 'Add a card' },
       { keys: [mod, 'F'], description: 'Search the board' },
       { keys: [mod, 'Shift', 'F'], description: 'Toggle the filter panel' },
       { keys: [mod, 'Z'], description: 'Undo' },
