@@ -37,6 +37,35 @@ import EmojiPicker from '../EmojiPicker';
 import MarkdownContent from '../MarkdownContent';
 import '../../styles/components/card-detail-modal.css';
 
+const FOCUS_MOVED_CARD_MAX_FRAMES = 20;
+
+const findCardElements = cardId => Array.from(document.querySelectorAll('.card[data-card-id]'))
+  .filter(el => el.dataset.cardId === cardId);
+
+// Waits a few frames for the moved card to render in its new column (a new element, not the
+// source one), then focuses its details button. Gives up if the user has focused something else.
+const focusMovedCard = cardId => {
+  const sourceElements = new Set(findCardElements(cardId));
+  let frames = 0;
+  const tryFocus = () => {
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body ||
+      Array.from(sourceElements).some(el => el.contains(active));
+    if (!focusLost) return;
+    const card = findCardElements(cardId).find(el => !sourceElements.has(el));
+    const button = card?.querySelector('button[aria-label="Open card details"]');
+    if (button) {
+      button.focus();
+      return;
+    }
+    frames += 1;
+    if (frames < FOCUS_MOVED_CARD_MAX_FRAMES) {
+      window.requestAnimationFrame(tryFocus);
+    }
+  };
+  window.requestAnimationFrame(tryFocus);
+};
+
 const CardDetailModal = ({
   isOpen,
   onClose,
@@ -166,10 +195,15 @@ const CardDetailModal = ({
 
   // Close right away: Firebase removes the card optimistically, so waiting for the ack would
   // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
-  const handleMoveCard = useCallback((targetColumnId) => {
+  // After a keyboard move, the focus trap restores focus to the source card's button, which the
+  // move unmounts, so focus the moved card's details button once it renders in its new column.
+  const handleMoveCard = useCallback((targetColumnId, { restoreFocus = false } = {}) => {
     if (!canMoveCard || !targetColumnId || !moveCard) return;
     setShowMoveMenu(false);
     onClose();
+    if (restoreFocus) {
+      focusMovedCard(cardId);
+    }
     Promise.resolve()
       .then(() => moveCard(cardId, columnId, targetColumnId, null))
       .catch(error => {
@@ -688,7 +722,8 @@ const CardDetailModal = ({
                           className="card-detail-move-menu-item"
                           onClick={e => {
                             e.stopPropagation();
-                            handleMoveCard(col.id);
+                            // detail is 0 when the click comes from the keyboard
+                            handleMoveCard(col.id, { restoreFocus: e.detail === 0 });
                           }}
                         >
                           {col.title}

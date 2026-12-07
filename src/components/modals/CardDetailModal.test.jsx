@@ -208,6 +208,51 @@ describe('CardDetailModal', () => {
       return waitFor(() => expect(moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-2', null));
     });
 
+    const addCardElement = () => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.dataset.cardId = 'card-1';
+      const button = document.createElement('button');
+      button.setAttribute('aria-label', 'Open card details');
+      card.appendChild(button);
+      document.body.appendChild(card);
+      return { card, button };
+    };
+
+    it('focuses the moved card in its new column after a keyboard move', async () => {
+      const source = addCardElement();
+      const moveCard = vi.fn(() => {
+        source.card.remove();
+        return Promise.resolve();
+      });
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      const { unmount } = renderModal(vi.fn());
+
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'To improve' }), { detail: 0 });
+      unmount();
+      const moved = addCardElement();
+
+      await waitFor(() => expect(moved.button).toHaveFocus());
+      moved.card.remove();
+    });
+
+    it('does not move focus to the moved card after a mouse move', async () => {
+      const moveCard = vi.fn().mockResolvedValue();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'GROUPING', moveCard });
+      const { unmount } = renderModal(vi.fn());
+
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'To improve' }), { detail: 1 });
+      unmount();
+      const moved = addCardElement();
+
+      await waitFor(() => expect(moveCard).toHaveBeenCalled());
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+      expect(moved.button).not.toHaveFocus();
+      moved.card.remove();
+    });
+
     it('reports a failed move as a notification after closing', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       mockShowNotification.mockClear();
