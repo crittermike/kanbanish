@@ -175,6 +175,16 @@ describe('Comments', () => {
       expect(props.onAddComment).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('does not add on Enter during IME composition (%s)', (_label, composition) => {
+      renderComments({ newComment: 'かんじ' });
+      fireEvent.keyDown(addInput(), { key: 'Enter', ...composition });
+
+      expect(props.onAddComment).not.toHaveBeenCalled();
+    });
+
     it('hides the add form when frozen', () => {
       renderComments({ interactionsDisabled: true, disabledReason: 'frozen' });
 
