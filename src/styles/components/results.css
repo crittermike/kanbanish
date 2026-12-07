@@ -143,8 +143,7 @@
 .results-jump-item.current {
   font-weight: 600;
   border-radius: 6px;
-  background: var(--hover-bg);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--accent-subtle);
 }
 
 .results-jump-item:focus-visible {

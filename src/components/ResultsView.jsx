@@ -195,7 +195,7 @@ const ResultsView = ({ onExpandCard = null }) => {
     }
 
     const handleKeyDown = e => {
-      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || isTypingTarget(e.target)) {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || isTypingTarget(e.target)) {
         return;
       }
       if (document.querySelector('[aria-modal="true"]')) {

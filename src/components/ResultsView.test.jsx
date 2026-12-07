@@ -299,6 +299,17 @@ describe('ResultsView', () => {
       expect(goToResult).not.toHaveBeenCalled();
     });
 
+    it('are ignored with Shift (text selection)', () => {
+      const goToResult = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, resultsViewIndex: 1, goToResult });
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      fireEvent.keyDown(window, { key: 'Home', shiftKey: true });
+      fireEvent.keyDown(window, { key: 'End', shiftKey: true });
+
+      expect(goToResult).not.toHaveBeenCalled();
+    });
+
     it('are ignored while typing in an input', () => {
       const goToResult = vi.fn();
       useBoardContext.mockReturnValue({ ...baseContext, goToResult });
