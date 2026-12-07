@@ -1,6 +1,5 @@
 import { ref, remove, set } from 'firebase/database';
 import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
-import ReactDOM from 'react-dom';
 import {
   X, Tag,
   AlignLeft, MessageSquare,
@@ -126,7 +125,6 @@ const CardDetailModal = ({
   const [showMoveMenu, setShowMoveMenu] = useState(false);
   const [colorPickerPosition, setColorPickerPosition] = useState({ top: 0, left: 0 });
   const [tagPickerPosition, setTagPickerPosition] = useState({ top: 0, left: 0 });
-  const [moveMenuPosition, setMoveMenuPosition] = useState({ top: 0, left: 0, width: 200, maxHeight: 320 });
   const [description, setDescription] = useState('');
   const colorButtonRef = useRef(null);
   const tagButtonRef = useRef(null);
@@ -319,31 +317,7 @@ const CardDetailModal = ({
     setShowMoveMenu(false);
   };
 
-  const getMoveMenuPosition = useCallback(() => {
-    const buttonRect = moveButtonRef.current?.getBoundingClientRect();
-    const modalRect = modalRef.current?.getBoundingClientRect();
-    if (!buttonRect) return { top: 0, left: 0, width: 200, maxHeight: 320 };
-
-    const hasModalBounds = modalRect && modalRect.width > 0 && modalRect.height > 0;
-    const minLeft = Math.max(8, hasModalBounds ? modalRect.left + 8 : 8);
-    const maxRight = Math.min(window.innerWidth - 8, hasModalBounds ? modalRect.right - 8 : window.innerWidth - 8);
-    const minTop = Math.max(8, hasModalBounds ? modalRect.top + 8 : 8);
-    const maxBottom = Math.min(window.innerHeight - 8, hasModalBounds ? modalRect.bottom - 8 : window.innerHeight - 8);
-    const availableWidth = Math.max(0, maxRight - minLeft);
-    const width = Math.min(Math.max(buttonRect.width, 200), availableWidth);
-    const left = Math.min(Math.max(buttonRect.left, minLeft), maxRight - width);
-    const availableBelow = Math.max(0, maxBottom - buttonRect.bottom - 6);
-    const availableAbove = Math.max(0, buttonRect.top - minTop - 6);
-    const maxHeight = Math.min(320, Math.max(availableBelow, availableAbove));
-    const openAbove = availableBelow < Math.min(200, maxHeight) && availableAbove > availableBelow;
-    const top = openAbove
-      ? buttonRect.top - maxHeight - 6
-      : buttonRect.bottom + 6;
-
-    return { top, left, width, maxHeight };
-  }, []);
-
-  const openMoveMenu = useCallback((e) => {
+  const toggleMoveMenu = useCallback((e) => {
     e.stopPropagation();
     if (!canMoveCard) return;
     if (showMoveMenu) {
@@ -351,16 +325,17 @@ const CardDetailModal = ({
       return;
     }
 
-    setMoveMenuPosition(getMoveMenuPosition());
     setShowMoveMenu(true);
     setShowColorPicker(false);
     setShowTagPicker(false);
     setShowEmojiPicker(false);
-  }, [canMoveCard, getMoveMenuPosition, setShowEmojiPicker, showMoveMenu]);
+  }, [canMoveCard, setShowEmojiPicker, showMoveMenu]);
 
+  // Tab is left alone so the dialog's focus trap keeps handling it
   const handleMoveMenuKeyDown = useCallback((e) => {
+    if (e.key === 'Tab') return;
     e.stopPropagation();
-    const items = Array.from(moveMenuRef.current?.querySelectorAll('[role="menuitem"]:not([disabled])') || []);
+    const items = Array.from(moveMenuRef.current?.querySelectorAll('button:not([disabled])') || []);
     if (!items.length) return;
 
     const currentIndex = items.indexOf(document.activeElement);
@@ -374,9 +349,6 @@ const CardDetailModal = ({
       setShowMoveMenu(false);
       moveButtonRef.current?.focus();
       return;
-    } else if (e.key === 'Tab') {
-      setShowMoveMenu(false);
-      return;
     } else {
       return;
     }
@@ -386,23 +358,10 @@ const CardDetailModal = ({
   }, []);
 
   useEffect(() => {
-    if (!showMoveMenu) return undefined;
-
-    moveMenuRef.current?.querySelector('[role="menuitem"]')?.focus();
-
-    const handleClickOutside = (e) => {
-      if (!moveMenuRef.current?.contains(e.target) && !moveButtonRef.current?.contains(e.target)) {
-        setShowMoveMenu(false);
-      }
-    };
-    const handleResize = () => setMoveMenuPosition(getMoveMenuPosition());
-    document.addEventListener('mousedown', handleClickOutside);
-    window.addEventListener('resize', handleResize);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      window.removeEventListener('resize', handleResize);
-    };
-  }, [getMoveMenuPosition, showMoveMenu]);
+    if (showMoveMenu) {
+      moveMenuRef.current?.querySelector('button')?.focus();
+    }
+  }, [showMoveMenu]);
 
   const openColorPicker = useCallback((e) => {
     if (!metadataEditingAllowed || !colorButtonRef.current) return;
@@ -700,13 +659,13 @@ const CardDetailModal = ({
                 <button
                   type="button"
                   className="card-detail-sidebar-menu-item"
-                  onClick={openMoveMenu}
+                  onClick={toggleMoveMenu}
                   ref={moveButtonRef}
                   disabled={!canMoveCard}
                   title={moveDisabledReason || undefined}
                   aria-describedby={moveDisabledReason ? 'card-detail-move-reason' : undefined}
-                  aria-haspopup="menu"
                   aria-expanded={showMoveMenu}
+                  aria-controls={showMoveMenu ? 'card-detail-move-list' : undefined}
                 >
                   <ArrowRight size={18} aria-hidden="true" />
                   Move to
@@ -714,44 +673,36 @@ const CardDetailModal = ({
                 {moveDisabledReason && (
                   <p id="card-detail-move-reason" className="card-detail-move-reason">{moveDisabledReason}</p>
                 )}
+                {showMoveMenu && (
+                  <ul
+                    id="card-detail-move-list"
+                    ref={moveMenuRef}
+                    className="card-detail-move-menu"
+                    aria-label="Move card to column"
+                    onKeyDown={handleMoveMenuKeyDown}
+                  >
+                    {moveTargetColumns.map(col => (
+                      <li key={col.id}>
+                        <button
+                          type="button"
+                          className="card-detail-move-menu-item"
+                          onClick={e => {
+                            e.stopPropagation();
+                            handleMoveCard(col.id);
+                          }}
+                        >
+                          {col.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </>
             )}
           </div>
         </div>
       </div>
 
-      {showMoveMenu && ReactDOM.createPortal(
-        <div
-          ref={moveMenuRef}
-          className="card-detail-move-menu"
-          role="menu"
-          aria-label="Move card to column"
-          style={{
-            top: moveMenuPosition.top,
-            left: moveMenuPosition.left,
-            width: moveMenuPosition.width,
-            maxHeight: moveMenuPosition.maxHeight
-          }}
-          onKeyDown={handleMoveMenuKeyDown}
-          onClick={e => e.stopPropagation()}
-        >
-          {moveTargetColumns.map(col => (
-            <button
-              key={col.id}
-              type="button"
-              className="card-detail-move-menu-item"
-              role="menuitem"
-              onClick={e => {
-                e.stopPropagation();
-                handleMoveCard(col.id);
-              }}
-            >
-              {col.title}
-            </button>
-          ))}
-        </div>,
-        document.body
-      )}
       {showEmojiPicker && (
         <EmojiPicker
           position={emojiPickerPosition}

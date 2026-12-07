@@ -529,16 +529,16 @@
 }
 
 .card-detail-move-menu {
-  position: fixed;
-  z-index: 1100;
   box-sizing: border-box;
+  margin: 0 0 8px;
   padding: var(--space-xxs);
+  list-style: none;
+  max-height: 240px;
   overflow-y: auto;
   overscroll-behavior: contain;
   background-color: var(--card-bg);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
 }
 
 .card-detail-move-menu-item {
