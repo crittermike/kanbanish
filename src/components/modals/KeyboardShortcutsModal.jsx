@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { isAddCardShortcutOn, setAddCardShortcutOn } from '../../hooks/useAddCardShortcut';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 const isMacPlatform = () => {
@@ -40,11 +41,22 @@ const getShortcutGroups = mod => [
 ];
 
 /**
- * Read-only dialog listing the board's keyboard shortcuts.
+ * Dialog listing the board's keyboard shortcuts, with an option to turn off
+ * the single-key N shortcut.
  */
 const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
   const modalRef = useRef(null);
+  const [addCardShortcutOn, setAddCardShortcutOnState] = useState(isAddCardShortcutOn);
   useFocusTrap(modalRef, isOpen);
+
+  useEffect(() => {
+    if (isOpen) setAddCardShortcutOnState(isAddCardShortcutOn());
+  }, [isOpen]);
+
+  const handleAddCardShortcutChange = e => {
+    setAddCardShortcutOn(e.target.checked);
+    setAddCardShortcutOnState(e.target.checked);
+  };
 
   // Board shortcuts listen on document/window; keep them from acting behind the
   // dialog. Escape closes it here; Tab is left to useFocusTrap.
@@ -103,6 +115,14 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
               </dl>
             </section>
           ))}
+          <label className="keyboard-shortcuts-setting">
+            <input
+              type="checkbox"
+              checked={addCardShortcutOn}
+              onChange={handleAddCardShortcutChange}
+            />
+            Use <kbd>N</kbd> to add a card
+          </label>
         </div>
       </div>
     </div>

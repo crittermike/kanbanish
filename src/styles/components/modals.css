@@ -353,7 +353,19 @@
   color: var(--text-primary);
 }
 
-.keyboard-shortcuts-row kbd {
+.keyboard-shortcuts-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.keyboard-shortcuts-row kbd,
+.keyboard-shortcuts-setting kbd {
   display: inline-block;
   min-width: 1.6em;
   padding: 2px 6px;

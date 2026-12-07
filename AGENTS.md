@@ -74,7 +74,7 @@ src/
 │   ├── useGroupOperations.jsx       # Group-level reactions and comments
 │   ├── useVoteCounterVisibility.jsx # Whether "Vote · N" (votes left) shows in StepSwitcher
 │   ├── useKeyboardShortcutsHelp.js  # `?` key opens the keyboard shortcuts dialog
-│   ├── useAddCardShortcut.js        # `N` key opens the focused (or first) column's add-card form
+│   ├── useAddCardShortcut.js        # `N` key opens the focused (or first) column's add-card form (can be turned off in the shortcuts dialog)
 │   └── useRecentBoards.js           # localStorage-backed recent boards list (add, remove, pin)
 │
 ├── utils/

@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import { set } from 'firebase/database';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
-import { useAddCardShortcut } from '../hooks/useAddCardShortcut';
+import { setAddCardShortcutOn, useAddCardShortcut } from '../hooks/useAddCardShortcut';
 import { addCard, addCards } from '../utils/boardUtils';
 import Column from './Column';
 
@@ -418,6 +418,18 @@ const mockProps = {
       rerender(<ShortcutBoard enabled={false} />);
       fireEvent.keyDown(document.body, { key: 'n' });
       expect(document.querySelector('.inline-card-textarea')).toBeNull();
+    });
+
+    test('pressing N opens nothing after the user turns the shortcut off', () => {
+      setAddCardShortcutOn(false);
+      try {
+        render(<ShortcutBoard />);
+        const notPrevented = fireEvent.keyDown(document.body, { key: 'n' });
+        expect(notPrevented).toBe(true);
+        expect(document.querySelector('.inline-card-textarea')).toBeNull();
+      } finally {
+        setAddCardShortcutOn(true);
+      }
     });
   });
 });
