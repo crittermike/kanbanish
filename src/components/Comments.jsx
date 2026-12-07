@@ -207,6 +207,9 @@ const Comments = React.memo(({
                 emojiAC.onKeyDown(e);
                 if (e.defaultPrevented) return;
               }
+              if (e.nativeEvent.isComposing || e.keyCode === 229) {
+                return;
+              }
               if (e.key === 'Enter' && newComment.trim()) {
                 e.preventDefault();
                 handleAddComment();

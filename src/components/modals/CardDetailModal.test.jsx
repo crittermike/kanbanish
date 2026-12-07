@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../../context/BoardContext';
+import { useCardOperations } from '../../hooks/useCardOperations';
 import CardDetailModal from './CardDetailModal';
 
 vi.mock('../../context/BoardContext', () => ({
@@ -167,5 +168,39 @@ describe('CardDetailModal', () => {
     renderModal();
 
     expect(screen.queryByText(/use ← and → to review cards/i)).not.toBeInTheDocument();
+  });
+
+  describe('adding a comment', () => {
+    const defaultImplementation = useCardOperations.getMockImplementation();
+
+    const renderWithComment = () => {
+      const ops = { ...defaultImplementation(), newComment: 'かんじ', addComment: vi.fn() };
+      useCardOperations.mockReturnValue(ops);
+      renderModal();
+      return { ops, input: screen.getByPlaceholderText('Write a comment...') };
+    };
+
+    afterEach(() => {
+      useCardOperations.mockImplementation(defaultImplementation);
+    });
+
+    it('adds the comment on Enter', () => {
+      const { ops, input } = renderWithComment();
+
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(ops.addComment).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('does not add on Enter during IME composition (%s)', (_label, composition) => {
+      const { ops, input } = renderWithComment();
+
+      fireEvent.keyDown(input, { key: 'Enter', ...composition });
+
+      expect(ops.addComment).not.toHaveBeenCalled();
+    });
   });
 });
