@@ -290,8 +290,14 @@ export function useSearchFilter({ columns, userId }) {
           openSearch();
         }
       }
-      // Escape to close
-      if (e.key === 'Escape' && isOpen) {
+      // Escape closes search only when it comes from the search UI itself
+      if (
+        e.key === 'Escape' &&
+        isOpen &&
+        !e.defaultPrevented &&
+        e.target instanceof Element &&
+        e.target.closest('.search-filter-bar')
+      ) {
         closeSearch();
       }
     };

@@ -234,6 +234,63 @@ describe('useSearchFilter', () => {
     });
   });
 
+  describe('Escape key', () => {
+    const pressEscapeOn = (element, { preventDefault = false } = {}) => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      if (preventDefault) {
+        event.preventDefault();
+      }
+      act(() => {
+        element.dispatchEvent(event);
+      });
+    };
+
+    const renderOpenWithQuery = () => {
+      const hook = renderHook(() => useSearchFilter(mockProps));
+      act(() => {
+        hook.result.current.openSearch();
+        hook.result.current.setSearchQuery('test');
+      });
+      return hook;
+    };
+
+    let searchBar;
+    let outside;
+    beforeEach(() => {
+      searchBar = document.createElement('div');
+      searchBar.className = 'search-filter-bar';
+      searchBar.appendChild(document.createElement('input'));
+      outside = document.createElement('textarea');
+      document.body.append(searchBar, outside);
+    });
+
+    afterEach(() => {
+      searchBar.remove();
+      outside.remove();
+    });
+
+    it('closes and clears search when pressed inside the search bar', () => {
+      const { result } = renderOpenWithQuery();
+      pressEscapeOn(searchBar.querySelector('input'));
+      expect(result.current.isOpen).toBe(false);
+      expect(result.current.searchQuery).toBe('');
+    });
+
+    it('leaves search open when pressed outside the search UI', () => {
+      const { result } = renderOpenWithQuery();
+      pressEscapeOn(outside);
+      expect(result.current.isOpen).toBe(true);
+      expect(result.current.searchQuery).toBe('test');
+    });
+
+    it('ignores an Escape that was already handled', () => {
+      const { result } = renderOpenWithQuery();
+      pressEscapeOn(searchBar.querySelector('input'), { preventDefault: true });
+      expect(result.current.isOpen).toBe(true);
+      expect(result.current.searchQuery).toBe('test');
+    });
+  });
+
   describe('totalCards and matchingCount', () => {
     it('should return correct totalCards count', () => {
       const { result } = renderHook(() => useSearchFilter(mockProps));
