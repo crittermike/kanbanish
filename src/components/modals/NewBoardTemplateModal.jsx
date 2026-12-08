@@ -76,6 +76,9 @@ const NewBoardTemplateModal = ({ isOpen, onClose, onSelectTemplate, disabled = f
   }, [searchQuery]);
 
   const handleSearchKeyDown = e => {
+    if (e.key === 'Enter' && (e.nativeEvent?.isComposing || e.keyCode === 229)) {
+      return;
+    }
     if (e.key === 'Enter' && filteredTemplates.length > 0) {
       e.preventDefault();
       if (!disabled) {

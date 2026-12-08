@@ -59,6 +59,18 @@ describe('NewBoardTemplateModal', () => {
     expect(onSelectTemplate.mock.calls[0][0].name.toLowerCase()).toContain('sailboat');
   });
 
+  test.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('does not pick a template on an IME composition Enter (%s)', (_label, composition) => {
+    renderModal();
+    const input = screen.getByPlaceholderText('Search templates');
+    fireEvent.change(input, { target: { value: 'sailboat' } });
+
+    fireEvent.keyDown(input, { key: 'Enter', ...composition });
+    expect(onSelectTemplate).not.toHaveBeenCalled();
+  });
+
   test('shows an empty message when nothing matches', () => {
     renderModal();
     fireEvent.change(screen.getByPlaceholderText('Search templates'), { target: { value: 'zzzz-no-match' } });
