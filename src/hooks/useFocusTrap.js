@@ -52,6 +52,10 @@ export function useFocusTrap(containerRef, isOpen, options = {}) {
     }, 0);
 
     const handleKeyDown = (e) => {
+      // Escape during IME composition belongs to the IME
+      if (e.key === 'Escape' && (e.isComposing || e.keyCode === 229)) {
+        return;
+      }
       if (e.key === 'Escape' && onCloseRef.current) {
         e.preventDefault();
         onCloseRef.current();

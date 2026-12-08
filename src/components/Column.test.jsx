@@ -294,6 +294,18 @@ const mockProps = {
       expect(textarea).toHaveValue('かんじ');
     });
 
+    test.each([
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('Escape during IME composition (%s) keeps the add-card form open', async (_label, composition) => {
+      render(<Column {...mockProps} />);
+      const textarea = paste('かんじ');
+
+      await act(async () => fireEvent.keyDown(textarea, { key: 'Escape', ...composition }));
+
+      expect(screen.getByPlaceholderText('Enter card content...')).toHaveValue('かんじ');
+    });
+
     test('a single-line paste behaves as before', async () => {
       render(<Column {...mockProps} />);
       const textarea = paste('Just one');

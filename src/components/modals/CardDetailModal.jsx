@@ -329,6 +329,11 @@ const CardDetailModal = ({
   const handleKeyDown = useCallback((e) => {
     const isInInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
     if (e.key === 'Escape') {
+      // Escape during IME composition belongs to the IME
+      if (e.nativeEvent?.isComposing || e.keyCode === 229) {
+        if (isEditingContent) e.stopPropagation();
+        return;
+      }
       if (isEditingContent) {
         e.stopPropagation();
         handleEditCancel();
