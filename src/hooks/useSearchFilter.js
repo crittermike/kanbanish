@@ -15,15 +15,6 @@ const DEFAULT_FILTERS = {
   groupStatus: 'all',  // 'all' | 'grouped' | 'ungrouped'
 };
 
-/**
- * Custom hook for card search and structured filtering.
- * Manages search query state, structured filters, and computes which cards match.
- *
- * @param {Object} params
- * @param {Object} params.columns - Column data from BoardContext
- * @param {string} [params.userId] - Current user's Firebase UID (for "my cards" filter)
- * @returns {Object} Search state, filter state, and operations
- */
 const isTypingTarget = target => {
   if (!target) {
     return false;
@@ -40,6 +31,15 @@ const isSlashShortcut = e =>
   !e.target?.closest?.('[role="menu"]') &&
   !document.querySelector('[aria-modal="true"]');
 
+/**
+ * Custom hook for card search and structured filtering.
+ * Manages search query state, structured filters, and computes which cards match.
+ *
+ * @param {Object} params
+ * @param {Object} params.columns - Column data from BoardContext
+ * @param {string} [params.userId] - Current user's Firebase UID (for "my cards" filter)
+ * @returns {Object} Search state, filter state, and operations
+ */
 export function useSearchFilter({ columns, userId }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
