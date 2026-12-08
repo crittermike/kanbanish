@@ -18,7 +18,8 @@ export function useGroupOperations({
   retrospectiveMode = false,
   workflowPhase = 'CREATION',
   displayName = '',
-  userColor = ''
+  userColor = '',
+  recordAction = null // undo/redo recording function
 }) {
   const { showNotification } = useNotification();
   // State for group interactions
@@ -119,8 +120,12 @@ export function useGroupOperations({
     }
   }, [boardId, columnId, groupId, newComment, user, showNotification, isCommentingAllowed, displayName, userColor]);
 
+  const isCommentAuthor = useCallback((comment) => {
+    return comment?.createdBy === user?.uid;
+  }, [user?.uid]);
+
   const editComment = useCallback(async (commentId, newContent) => {
-    if (!boardId || !newContent.trim()) {
+    if (!boardId || !commentId || !newContent.trim()) {
       return;
     }
 
@@ -130,18 +135,32 @@ export function useGroupOperations({
       return;
     }
 
-    const commentRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}/content`);
-    
+    const existingComment = groupData.comments?.[commentId];
+    if (!existingComment || !isCommentAuthor(existingComment)) {
+      return;
+    }
+
+    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+    const updatedComment = { ...existingComment, content: newContent.trim() };
+
     try {
-      await set(commentRef, newContent.trim());
+      if (recordAction) {
+        recordAction({
+          description: 'Comment edited',
+          undo: [{ type: 'set', path: commentPath, value: existingComment }],
+          redo: [{ type: 'set', path: commentPath, value: updatedComment }]
+        });
+      }
+
+      await set(ref(database, commentPath), updatedComment);
     } catch (error) {
       console.error('Error updating comment:', error);
       showNotification('Error updating comment');
     }
-  }, [boardId, columnId, groupId, showNotification, isCommentingAllowed]);
+  }, [boardId, columnId, groupId, groupData.comments, showNotification, isCommentingAllowed, isCommentAuthor, recordAction]);
 
   const deleteComment = useCallback(async commentId => {
-    if (!boardId) {
+    if (!boardId || !commentId) {
       return;
     }
 
@@ -151,25 +170,33 @@ export function useGroupOperations({
       return;
     }
 
-    const commentRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`);
-    
+    const existingComment = groupData.comments?.[commentId];
+    if (!existingComment || !isCommentAuthor(existingComment)) {
+      return;
+    }
+
+    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+
     try {
-      await remove(commentRef);
+      if (recordAction) {
+        recordAction({
+          description: 'Comment deleted',
+          undo: [{ type: 'set', path: commentPath, value: existingComment }],
+          redo: [{ type: 'remove', path: commentPath }]
+        });
+      }
+
+      await remove(ref(database, commentPath));
     } catch (error) {
       console.error('Error deleting comment:', error);
       showNotification('Error deleting comment');
     }
-  }, [boardId, columnId, groupId, showNotification, isCommentingAllowed]);
+  }, [boardId, columnId, groupId, groupData.comments, showNotification, isCommentingAllowed, isCommentAuthor, recordAction]);
 
   const toggleComments = useCallback(() => {
     setShowComments(!showComments);
     setShowEmojiPicker(false); // Close emoji picker when toggling comments
   }, [showComments]);
-
-  // Authorship checking
-  const isCommentAuthor = useCallback((comment) => {
-    return comment?.createdBy === user?.uid;
-  }, [user?.uid]);
 
   return {
     // State
