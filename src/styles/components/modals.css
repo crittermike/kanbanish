@@ -364,13 +364,13 @@
   cursor: pointer;
 }
 
-.keyboard-shortcuts-row kbd,
 .keyboard-shortcuts-setting + .keyboard-shortcuts-setting {
   margin-top: 8px;
   padding-top: 0;
   border-top: none;
 }
 
+.keyboard-shortcuts-row kbd,
 .keyboard-shortcuts-setting kbd {
   display: inline-block;
   min-width: 1.6em;
