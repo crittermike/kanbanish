@@ -58,7 +58,8 @@ function CardGroup({
     workflowPhase,
     presenceData,
     displayName,
-    userColor
+    userColor,
+    recordAction
   } = useBoardContext();
 
   // Initialize group operations hook
@@ -71,7 +72,8 @@ function CardGroup({
     retrospectiveMode,
     workflowPhase,
     displayName,
-    userColor
+    userColor,
+    recordAction
   });
 
   const [isExpanded, setIsExpanded] = useState(groupData.expanded !== false); // Default to expanded
