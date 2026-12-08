@@ -3,6 +3,7 @@ import { Check, ChevronDown, Clock, Pause, Play, RotateCcw, Square, X } from 're
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { useOnClickOutside } from '../hooks/useOnClickOutside';
+import { CUSTOM_TIMER_MAX_MINUTES, CUSTOM_TIMER_MIN_MINUTES, parseCustomTimerSeconds } from '../utils/customTimer';
 import { playDing } from '../utils/sound';
 
 /* global requestAnimationFrame, cancelAnimationFrame */
@@ -111,10 +112,11 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
     hasNotifiedRef.current = false;
   };
 
+  const customSeconds = parseCustomTimerSeconds(customMinutes);
+
   const handleStartCustom = () => {
-    const mins = parseFloat(customMinutes);
-    if (mins > 0 && mins <= 60) {
-      startColumnTimer(columnId, Math.round(mins * 60));
+    if (customSeconds !== null) {
+      startColumnTimer(columnId, customSeconds);
       setShowSetup(false);
       hasNotifiedRef.current = false;
     }
@@ -186,8 +188,8 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
                 ))}
               </div>
               <div className="column-timer-custom">
-                <input type="number" className="column-timer-custom-input" placeholder="min" min="0.5" max="60" step="0.5" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} onKeyDown={handleCustomKeyDown} aria-label="Custom timer duration in minutes" />
-                <button className="btn primary-btn column-timer-custom-start" onClick={handleStartCustom} disabled={!customMinutes || parseFloat(customMinutes) <= 0}>
+                <input type="number" className="column-timer-custom-input" placeholder="min" min={CUSTOM_TIMER_MIN_MINUTES} max={CUSTOM_TIMER_MAX_MINUTES} step="0.5" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} onKeyDown={handleCustomKeyDown} aria-label="Custom timer duration in minutes" />
+                <button className="btn primary-btn column-timer-custom-start" onClick={handleStartCustom} disabled={customSeconds === null}>
                   <Play size={12} />
                 </button>
               </div>
@@ -231,8 +233,8 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
               ))}
             </div>
             <div className="column-timer-custom">
-              <input type="number" className="column-timer-custom-input" placeholder="min" min="0.5" max="60" step="0.5" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} onKeyDown={handleCustomKeyDown} aria-label="Custom timer duration in minutes" />
-              <button className="btn primary-btn column-timer-custom-start" onClick={handleStartCustom} disabled={!customMinutes || parseFloat(customMinutes) <= 0}>
+              <input type="number" className="column-timer-custom-input" placeholder="min" min={CUSTOM_TIMER_MIN_MINUTES} max={CUSTOM_TIMER_MAX_MINUTES} step="0.5" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} onKeyDown={handleCustomKeyDown} aria-label="Custom timer duration in minutes" />
+              <button className="btn primary-btn column-timer-custom-start" onClick={handleStartCustom} disabled={customSeconds === null}>
                 <Play size={12} />
               </button>
             </div>
