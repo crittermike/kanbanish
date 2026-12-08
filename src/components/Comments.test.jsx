@@ -191,4 +191,34 @@ describe('Comments', () => {
       expect(screen.queryByRole('textbox', { name: 'Add a comment' })).not.toBeInTheDocument();
     });
   });
+
+  describe('comment order', () => {
+    const renderedContents = () =>
+      Array.from(document.querySelectorAll('.comment-content')).map(el => el.textContent);
+
+    it('shows group comments oldest first even when their keys are out of time order', () => {
+      renderComments({
+        comments: {
+          zz9: { content: 'First', createdBy: 'user1', createdAt: 100 },
+          aa1: { content: 'Third', createdBy: 'user1', createdAt: 300 },
+          mm5: { content: 'Second', createdBy: 'user1', createdAt: 200 }
+        }
+      });
+
+      expect(renderedContents()).toEqual(['First', 'Second', 'Third']);
+    });
+
+    it('orders card comments by timestamp and keeps untimed comments in key order last', () => {
+      renderComments({
+        comments: {
+          b: { content: 'Untimed B', createdBy: 'user1' },
+          comment_2: { content: 'Later', createdBy: 'user1', timestamp: 2 },
+          a: { content: 'Untimed A', createdBy: 'user1' },
+          comment_1: { content: 'Earlier', createdBy: 'user1', timestamp: 1 }
+        }
+      });
+
+      expect(renderedContents()).toEqual(['Earlier', 'Later', 'Untimed B', 'Untimed A']);
+    });
+  });
 });
