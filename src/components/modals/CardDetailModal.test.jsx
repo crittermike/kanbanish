@@ -214,7 +214,7 @@ describe('CardDetailModal', () => {
       card.className = 'card';
       card.dataset.cardId = 'card-1';
       const button = document.createElement('button');
-      button.setAttribute('aria-label', 'Open card details');
+      button.setAttribute('aria-label', 'Edit card');
       card.appendChild(button);
       document.body.appendChild(card);
       return { card, button };
@@ -235,6 +235,23 @@ describe('CardDetailModal', () => {
       const moved = addCardElement();
 
       await waitFor(() => expect(moved.button).toHaveFocus());
+      moved.card.remove();
+    });
+
+    it('focuses a moved card without buttons (Add step) after a keyboard move', async () => {
+      const moveCard = vi.fn().mockResolvedValue();
+      useBoardContext.mockReturnValue({ ...baseContext, workflowPhase: 'CREATION', retrospectiveMode: true, moveCard });
+      const { unmount } = renderModal(vi.fn());
+
+      openMoveMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'To improve' }), { detail: 0 });
+      unmount();
+      const moved = addCardElement();
+      moved.button.remove();
+
+      await waitFor(() => expect(moved.card).toHaveFocus());
+      moved.card.blur();
+      expect(moved.card).not.toHaveAttribute('tabindex');
       moved.card.remove();
     });
 
