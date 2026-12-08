@@ -36,8 +36,10 @@ describe('KeyboardShortcutsModal', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getAllByText('Search the board')).toHaveLength(2);
+    expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument();
     [
-      'Search the board', 'Toggle the filter panel', 'Undo', 'Redo',
+      'Toggle the filter panel', 'Undo', 'Redo',
       'Save', 'Cancel or close', 'Previous card', 'Next card',
       'First item (Discuss)', 'Last item (Discuss)',
     ].forEach(text => expect(screen.getByText(text)).toBeInTheDocument());

@@ -24,6 +24,22 @@ const DEFAULT_FILTERS = {
  * @param {string} [params.userId] - Current user's Firebase UID (for "my cards" filter)
  * @returns {Object} Search state, filter state, and operations
  */
+const isTypingTarget = target => {
+  if (!target) {
+    return false;
+  }
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!target.isContentEditable;
+};
+
+const isSlashShortcut = e =>
+  e.key === '/' &&
+  !e.defaultPrevented &&
+  !e.ctrlKey && !e.metaKey && !e.altKey &&
+  !isTypingTarget(e.target) &&
+  !e.target?.closest?.('[role="menu"]') &&
+  !document.querySelector('[aria-modal="true"]');
+
 export function useSearchFilter({ columns, userId }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -270,9 +286,20 @@ export function useSearchFilter({ columns, userId }) {
     setIsFilterPanelOpen(prev => !prev);
   }, []);
 
-  // Keyboard shortcut: Ctrl+F / Cmd+F to open search
+  // Keyboard shortcuts: Ctrl+F / Cmd+F or a bare / to open search
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (isSlashShortcut(e)) {
+        // Keep the / from being typed into the search input or opening Firefox quick find
+        e.preventDefault();
+        if (isOpen) {
+          searchInputRef.current?.focus();
+        } else {
+          openSearch();
+        }
+        return;
+      }
+
       // Shift (or Caps Lock) reports an uppercase key, so compare case-insensitively
       const isFKey = (e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'f';
       if (isFKey && e.shiftKey) {

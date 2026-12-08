@@ -14,6 +14,7 @@ const getShortcutGroups = mod => [
     title: 'Board',
     shortcuts: [
       { keys: [mod, 'F'], description: 'Search the board' },
+      { keys: ['/'], description: 'Search the board' },
       { keys: [mod, 'Shift', 'F'], description: 'Toggle the filter panel' },
       { keys: [mod, 'Z'], description: 'Undo' },
       { keys: [mod, 'Shift', 'Z'], description: 'Redo' },
@@ -87,7 +88,7 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
               <h3>{group.title}</h3>
               <dl>
                 {group.shortcuts.map(shortcut => (
-                  <div key={shortcut.description} className="keyboard-shortcuts-row">
+                  <div key={shortcut.keys.join('+')} className="keyboard-shortcuts-row">
                     <dt>
                       {shortcut.keys.map((key, i) => (
                         <span key={key}>
