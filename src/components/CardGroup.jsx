@@ -172,8 +172,8 @@ function CardGroup({
   const handleKeyPress = e => {
     // Keep typing (e.g. spaces) from toggling the header's expand/collapse
     e.stopPropagation();
-    // Enter that confirms an IME composition must not save the name
-    if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) {
+    // Enter or Escape during IME composition belongs to the IME
+    if ((e.key === 'Enter' || e.key === 'Escape') && (e.nativeEvent?.isComposing || e.keyCode === 229)) {
       return;
     }
     if (e.key === 'Enter') {

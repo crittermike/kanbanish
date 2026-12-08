@@ -1,6 +1,7 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { database } from '../utils/firebase';
+import { isMacPlatform } from '../utils/platform';
 
 const MAX_HISTORY = 50;
 
@@ -137,7 +138,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   /**
    * Keyboard shortcut handler for Ctrl+Z / Cmd+Z (undo)
-   * and Ctrl+Shift+Z / Cmd+Shift+Z (redo).
+   * and Ctrl+Shift+Z / Cmd+Shift+Z (redo), plus Ctrl+Y (redo) off Mac.
    */
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -147,8 +148,17 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
         return;
       }
 
+      const key = e.key.toLowerCase();
+      // Cmd+Y opens History on Mac browsers, so Ctrl+Y redo is Windows/Linux only.
+      if (key === 'y' && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && !isMacPlatform()) {
+        e.preventDefault();
+        e.stopPropagation();
+        redo();
+        return;
+      }
+
       const isMod = e.metaKey || e.ctrlKey;
-      if (!isMod || e.key.toLowerCase() !== 'z') {
+      if (!isMod || key !== 'z') {
         return;
       }
 

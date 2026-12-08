@@ -1,44 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAddCardShortcutOn, setAddCardShortcutOn } from '../../hooks/useAddCardShortcut';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { isMacPlatform } from '../../utils/platform';
 
-const isMacPlatform = () => {
-  if (typeof navigator === 'undefined') {
-    return false;
-  }
-  const platform = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '';
-  return /mac|iphone|ipad|ipod/i.test(platform);
+const getShortcutGroups = isMac => {
+  const mod = isMac ? '⌘' : 'Ctrl';
+  return [
+    {
+      title: 'Board',
+      shortcuts: [
+        { keys: ['N'], description: 'Add a card' },
+        { keys: [mod, 'F'], description: 'Search the board' },
+        { keys: [mod, 'Shift', 'F'], description: 'Toggle the filter panel' },
+        { keys: [mod, 'Z'], description: 'Undo' },
+        { keys: [mod, 'Shift', 'Z'], description: 'Redo' },
+        ...(isMac ? [] : [{ keys: ['Ctrl', 'Y'], description: 'Redo' }]),
+        { keys: ['?'], description: 'Show keyboard shortcuts' },
+      ],
+    },
+    {
+      title: 'Editing',
+      shortcuts: [
+        { keys: [mod, 'Enter'], description: 'Save' },
+        { keys: ['Esc'], description: 'Cancel or close' },
+      ],
+    },
+    {
+      title: 'Discuss / card detail',
+      shortcuts: [
+        { keys: ['←'], description: 'Previous card' },
+        { keys: ['→'], description: 'Next card' },
+        { keys: ['Home'], description: 'First item (Discuss)' },
+        { keys: ['End'], description: 'Last item (Discuss)' },
+      ],
+    },
+  ];
 };
-
-const getShortcutGroups = mod => [
-  {
-    title: 'Board',
-    shortcuts: [
-      { keys: ['N'], description: 'Add a card' },
-      { keys: [mod, 'F'], description: 'Search the board' },
-      { keys: [mod, 'Shift', 'F'], description: 'Toggle the filter panel' },
-      { keys: [mod, 'Z'], description: 'Undo' },
-      { keys: [mod, 'Shift', 'Z'], description: 'Redo' },
-      { keys: ['?'], description: 'Show keyboard shortcuts' },
-    ],
-  },
-  {
-    title: 'Editing',
-    shortcuts: [
-      { keys: [mod, 'Enter'], description: 'Save' },
-      { keys: ['Esc'], description: 'Cancel or close' },
-    ],
-  },
-  {
-    title: 'Discuss / card detail',
-    shortcuts: [
-      { keys: ['←'], description: 'Previous card' },
-      { keys: ['→'], description: 'Next card' },
-      { keys: ['Home'], description: 'First item (Discuss)' },
-      { keys: ['End'], description: 'Last item (Discuss)' },
-    ],
-  },
-];
 
 /**
  * Dialog listing the board's keyboard shortcuts, with an option to turn off
@@ -76,7 +73,7 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
-  const groups = getShortcutGroups(isMacPlatform() ? '⌘' : 'Ctrl');
+  const groups = getShortcutGroups(isMacPlatform());
 
   return (
     <div className="modal-overlay" onClick={onClose} role="presentation">
@@ -100,7 +97,7 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
               <h3>{group.title}</h3>
               <dl>
                 {group.shortcuts.map(shortcut => (
-                  <div key={shortcut.description} className="keyboard-shortcuts-row">
+                  <div key={shortcut.keys.join('+')} className="keyboard-shortcuts-row">
                     <dt>
                       {shortcut.keys.map((key, i) => (
                         <span key={key}>

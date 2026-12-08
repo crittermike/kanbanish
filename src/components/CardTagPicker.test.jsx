@@ -64,6 +64,17 @@ describe('CardTagPicker', () => {
     expect(onTagAdd).toHaveBeenCalledWith('a'.repeat(20));
   });
 
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('stays open on an IME composition Escape (%s)', (_label, composition) => {
+    const { onClose, input } = renderPicker();
+    fireEvent.change(input, { target: { value: 'かんじ' } });
+    fireEvent.keyDown(input, { key: 'Escape', ...composition });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(input).toHaveValue('かんじ');
+  });
+
   it('calls onClose on Escape', () => {
     const { onClose, input } = renderPicker();
     fireEvent.keyDown(input, { key: 'Escape' });
