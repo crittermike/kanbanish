@@ -271,6 +271,45 @@ describe('useEmojiAutocomplete', () => {
     expect(result.current.selectedIndex).toBe(0);
   });
 
+  test.each(['Enter', 'Tab'])('onKeyDown %s inserts the highlighted emoji', (key) => {
+    const value = ':fire';
+    const setValue = vi.fn();
+    const inputRef = createMockInputRef(value.length);
+    const { result } = renderHook(() =>
+      useEmojiAutocomplete(value, setValue, inputRef)
+    );
+    const preventDefault = vi.fn();
+
+    act(() => {
+      result.current.onKeyDown({ key, preventDefault, stopPropagation: vi.fn() });
+    });
+
+    expect(preventDefault).toHaveBeenCalled();
+    expect(setValue).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    ['Enter', 'isComposing', { nativeEvent: { isComposing: true } }],
+    ['Enter', 'keyCode 229', { keyCode: 229 }],
+    ['Tab', 'isComposing', { nativeEvent: { isComposing: true } }],
+    ['Tab', 'keyCode 229', { keyCode: 229 }],
+  ])('onKeyDown %s during IME composition (%s) does not insert an emoji', (key, _label, composition) => {
+    const value = ':fire';
+    const setValue = vi.fn();
+    const inputRef = createMockInputRef(value.length);
+    const { result } = renderHook(() =>
+      useEmojiAutocomplete(value, setValue, inputRef)
+    );
+    const preventDefault = vi.fn();
+
+    act(() => {
+      result.current.onKeyDown({ key, preventDefault, stopPropagation: vi.fn(), ...composition });
+    });
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(setValue).not.toHaveBeenCalled();
+  });
+
   test('onKeyDown does nothing when autocomplete is closed', () => {
     const setValue = vi.fn();
     const inputRef = createMockInputRef(5);

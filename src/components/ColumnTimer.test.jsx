@@ -171,6 +171,30 @@ describe('ColumnTimer Component', () => {
       expect(mockStartColumnTimer).not.toHaveBeenCalled();
     });
 
+    test.each(['90', '61', '0.004', '0.4', '0'])('disables Start and ignores Enter for %s minutes', (value) => {
+      render(<ColumnTimer columnId="col1" timerData={null} />);
+      fireEvent.click(screen.getByTitle('Set column timer'));
+
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+      fireEvent.change(input, { target: { value } });
+
+      expect(document.querySelector('.column-timer-custom-start')).toBeDisabled();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(mockStartColumnTimer).not.toHaveBeenCalled();
+    });
+
+    test.each([['60', 3600], ['0.5', 30]])('starts a timer for the %s-minute boundary', (value, seconds) => {
+      render(<ColumnTimer columnId="col1" timerData={null} />);
+      fireEvent.click(screen.getByTitle('Set column timer'));
+
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+      fireEvent.change(input, { target: { value } });
+
+      expect(document.querySelector('.column-timer-custom-start')).toBeEnabled();
+      fireEvent.click(document.querySelector('.column-timer-custom-start'));
+      expect(mockStartColumnTimer).toHaveBeenCalledWith('col1', seconds);
+    });
+
     test('custom start button is disabled when input is empty', () => {
       render(<ColumnTimer columnId="col1" timerData={null} />);
       fireEvent.click(screen.getByTitle('Set column timer'));

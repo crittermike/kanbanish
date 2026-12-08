@@ -131,6 +131,31 @@ describe('Timer Component', () => {
       expect(mockStartTimer).not.toHaveBeenCalled();
     });
 
+    test.each(['90', '61', '0.004', '0.4', '0'])('disables Start and ignores Enter for %s minutes', (value) => {
+      render(<Timer />);
+      fireEvent.click(screen.getByTitle('Set timer'));
+
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+      fireEvent.change(input, { target: { value } });
+
+      expect(document.querySelector('.timer-custom-start')).toBeDisabled();
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(mockStartTimer).not.toHaveBeenCalled();
+      expect(input).toBeInTheDocument();
+    });
+
+    test.each([['60', 3600], ['0.5', 30]])('starts a timer for the %s-minute boundary', (value, seconds) => {
+      render(<Timer />);
+      fireEvent.click(screen.getByTitle('Set timer'));
+
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+      fireEvent.change(input, { target: { value } });
+
+      expect(document.querySelector('.timer-custom-start')).toBeEnabled();
+      fireEvent.click(document.querySelector('.timer-custom-start'));
+      expect(mockStartTimer).toHaveBeenCalledWith(seconds);
+    });
+
     test('closes setup when Escape is pressed', () => {
       render(<Timer />);
       fireEvent.click(screen.getByTitle('Set timer'));

@@ -631,4 +631,80 @@ describe('useUndoRedo', () => {
 
     expect(set).toHaveBeenCalledTimes(2);
   });
+
+  describe('Ctrl+Y redo', () => {
+    const setupWithRedo = async () => {
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));
+      act(() => {
+        result.current.recordAction({
+          description: 'test action',
+          undo: [{ type: 'set', path: 'boards/board-1/test', value: 'old' }],
+          redo: [{ type: 'set', path: 'boards/board-1/test', value: 'new' }]
+        });
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      return result;
+    };
+
+    const mockPlatform = platform => {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('');
+    };
+
+    test('triggers redo and prevents default on Windows/Linux', async () => {
+      mockPlatform('Win32');
+      const result = await setupWithRedo();
+      const event = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, cancelable: true });
+
+      await act(async () => {
+        window.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(result.current.pastCount).toBe(1);
+      expect(result.current.futureCount).toBe(0);
+    });
+
+    test.each([
+      ['INPUT', () => document.createElement('input')],
+      ['TEXTAREA', () => document.createElement('textarea')],
+      ['contentEditable', () => {
+        const el = document.createElement('div');
+        Object.defineProperty(el, 'isContentEditable', { value: true });
+        return el;
+      }],
+    ])('is ignored while typing in %s', async (_name, createTarget) => {
+      mockPlatform('Linux x86_64');
+      const result = await setupWithRedo();
+      const target = createTarget();
+      document.body.appendChild(target);
+      const event = new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true });
+
+      await act(async () => {
+        target.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(result.current.futureCount).toBe(1);
+      document.body.removeChild(target);
+    });
+
+    test.each([
+      ['Cmd+Y', { metaKey: true }],
+      ['Ctrl+Y', { ctrlKey: true }],
+    ])('%s is not intercepted on Mac', async (_name, modifiers) => {
+      mockPlatform('MacIntel');
+      const result = await setupWithRedo();
+      const event = new KeyboardEvent('keydown', { key: 'y', ...modifiers, cancelable: true });
+
+      await act(async () => {
+        window.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(result.current.futureCount).toBe(1);
+    });
+  });
 });
