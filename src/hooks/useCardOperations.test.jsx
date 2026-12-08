@@ -673,6 +673,23 @@ describe('useCardOperations', () => {
       expect(result.current.newComment).toBe('');
     });
 
+    it('stores a new comment trimmed so leading spaces do not render as code', async () => {
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      act(() => {
+        result.current.setNewComment('    looks like code  \n');
+      });
+
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      expect(set).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ content: 'looks like code' })
+      );
+    });
+
     it('should not add empty comment', async () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
 
