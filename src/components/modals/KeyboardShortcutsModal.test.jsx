@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { isAddCardShortcutOn } from '../../hooks/useAddCardShortcut';
 import { useKeyboardShortcutsHelp } from '../../hooks/useKeyboardShortcutsHelp';
 import BoardActionsMenu from '../BoardActionsMenu';
 import KeyboardShortcutsModal from './KeyboardShortcutsModal';
@@ -37,7 +38,7 @@ describe('KeyboardShortcutsModal', () => {
     const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     [
-      'Search the board', 'Toggle the filter panel', 'Undo',
+      'Add a card', 'Search the board', 'Toggle the filter panel', 'Undo',
       'Save', 'Cancel or close', 'Previous card', 'Next card',
       'First item (Discuss)', 'Last item (Discuss)',
     ].forEach(text => expect(screen.getByText(text)).toBeInTheDocument());
@@ -140,6 +141,38 @@ describe('KeyboardShortcutsModal', () => {
     pressQuestionMark(document.body);
     fireEvent.click(screen.getByRole('dialog').parentElement);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  test('the N shortcut can be turned off and the choice persists', () => {
+    localStorage.clear();
+    const { unmount } = render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    const toggle = screen.getByRole('checkbox', { name: 'Use N to add a card' });
+    expect(toggle).toBeChecked();
+
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(isAddCardShortcutOn()).toBe(false);
+    unmount();
+
+    render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    const reopened = screen.getByRole('checkbox', { name: 'Use N to add a card' });
+    expect(reopened).not.toBeChecked();
+    fireEvent.click(reopened);
+    expect(isAddCardShortcutOn()).toBe(true);
+  });
+
+  test('turning the N shortcut off still works when localStorage cannot save', () => {
+    localStorage.clear();
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError');
+    });
+    render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Use N to add a card' }));
+    expect(isAddCardShortcutOn()).toBe(false);
+
+    setItem.mockRestore();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Use N to add a card' }));
+    expect(isAddCardShortcutOn()).toBe(true);
   });
 
   test.each([

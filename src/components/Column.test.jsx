@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { set } from 'firebase/database';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
+import { setAddCardShortcutOn, useAddCardShortcut } from '../hooks/useAddCardShortcut';
 import { addCard, addCards } from '../utils/boardUtils';
 import Column from './Column';
 
@@ -453,6 +454,81 @@ const mockProps = {
       
       const cards = screen.queryAllByTestId('card');
       expect(cards).toHaveLength(0);
+    });
+  });
+
+  describe('N keyboard shortcut', () => {
+    const ShortcutBoard = ({ enabled = true, children }) => {
+      useAddCardShortcut(enabled);
+      return (
+        <>
+          <input aria-label="Search" />
+          <Column {...mockProps} />
+          <Column {...mockProps} columnId="col2" columnData={{ title: 'Second', cards: {}, groups: {} }} />
+          {children}
+        </>
+      );
+    };
+
+    const columnFormTextarea = index =>
+      document.querySelectorAll('.column')[index].querySelector('.inline-card-textarea');
+
+    test('pressing N on the page opens the first column form with the textarea focused', () => {
+      render(<ShortcutBoard />);
+      fireEvent.keyDown(document.body, { key: 'n' });
+
+      const textarea = columnFormTextarea(0);
+      expect(textarea).toBeInTheDocument();
+      expect(textarea).toHaveFocus();
+      expect(textarea).toHaveValue('');
+      expect(columnFormTextarea(1)).toBeNull();
+    });
+
+    test('pressing N with focus inside the second column opens that column form', () => {
+      render(<ShortcutBoard />);
+      const secondAddButton = screen.getAllByRole('button', { name: /add card/i })[1];
+      secondAddButton.focus();
+      fireEvent.keyDown(secondAddButton, { key: 'n' });
+
+      expect(columnFormTextarea(0)).toBeNull();
+      expect(columnFormTextarea(1)).toHaveFocus();
+    });
+
+    test('pressing N while typing in a field opens nothing', () => {
+      render(<ShortcutBoard />);
+      const search = screen.getByRole('textbox', { name: 'Search' });
+      search.focus();
+      const notPrevented = fireEvent.keyDown(search, { key: 'n' });
+
+      expect(notPrevented).toBe(true);
+      expect(document.querySelector('.inline-card-textarea')).toBeNull();
+    });
+
+    test('pressing N with a modifier, with a dialog open, or when adding is not allowed opens nothing', () => {
+      const { rerender } = render(<ShortcutBoard />);
+      fireEvent.keyDown(document.body, { key: 'n', ctrlKey: true });
+      fireEvent.keyDown(document.body, { key: 'n', metaKey: true });
+      expect(document.querySelector('.inline-card-textarea')).toBeNull();
+
+      rerender(<ShortcutBoard><div role="dialog" aria-modal="true" /></ShortcutBoard>);
+      fireEvent.keyDown(document.body, { key: 'n' });
+      expect(document.querySelector('.inline-card-textarea')).toBeNull();
+
+      rerender(<ShortcutBoard enabled={false} />);
+      fireEvent.keyDown(document.body, { key: 'n' });
+      expect(document.querySelector('.inline-card-textarea')).toBeNull();
+    });
+
+    test('pressing N opens nothing after the user turns the shortcut off', () => {
+      setAddCardShortcutOn(false);
+      try {
+        render(<ShortcutBoard />);
+        const notPrevented = fireEvent.keyDown(document.body, { key: 'n' });
+        expect(notPrevented).toBe(true);
+        expect(document.querySelector('.inline-card-textarea')).toBeNull();
+      } finally {
+        setAddCardShortcutOn(true);
+      }
     });
   });
 });
