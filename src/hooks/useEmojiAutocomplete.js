@@ -142,6 +142,7 @@ export default function useEmojiAutocomplete(value, setValue, inputRef) {
           prev > 0 ? prev - 1 : suggestions.length - 1
         );
       } else if (e.key === 'Enter' || e.key === 'Tab') {
+        if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
         e.preventDefault();
         e.stopPropagation();
         onSelect(selectedIndex);
