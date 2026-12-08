@@ -261,6 +261,36 @@ describe('CardGroup Component', () => {
     expect(screen.getByDisplayValue('かんじ')).toBeInTheDocument();
   });
 
+  test.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('keeps editing the group name on an IME composition Escape (%s)', (_label, composition) => {
+    const groupingContext = { ...mockBoardContext, workflowPhase: 'GROUPING', retrospectiveMode: true };
+    useBoardContext.mockReturnValue(groupingContext);
+    render(<CardGroup {...mockProps} />);
+    fireEvent.click(screen.getByText('Test Group'));
+    const input = screen.getByDisplayValue('Test Group');
+
+    fireEvent.change(input, { target: { value: 'かんじ' } });
+    fireEvent.keyDown(input, { key: 'Escape', ...composition });
+
+    expect(screen.getByDisplayValue('かんじ')).toBeInTheDocument();
+  });
+
+  test('reverts the group name on Escape', () => {
+    const groupingContext = { ...mockBoardContext, workflowPhase: 'GROUPING', retrospectiveMode: true };
+    useBoardContext.mockReturnValue(groupingContext);
+    render(<CardGroup {...mockProps} />);
+    fireEvent.click(screen.getByText('Test Group'));
+    const input = screen.getByDisplayValue('Test Group');
+
+    fireEvent.change(input, { target: { value: 'Changed' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(screen.queryByDisplayValue('Changed')).not.toBeInTheDocument();
+    expect(groupingContext.updateGroupName).not.toHaveBeenCalled();
+  });
+
   test('handles ungrouping', async () => {
     // Mock window.confirm to return true
     window.confirm = vi.fn().mockReturnValue(true);

@@ -157,6 +157,25 @@ describe('useFocusTrap', () => {
     document.body.removeChild(outsideButton);
   });
 
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('does not call onClose on an IME composition Escape (%s)', (_label, composition) => {
+    const onClose = vi.fn();
+    const ref = { current: container };
+    renderHook(() => useFocusTrap(ref, true, { onClose }));
+
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...composition }));
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('does not respond to Escape after unmount', () => {
     const onClose = vi.fn();
     const ref = { current: container };

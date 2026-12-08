@@ -390,6 +390,75 @@ describe('CardDetailModal', () => {
     });
   });
 
+  describe('Escape during IME composition', () => {
+    const composing = [
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ];
+
+    const editableContext = { ...baseContext, retrospectiveMode: false };
+
+    const defaultImplementation = useCardOperations.getMockImplementation();
+
+    // A stable hook result keeps the card-change reset effect from re-running on every render
+    beforeEach(() => {
+      useCardOperations.mockReturnValue(defaultImplementation());
+    });
+
+    afterEach(() => {
+      useCardOperations.mockImplementation(defaultImplementation);
+    });
+
+    const startEditing = () => {
+      fireEvent.click(document.getElementById('card-detail-title'));
+      const textarea = screen.getByPlaceholderText('Enter card content...');
+      fireEvent.change(textarea, { target: { value: 'かんじ' } });
+      return textarea;
+    };
+
+    it.each(composing)('keeps the content edit and the modal open (%s)', (_label, composition) => {
+      useBoardContext.mockReturnValue(editableContext);
+      const onClose = vi.fn();
+      renderModal(onClose);
+      const textarea = startEditing();
+
+      fireEvent.keyDown(textarea, { key: 'Escape', ...composition });
+
+      expect(screen.getByPlaceholderText('Enter card content...')).toHaveValue('かんじ');
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('cancels the content edit on a plain Escape without closing', () => {
+      useBoardContext.mockReturnValue(editableContext);
+      const onClose = vi.fn();
+      renderModal(onClose);
+      const textarea = startEditing();
+
+      fireEvent.keyDown(textarea, { key: 'Escape' });
+
+      expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it.each(composing)('does not close the modal (%s)', (_label, composition) => {
+      const onClose = vi.fn();
+      renderModal(onClose);
+
+      fireEvent.keyDown(screen.getByPlaceholderText('Write a comment...'), { key: 'Escape', ...composition });
+
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('closes the modal on a plain Escape', () => {
+      const onClose = vi.fn();
+      renderModal(onClose);
+
+      fireEvent.keyDown(screen.getByPlaceholderText('Write a comment...'), { key: 'Escape' });
+
+      expect(onClose).toHaveBeenCalled();
+    });
+  });
+
   describe('adding a comment', () => {
     const defaultImplementation = useCardOperations.getMockImplementation();
 

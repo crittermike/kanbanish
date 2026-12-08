@@ -984,6 +984,26 @@ describe('useCardOperations', () => {
       expect(preventDefault).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['isComposing', { nativeEvent: { isComposing: true } }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('should keep editing on an IME composition Escape (%s)', (_label, composition) => {
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      act(() => {
+        result.current.toggleEditMode({ stopPropagation: vi.fn() });
+      });
+      act(() => {
+        result.current.setEditedContent('かんじ');
+      });
+      act(() => {
+        result.current.handleKeyPress({ key: 'Escape', shiftKey: false, preventDefault: vi.fn(), ...composition });
+      });
+
+      expect(result.current.isEditing).toBe(true);
+      expect(result.current.editedContent).toBe('かんじ');
+    });
+
     it('should cancel editing on Escape key', () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
       const mockEvent = { stopPropagation: vi.fn() };
