@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { useSearchFilter } from './useSearchFilter';
+import { setSearchShortcutOn, useSearchFilter } from './useSearchFilter';
 
 const createMockProps = (overrides = {}) => ({
   columns: {
@@ -562,6 +562,24 @@ describe('useSearchFilter', () => {
       });
 
       expect(result.current.isOpen).toBe(false);
+    });
+
+    it('is ignored when turned off, while Ctrl+F still opens search', () => {
+      setSearchShortcutOn(false);
+      try {
+        const { result } = renderHook(() => useSearchFilter(mockProps));
+
+        const event = pressSlash();
+        expect(event.defaultPrevented).toBe(false);
+        expect(result.current.isOpen).toBe(false);
+
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+        });
+        expect(result.current.isOpen).toBe(true);
+      } finally {
+        setSearchShortcutOn(true);
+      }
     });
   });
 

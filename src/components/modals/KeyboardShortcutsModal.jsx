@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAddCardShortcutOn, setAddCardShortcutOn } from '../../hooks/useAddCardShortcut';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { isSearchShortcutOn, setSearchShortcutOn } from '../../hooks/useSearchFilter';
 import { isMacPlatform } from '../../utils/platform';
 
 const getShortcutGroups = isMac => {
@@ -39,21 +40,30 @@ const getShortcutGroups = isMac => {
 };
 
 /**
- * Dialog listing the board's keyboard shortcuts, with an option to turn off
- * the single-key N shortcut.
+ * Dialog listing the board's keyboard shortcuts, with options to turn off
+ * the single-key N and / shortcuts.
  */
 const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
   const modalRef = useRef(null);
   const [addCardShortcutOn, setAddCardShortcutOnState] = useState(isAddCardShortcutOn);
+  const [searchShortcutOn, setSearchShortcutOnState] = useState(isSearchShortcutOn);
   useFocusTrap(modalRef, isOpen);
 
   useEffect(() => {
-    if (isOpen) setAddCardShortcutOnState(isAddCardShortcutOn());
+    if (isOpen) {
+      setAddCardShortcutOnState(isAddCardShortcutOn());
+      setSearchShortcutOnState(isSearchShortcutOn());
+    }
   }, [isOpen]);
 
   const handleAddCardShortcutChange = e => {
     setAddCardShortcutOn(e.target.checked);
     setAddCardShortcutOnState(e.target.checked);
+  };
+
+  const handleSearchShortcutChange = e => {
+    setSearchShortcutOn(e.target.checked);
+    setSearchShortcutOnState(e.target.checked);
   };
 
   // Board shortcuts listen on document/window; keep them from acting behind the
@@ -120,6 +130,14 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
               onChange={handleAddCardShortcutChange}
             />
             Use <kbd>N</kbd> to add a card
+          </label>
+          <label className="keyboard-shortcuts-setting">
+            <input
+              type="checkbox"
+              checked={searchShortcutOn}
+              onChange={handleSearchShortcutChange}
+            />
+            Use <kbd>/</kbd> to search the board
           </label>
         </div>
       </div>

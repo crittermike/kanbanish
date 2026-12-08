@@ -15,6 +15,35 @@ const DEFAULT_FILTERS = {
   groupStatus: 'all',  // 'all' | 'grouped' | 'ungrouped'
 };
 
+const SLASH_SHORTCUT_STORAGE_KEY = 'kanbanish-search-shortcut';
+
+// Holds the choice for this session when localStorage can't save it.
+let unsavedSlashChoice = null;
+
+export const isSearchShortcutOn = () => {
+  if (unsavedSlashChoice !== null) {
+    return unsavedSlashChoice;
+  }
+  try {
+    return localStorage.getItem(SLASH_SHORTCUT_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+};
+
+export const setSearchShortcutOn = on => {
+  try {
+    if (on) {
+      localStorage.removeItem(SLASH_SHORTCUT_STORAGE_KEY);
+    } else {
+      localStorage.setItem(SLASH_SHORTCUT_STORAGE_KEY, 'off');
+    }
+    unsavedSlashChoice = null;
+  } catch {
+    unsavedSlashChoice = !!on;
+  }
+};
+
 const isTypingTarget = target => {
   if (!target) {
     return false;
@@ -23,13 +52,15 @@ const isTypingTarget = target => {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!target.isContentEditable;
 };
 
+// Users can turn the bare / off in the Keyboard shortcuts dialog (WCAG 2.1.4).
 const isSlashShortcut = e =>
   e.key === '/' &&
   !e.defaultPrevented &&
   !e.ctrlKey && !e.metaKey && !e.altKey &&
   !isTypingTarget(e.target) &&
   !e.target?.closest?.('[role="menu"]') &&
-  !document.querySelector('[aria-modal="true"]');
+  !document.querySelector('[aria-modal="true"]') &&
+  isSearchShortcutOn();
 
 /**
  * Custom hook for card search and structured filtering.

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { isAddCardShortcutOn } from '../../hooks/useAddCardShortcut';
 import { useKeyboardShortcutsHelp } from '../../hooks/useKeyboardShortcutsHelp';
+import { isSearchShortcutOn } from '../../hooks/useSearchFilter';
 import BoardActionsMenu from '../BoardActionsMenu';
 import KeyboardShortcutsModal from './KeyboardShortcutsModal';
 
@@ -38,7 +39,7 @@ describe('KeyboardShortcutsModal', () => {
     const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(screen.getAllByText('Search the board')).toHaveLength(2);
-    expect(screen.getByText('/', { selector: 'kbd' })).toBeInTheDocument();
+    expect(screen.getByText('/', { selector: 'dt kbd' })).toBeInTheDocument();
     [
       'Add a card', 'Toggle the filter panel', 'Undo',
       'Save', 'Cancel or close', 'Previous card', 'Next card',
@@ -161,6 +162,24 @@ describe('KeyboardShortcutsModal', () => {
     expect(reopened).not.toBeChecked();
     fireEvent.click(reopened);
     expect(isAddCardShortcutOn()).toBe(true);
+  });
+
+  test('the / shortcut can be turned off and the choice persists', () => {
+    localStorage.clear();
+    const { unmount } = render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    const toggle = screen.getByRole('checkbox', { name: 'Use / to search the board' });
+    expect(toggle).toBeChecked();
+
+    fireEvent.click(toggle);
+    expect(isSearchShortcutOn()).toBe(false);
+    expect(isAddCardShortcutOn()).toBe(true);
+    unmount();
+
+    render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    const reopened = screen.getByRole('checkbox', { name: 'Use / to search the board' });
+    expect(reopened).not.toBeChecked();
+    fireEvent.click(reopened);
+    expect(isSearchShortcutOn()).toBe(true);
   });
 
   test('turning the N shortcut off still works when localStorage cannot save', () => {
