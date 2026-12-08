@@ -1,6 +1,7 @@
 import { Fragment } from 'react';
 import { ChevronRight, Columns } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
+import { useStepShortcuts } from '../hooks/useStepShortcuts';
 import { useVoteCounterVisibility } from '../hooks/useVoteCounterVisibility';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 
@@ -14,6 +15,7 @@ const STEPS = [
   { id: 'discuss', label: 'Discuss', phase: WORKFLOW_PHASES.RESULTS, phases: [WORKFLOW_PHASES.RESULTS] },
   { id: 'poll', label: 'Poll', phase: WORKFLOW_PHASES.POLL, phases: [WORKFLOW_PHASES.POLL, WORKFLOW_PHASES.POLL_RESULTS] }
 ];
+const STEP_IDS = STEPS.map(step => step.id);
 const HEALTH_OR_POLL = ['health', 'poll'];
 
 /**
@@ -66,6 +68,8 @@ const StepSwitcher = () => {
     }
     goToPhase(STEPS.find(step => step.id === id).phase);
   };
+
+  useStepShortcuts({ stepIds: STEP_IDS, current, firstStep: 'add', onSelect: select });
 
   const ariaCurrent = id => (id === current ? 'step' : undefined);
   const className = id => `step-switch-btn${id === current ? ' active' : ''}`;

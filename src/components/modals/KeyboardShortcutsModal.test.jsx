@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { isAddCardShortcutOn } from '../../hooks/useAddCardShortcut';
 import { useKeyboardShortcutsHelp } from '../../hooks/useKeyboardShortcutsHelp';
+import { isStepShortcutsOn } from '../../hooks/useStepShortcuts';
 import BoardActionsMenu from '../BoardActionsMenu';
 import KeyboardShortcutsModal from './KeyboardShortcutsModal';
 
@@ -159,6 +160,20 @@ describe('KeyboardShortcutsModal', () => {
     expect(reopened).not.toBeChecked();
     fireEvent.click(reopened);
     expect(isAddCardShortcutOn()).toBe(true);
+  });
+
+  test('lists the step shortcuts and they can be turned off', () => {
+    localStorage.clear();
+    render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    expect(screen.getByText('Previous step')).toBeInTheDocument();
+    expect(screen.getByText('Next step')).toBeInTheDocument();
+
+    const toggle = screen.getByRole('checkbox', { name: 'Use [ and ] to change steps' });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(isStepShortcutsOn()).toBe(false);
+    fireEvent.click(toggle);
+    expect(isStepShortcutsOn()).toBe(true);
   });
 
   test('turning the N shortcut off still works when localStorage cannot save', () => {

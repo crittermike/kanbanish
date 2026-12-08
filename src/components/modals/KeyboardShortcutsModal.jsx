@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAddCardShortcutOn, setAddCardShortcutOn } from '../../hooks/useAddCardShortcut';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { isStepShortcutsOn, setStepShortcutsOn } from '../../hooks/useStepShortcuts';
 import { isMacPlatform } from '../../utils/platform';
 
 const getShortcutGroups = isMac => {
@@ -10,6 +11,8 @@ const getShortcutGroups = isMac => {
       title: 'Board',
       shortcuts: [
         { keys: ['N'], description: 'Add a card' },
+        { keys: ['['], description: 'Previous step' },
+        { keys: [']'], description: 'Next step' },
         { keys: [mod, 'F'], description: 'Search the board' },
         { keys: [mod, 'Shift', 'F'], description: 'Toggle the filter panel' },
         { keys: [mod, 'Z'], description: 'Undo' },
@@ -39,20 +42,29 @@ const getShortcutGroups = isMac => {
 
 /**
  * Dialog listing the board's keyboard shortcuts, with an option to turn off
- * the single-key N shortcut.
+ * the single-key N and [ / ] shortcuts.
  */
 const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
   const modalRef = useRef(null);
   const [addCardShortcutOn, setAddCardShortcutOnState] = useState(isAddCardShortcutOn);
+  const [stepShortcutsOn, setStepShortcutsOnState] = useState(isStepShortcutsOn);
   useFocusTrap(modalRef, isOpen);
 
   useEffect(() => {
-    if (isOpen) setAddCardShortcutOnState(isAddCardShortcutOn());
+    if (isOpen) {
+      setAddCardShortcutOnState(isAddCardShortcutOn());
+      setStepShortcutsOnState(isStepShortcutsOn());
+    }
   }, [isOpen]);
 
   const handleAddCardShortcutChange = e => {
     setAddCardShortcutOn(e.target.checked);
     setAddCardShortcutOnState(e.target.checked);
+  };
+
+  const handleStepShortcutsChange = e => {
+    setStepShortcutsOn(e.target.checked);
+    setStepShortcutsOnState(e.target.checked);
   };
 
   // Board shortcuts listen on document/window; keep them from acting behind the
@@ -119,6 +131,14 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
               onChange={handleAddCardShortcutChange}
             />
             Use <kbd>N</kbd> to add a card
+          </label>
+          <label className="keyboard-shortcuts-setting">
+            <input
+              type="checkbox"
+              checked={stepShortcutsOn}
+              onChange={handleStepShortcutsChange}
+            />
+            Use <kbd>[</kbd> and <kbd>]</kbd> to change steps
           </label>
         </div>
       </div>

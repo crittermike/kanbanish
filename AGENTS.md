@@ -75,6 +75,7 @@ src/
 │   ├── useVoteCounterVisibility.jsx # Whether "Vote · N" (votes left) shows in StepSwitcher
 │   ├── useKeyboardShortcutsHelp.js  # `?` key opens the keyboard shortcuts dialog
 │   ├── useAddCardShortcut.js        # `N` key opens the focused (or first) column's add-card form (can be turned off in the shortcuts dialog)
+│   ├── useStepShortcuts.js          # `[` / `]` move to the previous/next step via StepSwitcher (can be turned off in the shortcuts dialog)
 │   └── useRecentBoards.js           # localStorage-backed recent boards list (add, remove, pin)
 │
 ├── utils/

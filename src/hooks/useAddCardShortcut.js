@@ -29,7 +29,7 @@ export const setAddCardShortcutOn = on => {
   }
 };
 
-const isTypingTarget = target => {
+export const isTypingTarget = target => {
   if (!target) {
     return false;
   }
