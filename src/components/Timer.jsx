@@ -4,6 +4,7 @@ import { Clock, Play, Pause, RotateCcw, Square } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { useOnClickOutside } from '../hooks/useOnClickOutside';
+import { CUSTOM_TIMER_MAX_MINUTES, CUSTOM_TIMER_MIN_MINUTES, parseCustomTimerSeconds } from '../utils/customTimer';
 import { playDing } from '../utils/sound';
 
 const PRESET_DURATIONS = [
@@ -120,10 +121,11 @@ const Timer = () => {
     hasNotifiedRef.current = false;
   };
 
+  const customSeconds = parseCustomTimerSeconds(customMinutes);
+
   const handleStartCustom = () => {
-    const mins = parseFloat(customMinutes);
-    if (mins > 0 && mins <= 60) {
-      startTimer(Math.round(mins * 60));
+    if (customSeconds !== null) {
+      startTimer(customSeconds);
       setShowSetup(false);
       setCustomMinutes('');
       hasNotifiedRef.current = false;
@@ -186,8 +188,8 @@ const Timer = () => {
                 type="number"
                 className="timer-custom-input"
                 placeholder="min"
-                min="0.5"
-                max="60"
+                min={CUSTOM_TIMER_MIN_MINUTES}
+                max={CUSTOM_TIMER_MAX_MINUTES}
                 step="0.5"
                 value={customMinutes}
                 onChange={(e) => setCustomMinutes(e.target.value)}
@@ -197,7 +199,7 @@ const Timer = () => {
               <button
                 className="btn primary-btn timer-custom-start"
                 onClick={handleStartCustom}
-                disabled={!customMinutes || parseFloat(customMinutes) <= 0}
+                disabled={customSeconds === null}
               >
                 <Play size={14} />
               </button>

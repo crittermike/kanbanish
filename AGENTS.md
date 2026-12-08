@@ -86,6 +86,7 @@ src/
 │   ├── emojiSearchData.js       # Local label, tag, and shortcode search index (lazy chunk)
 │   ├── urlSettings.js           # parseBool(), parseUrlSettings()
 │   ├── linkify.js               # linkifyText() — URL detection in text
+│   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── workflowUtils.js         # WORKFLOW_PHASES enum, phase permission checks
 │   └── retrospectiveModeUtils.js # Reveal phase logic
 │
