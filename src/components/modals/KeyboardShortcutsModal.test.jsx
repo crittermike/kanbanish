@@ -37,10 +37,11 @@ describe('KeyboardShortcutsModal', () => {
     const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     [
-      'Search the board', 'Toggle the filter panel', 'Undo', 'Redo',
+      'Search the board', 'Toggle the filter panel', 'Undo',
       'Save', 'Cancel or close', 'Previous card', 'Next card',
       'First item (Discuss)', 'Last item (Discuss)',
     ].forEach(text => expect(screen.getByText(text)).toBeInTheDocument());
+    expect(screen.getAllByText('Redo').length).toBeGreaterThan(0);
   });
 
   test.each(['Card text', 'Rich text'])('typing ? in %s does not open the dialog', label => {
@@ -149,5 +150,17 @@ describe('KeyboardShortcutsModal', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('');
     render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
     expect(screen.getAllByText(mod).length).toBeGreaterThan(0);
+  });
+
+  test.each([
+    ['Win32', 2],
+    ['MacIntel', 1],
+  ])('Ctrl+Y redo row on %s', (platform, redoRows) => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('');
+    render(<KeyboardShortcutsModal isOpen onClose={() => {}} />);
+    expect(screen.getAllByText('Redo')).toHaveLength(redoRows);
+    const keys = screen.queryAllByText('Y', { selector: 'kbd' });
+    expect(keys).toHaveLength(redoRows - 1);
   });
 });
