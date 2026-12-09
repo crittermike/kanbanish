@@ -72,7 +72,8 @@ vi.mock('../utils/firebase', () => ({
 
 vi.mock('../utils/workflowUtils', () => ({
   isGroupingAllowed: vi.fn().mockReturnValue(true),
-  isCardCreationAllowed: vi.fn().mockReturnValue(true)
+  isCardCreationAllowed: vi.fn().mockReturnValue(true),
+  areOthersInteractionsVisible: vi.fn((phase, retro) => !retro || phase === 'RESULTS')
 }));
 
 // Mock BoardContext
@@ -529,6 +530,44 @@ const mockProps = {
       } finally {
         setAddCardShortcutOn(true);
       }
+    });
+  });
+  describe('sort by votes with hidden votes', () => {
+    // card1 has the most votes overall, but only from other users; user1 voted on card2 and the group
+    const votedColumn = {
+      title: 'Votes',
+      cards: {
+        card1: { id: 'card1', content: 'Others voted', created: 3000, votes: 5, voters: { userB: 5 } },
+        card2: { id: 'card2', content: 'I voted', created: 2000, votes: 2, voters: { userB: 1, user1: 1 } },
+        card3: { id: 'card3', content: 'No votes', created: 1000, votes: 0 }
+      },
+      groups: {
+        group1: { id: 'group1', name: 'Mine too', created: 500, votes: 4, voters: { userB: 2, user1: 2 }, cardIds: [] }
+      }
+    };
+
+    const renderedOrder = () => screen.getAllByTestId(/^card(-group)?$/).map(el =>
+      el.getAttribute('data-card-id') || el.getAttribute('data-group-id')
+    );
+
+    test.each(['GROUPING', 'INTERACTIONS'])('orders by the current user\'s own votes during %s', phase => {
+      useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: phase });
+      render(<Column {...mockProps} columnData={votedColumn} sortByVotes />);
+
+      expect(renderedOrder()).toEqual(['group1', 'card2', 'card1', 'card3']);
+    });
+
+    test('orders by total votes in Discuss', () => {
+      useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'RESULTS' });
+      render(<Column {...mockProps} columnData={votedColumn} sortByVotes />);
+
+      expect(renderedOrder()).toEqual(['card1', 'group1', 'card2', 'card3']);
+    });
+
+    test('orders by total votes when the steps are not running', () => {
+      render(<Column {...mockProps} columnData={votedColumn} sortByVotes />);
+
+      expect(renderedOrder()).toEqual(['card1', 'group1', 'card2', 'card3']);
     });
   });
 });

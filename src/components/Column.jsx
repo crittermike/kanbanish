@@ -9,7 +9,8 @@ import { addCard, addCards } from '../utils/boardUtils';
 import { database } from '../utils/firebase';
 import { getDefaultGroupName } from '../utils/groupName';
 import { parsePastedCards } from '../utils/pasteCards';
-import { isGroupingAllowed, isCardCreationAllowed } from '../utils/workflowUtils';
+import { getVisibleVotes } from '../utils/retrospectiveModeUtils';
+import { areOthersInteractionsVisible, isGroupingAllowed, isCardCreationAllowed } from '../utils/workflowUtils';
 import Card from './Card';
 import CardGroup from './CardGroup';
 import ColumnTimer from './ColumnTimer';
@@ -297,6 +298,10 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
     }
   };
 
+  // Until Discuss, sort by the votes this user can see so the order doesn't reveal others' votes
+  const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
+  const visibleVotes = item => getVisibleVotes(item, user?.uid, hideOthersInteractions);
+
   // Sort cards by votes or creation time - only ungrouped cards
   const sortedCards = () => {
     if (!columnData.cards) {
@@ -311,7 +316,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
       }));
 
     if (sortByVotes) {
-      return cardsArray.sort((a, b) => (b.votes || 0) - (a.votes || 0));
+      return cardsArray.sort((a, b) => visibleVotes(b) - visibleVotes(a));
     } else {
       // Sort by creation time - newest first (reverse chronological order)
       return cardsArray.sort((a, b) => (b.created || 0) - (a.created || 0));
@@ -327,7 +332,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
     const groupsArray = Object.entries(columnData.groups).map(([id, data]) => ({ id, ...data }));
 
     if (sortByVotes) {
-      return groupsArray.sort((a, b) => (b.votes || 0) - (a.votes || 0));
+      return groupsArray.sort((a, b) => visibleVotes(b) - visibleVotes(a));
     } else {
       // Sort by creation time - newest first (reverse chronological order)
       return groupsArray.sort((a, b) => (b.created || 0) - (a.created || 0));
@@ -341,7 +346,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
 
     if (sortByVotes) {
       // Combine all items and sort by votes
-      return [...cards, ...groups].sort((a, b) => (b.data.votes || 0) - (a.data.votes || 0));
+      return [...cards, ...groups].sort((a, b) => visibleVotes(b.data) - visibleVotes(a.data));
     } else {
       // Sort by creation time - newest first, with groups and cards intermixed
       const allItems = [...groups, ...cards];

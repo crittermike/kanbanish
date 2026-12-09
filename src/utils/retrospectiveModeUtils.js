@@ -145,3 +145,14 @@ export const filterVisibleInteractionData = (itemData, userId, shouldHideOthersI
     ) : {}
   };
 };
+
+/**
+ * Vote total the current user can see for a card or group (their own votes
+ * while others' interactions are hidden), for use when sorting by votes.
+ * @param {Object} itemData - Card or group data
+ * @param {string} userId - Current user id
+ * @param {boolean} shouldHideOthersInteractions - Whether to hide others' interactions
+ * @returns {number}
+ */
+export const getVisibleVotes = (itemData, userId, shouldHideOthersInteractions) =>
+  filterVisibleInteractionData(itemData, userId, shouldHideOthersInteractions)?.votes || 0;

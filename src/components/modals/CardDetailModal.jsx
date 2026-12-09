@@ -13,7 +13,8 @@ import { getInitials } from '../../utils/avatarColors';
 import { database } from '../../utils/firebase';
 import {
   filterVisibleInteractionData,
-  getDisabledReason
+  getDisabledReason,
+  getVisibleVotes
 } from '../../utils/retrospectiveModeUtils';
 import {
   areCommentsAllowed,
@@ -221,6 +222,10 @@ const CardDetailModal = ({
       });
   }, [canMoveCard, moveCard, cardId, columnId, onClose, showNotification]);
 
+  // Until Discuss, order by the votes this user can see so navigation doesn't reveal others' votes
+  const hideOthersVotes = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
+  const userId = user?.uid;
+
   // Pager data (keyboard navigation)
   const allCardsList = useMemo(() => {
     if (cardList?.length) {
@@ -241,7 +246,9 @@ const CardDetailModal = ({
         : [];
       const items = [];
       if (sortByVotes) {
-        items.push(...[...ungrouped.map(c => ({ type: 'card', data: c })), ...groups.map(g => ({ type: 'group', data: g }))].sort((a, b) => (b.data.votes || 0) - (a.data.votes || 0)));
+        items.push(...[...ungrouped.map(c => ({ type: 'card', data: c })), ...groups.map(g => ({ type: 'group', data: g }))].sort((a, b) =>
+          getVisibleVotes(b.data, userId, hideOthersVotes) - getVisibleVotes(a.data, userId, hideOthersVotes)
+        ));
       } else {
         items.push(...[...groups.map(g => ({ type: 'group', data: g })), ...ungrouped.map(c => ({ type: 'card', data: c }))].sort((a, b) => (b.data.created || 0) - (a.data.created || 0)));
       }
@@ -261,7 +268,7 @@ const CardDetailModal = ({
       }
     }
     return list;
-  }, [cardList, columns, sortByVotes]);
+  }, [cardList, columns, sortByVotes, userId, hideOthersVotes]);
 
   const currentIndex = allCardsList.findIndex(c => c.cardId === cardId && c.columnId === columnId);
   const hasPrev = currentIndex > 0;

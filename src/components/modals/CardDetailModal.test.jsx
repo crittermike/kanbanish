@@ -178,6 +178,46 @@ describe('CardDetailModal', () => {
     expect(screen.queryByText(/use ← and → to review cards/i)).not.toBeInTheDocument();
   });
 
+  describe('previous/next order with sort by votes', () => {
+    // card-1 leads on total votes, all from another user; user-1 voted only on card-2
+    const votedColumns = {
+      'col-1': {
+        title: 'Went well',
+        cards: {
+          'card-1': { content: 'First card', votes: 3, voters: { 'user-2': 3 }, createdBy: 'user-1' },
+          'card-2': { content: 'Second card', votes: 1, voters: { 'user-1': 1 }, createdBy: 'user-2' }
+        }
+      }
+    };
+
+    const renderUnlisted = (workflowPhase, onNavigateCard) => {
+      useBoardContext.mockReturnValue({ ...baseContext, columns: votedColumns, sortByVotes: true, workflowPhase });
+      render(
+        <CardDetailModal isOpen={true} onClose={vi.fn()} cardId="card-1" columnId="col-1" onNavigateCard={onNavigateCard} />
+      );
+    };
+
+    it('orders by the current user\'s own votes during Vote', () => {
+      const onNavigateCard = vi.fn();
+      renderUnlisted('INTERACTIONS', onNavigateCard);
+
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+      expect(onNavigateCard).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' });
+      expect(onNavigateCard).toHaveBeenCalledWith('card-2', 'col-1');
+    });
+
+    it('orders by total votes in Discuss', () => {
+      const onNavigateCard = vi.fn();
+      renderUnlisted('RESULTS', onNavigateCard);
+
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' });
+      expect(onNavigateCard).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+      expect(onNavigateCard).toHaveBeenCalledWith('card-2', 'col-1');
+    });
+  });
+
   describe('Move to', () => {
     const getMoveButton = () => screen.getByRole('button', { name: /move to/i });
     const openMoveMenu = () => {

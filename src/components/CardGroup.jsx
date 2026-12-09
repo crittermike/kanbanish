@@ -5,7 +5,8 @@ import { useBoardContext } from '../context/BoardContext';
 import { useGroupOperations } from '../hooks/useGroupOperations';
 import {
   filterVisibleInteractionData,
-  getDisabledReason
+  getDisabledReason,
+  getVisibleVotes
 } from '../utils/retrospectiveModeUtils';
 import {
   areCommentsAllowed,
@@ -153,7 +154,9 @@ function CardGroup({
       .filter(Boolean); // Remove null entries
 
     if (sortByVotes) {
-      return cardsArray.sort((a, b) => (b.votes || 0) - (a.votes || 0));
+      return cardsArray.sort((a, b) =>
+        getVisibleVotes(b, user?.uid, shouldHideOthersInteractions) - getVisibleVotes(a, user?.uid, shouldHideOthersInteractions)
+      );
     } else {
       return cardsArray.sort((a, b) => (a.created || 0) - (b.created || 0));
     }
