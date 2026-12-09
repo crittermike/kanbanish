@@ -1,4 +1,5 @@
 import { ref, set } from 'firebase/database';
+import { formatBoardDate } from './boardTitle';
 import { database } from './firebase';
 import { generateId } from './ids';
 import { parseUrlSettings } from './urlSettings';
@@ -119,7 +120,7 @@ export function createBoardFromTemplate({ columns, templateName = null, user, qu
     return Promise.reject(new Error('User is required'));
   }
 
-  const date = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const date = formatBoardDate();
   const boardTitle = `${templateName || 'Board'} – ${date}`;
   const parsed = parseUrlSettings(queryString);
 
