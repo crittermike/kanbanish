@@ -15,12 +15,14 @@ const TrendIndicator = ({ current, previous, testId }) => {
   if (previous === null || previous === undefined) {
     return null;
   }
-  const delta = Math.round((current - previous) * 10) / 10;
-  if (delta === 0) {
+  const delta = current - previous;
+  // Round the magnitude so increases and decreases of the same size match.
+  const rounded = Math.round(Math.abs(delta) * 10) / 10;
+  if (rounded === 0) {
     return null;
   }
   const up = delta > 0;
-  const amount = Math.abs(delta).toFixed(1);
+  const amount = rounded.toFixed(1);
   return (
     <span className={`health-trend ${up ? 'health-trend-up' : 'health-trend-down'}`} data-testid={testId}>
       <span aria-hidden="true">{up ? '▲' : '▼'}{amount}</span>

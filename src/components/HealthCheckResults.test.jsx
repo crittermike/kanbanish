@@ -351,6 +351,16 @@ describe('HealthCheckResults Component', () => {
       expect(screen.queryByTestId('health-trend-teamwork')).not.toBeInTheDocument();
     });
 
+    test('rounds a half-tenth decrease to the same size as the matching increase', async () => {
+      mockGetHealthCheckStats.mockReturnValue([{ ...currentStats[0], average: 3.25 }]);
+      useBoardContext.mockReturnValue({ ...defaultMockContext, previousBoardId: 'prev-board' });
+      get.mockResolvedValue(snapshotOf({ teamwork: { a: 3, b: 4 } }));
+
+      render(<HealthCheckResults />);
+
+      expect(await screen.findByTestId('health-trend-teamwork')).toHaveTextContent('▼0.3');
+    });
+
     test('renders as before without a previous board', () => {
       useBoardContext.mockReturnValue(defaultMockContext);
 

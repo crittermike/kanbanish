@@ -299,6 +299,15 @@
     color: var(--rating-1);
 }
 
+/* Darker shades keep 4.5:1 contrast on the light results panel */
+html.light-mode .health-trend-up {
+    color: #15803d;
+}
+
+html.light-mode .health-trend-down {
+    color: #b91c1c;
+}
+
 .health-bar-score .no-data {
     color: var(--text-secondary);
 }
