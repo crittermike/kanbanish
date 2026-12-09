@@ -3,7 +3,8 @@ import { Clipboard, Download, FileText, AlignLeft, Grid, Code } from 'react-feat
 import { useBoardContext, DEFAULT_BOARD_TITLE } from '../../context/BoardContext';
 import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
-import { shouldObfuscateCards } from '../../utils/workflowUtils';
+import { filterVisibleInteractionData } from '../../utils/retrospectiveModeUtils';
+import { areOthersInteractionsVisible, shouldObfuscateCards } from '../../utils/workflowUtils';
 
 const FORMAT_OPTIONS = [
   { value: 'markdown', label: 'Markdown', icon: FileText, ext: '.md' },
@@ -43,6 +44,10 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     const hideOthersCards = shouldObfuscateCards(workflowPhase, retrospectiveMode);
     const isCardHidden = card => hideOthersCards && card.createdBy !== user?.uid;
 
+    // Until Discuss, export only the current user's own votes, comments and reactions, like the board shows
+    const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
+    const withVisibleInteractions = item => filterVisibleInteractionData(item, user?.uid, hideOthersInteractions);
+
     // Process each column
     sortedColumns.forEach(([_columnId, column]) => {
       if (!column) {
@@ -60,10 +65,11 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
       // Process groups
       if (column.groups) {
-        Object.entries(column.groups).forEach(([_groupId, group]) => {
-          if (!group || !group.cardIds) {
+        Object.entries(column.groups).forEach(([_groupId, rawGroup]) => {
+          if (!rawGroup || !rawGroup.cardIds) {
             return;
           }
+          const group = withVisibleInteractions(rawGroup);
 
           if (hideOthersCards && !group.cardIds.some(cardId => {
             const card = column.cards?.[cardId];
@@ -108,7 +114,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
           // Process cards in this group
           group.cardIds.forEach(cardId => {
-            const card = column.cards?.[cardId];
+            const card = withVisibleInteractions(column.cards?.[cardId]);
             if (card && !isCardHidden(card)) {
               const processedCard = {
                 content: card.content,
@@ -151,7 +157,8 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
       // Process ungrouped cards
       if (column.cards) {
-        Object.entries(column.cards).forEach(([_cardId, card]) => {
+        Object.entries(column.cards).forEach(([_cardId, rawCard]) => {
+          const card = withVisibleInteractions(rawCard);
           // Only include cards that are not in any group
           if (!card.groupId && !isCardHidden(card)) {
             const processedCard = {
