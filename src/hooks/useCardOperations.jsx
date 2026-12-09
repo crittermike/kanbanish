@@ -360,7 +360,7 @@ export function useCardOperations({
     try {
       const commentId = `comment_${Date.now()}`;
       const commentData = {
-        content: newComment,
+        content: newComment.trim(),
         timestamp: Date.now(),
         createdBy: user?.uid || null, // Add creator information
         displayName: displayName || '',

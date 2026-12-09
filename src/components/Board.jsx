@@ -89,7 +89,7 @@ function Board({ onNavigateToBoard }) {
   useAddCardShortcut(isCardCreationAllowed(workflowPhase, retrospectiveMode));
 
   // Search state
-  const searchFilter = useSearchFilter({ columns, userId: user?.uid });
+  const searchFilter = useSearchFilter({ columns, userId: user?.uid, retrospectiveMode, workflowPhase });
 
   // State for settings dropdown menu
   const [settingsDropdownOpen, setSettingsDropdownOpen] = useState(false);

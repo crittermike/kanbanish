@@ -176,6 +176,62 @@ describe('useGroupOperations', () => {
     });
   });
 
+  describe('Comment edit and delete undo', () => {
+    const commentPath = 'boards/board-123/columns/column-456/groups/group-789/comments/comment1';
+    const existingComment = mockProps.groupData.comments.comment1;
+
+    it('records an undoable edit that restores the previous comment', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      await act(async () => {
+        await result.current.editComment('comment1', '  Updated  ');
+      });
+
+      const updatedComment = { ...existingComment, content: 'Updated' };
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Comment edited',
+        undo: [{ type: 'set', path: commentPath, value: existingComment }],
+        redo: [{ type: 'set', path: commentPath, value: updatedComment }]
+      });
+      expect(set).toHaveBeenCalledWith(undefined, updatedComment);
+    });
+
+    it('records an undoable delete that restores the full comment', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      await act(async () => {
+        await result.current.deleteComment('comment1');
+      });
+
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Comment deleted',
+        undo: [{ type: 'set', path: commentPath, value: existingComment }],
+        redo: [{ type: 'remove', path: commentPath }]
+      });
+      expect(remove).toHaveBeenCalled();
+    });
+
+    it('ignores edits and deletes from non-authors', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroupOperations({
+        ...mockProps,
+        user: { uid: 'user2' },
+        recordAction
+      }));
+
+      await act(async () => {
+        await result.current.editComment('comment1', 'Hijacked');
+        await result.current.deleteComment('comment1');
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    });
+  });
+
   describe('State Management', () => {
     it('should update new comment text', () => {
       const { result } = renderHook(() => useGroupOperations(mockProps));
