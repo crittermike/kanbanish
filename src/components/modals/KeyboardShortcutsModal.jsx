@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isAddCardShortcutOn, setAddCardShortcutOn } from '../../hooks/useAddCardShortcut';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { isSearchShortcutOn, setSearchShortcutOn } from '../../hooks/useSearchFilter';
 import { isStepShortcutsOn, setStepShortcutsOn } from '../../hooks/useStepShortcuts';
 import { isMacPlatform } from '../../utils/platform';
 
@@ -14,6 +15,7 @@ const getShortcutGroups = isMac => {
         { keys: ['['], description: 'Previous step' },
         { keys: [']'], description: 'Next step' },
         { keys: [mod, 'F'], description: 'Search the board' },
+        { keys: ['/'], description: 'Search the board' },
         { keys: [mod, 'Shift', 'F'], description: 'Toggle the filter panel' },
         { keys: [mod, 'Z'], description: 'Undo' },
         { keys: [mod, 'Shift', 'Z'], description: 'Redo' },
@@ -41,19 +43,21 @@ const getShortcutGroups = isMac => {
 };
 
 /**
- * Dialog listing the board's keyboard shortcuts, with an option to turn off
- * the single-key N and [ / ] shortcuts.
+ * Dialog listing the board's keyboard shortcuts, with options to turn off
+ * the single-key N, [ / ] and / shortcuts.
  */
 const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
   const modalRef = useRef(null);
   const [addCardShortcutOn, setAddCardShortcutOnState] = useState(isAddCardShortcutOn);
   const [stepShortcutsOn, setStepShortcutsOnState] = useState(isStepShortcutsOn);
+  const [searchShortcutOn, setSearchShortcutOnState] = useState(isSearchShortcutOn);
   useFocusTrap(modalRef, isOpen);
 
   useEffect(() => {
     if (isOpen) {
       setAddCardShortcutOnState(isAddCardShortcutOn());
       setStepShortcutsOnState(isStepShortcutsOn());
+      setSearchShortcutOnState(isSearchShortcutOn());
     }
   }, [isOpen]);
 
@@ -65,6 +69,11 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
   const handleStepShortcutsChange = e => {
     setStepShortcutsOn(e.target.checked);
     setStepShortcutsOnState(e.target.checked);
+  };
+
+  const handleSearchShortcutChange = e => {
+    setSearchShortcutOn(e.target.checked);
+    setSearchShortcutOnState(e.target.checked);
   };
 
   // Board shortcuts listen on document/window; keep them from acting behind the
@@ -139,6 +148,14 @@ const KeyboardShortcutsModal = ({ isOpen, onClose }) => {
               onChange={handleStepShortcutsChange}
             />
             Use <kbd>[</kbd> and <kbd>]</kbd> to change steps
+          </label>
+          <label className="keyboard-shortcuts-setting">
+            <input
+              type="checkbox"
+              checked={searchShortcutOn}
+              onChange={handleSearchShortcutChange}
+            />
+            Use <kbd>/</kbd> to search the board
           </label>
         </div>
       </div>

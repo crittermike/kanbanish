@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { filterVisibleInteractionData } from '../utils/retrospectiveModeUtils';
+import { areOthersInteractionsVisible, shouldObfuscateCards } from '../utils/workflowUtils';
 
 /**
  * Default structured filter state.
@@ -15,6 +17,53 @@ const DEFAULT_FILTERS = {
   groupStatus: 'all',  // 'all' | 'grouped' | 'ungrouped'
 };
 
+const SLASH_SHORTCUT_STORAGE_KEY = 'kanbanish-search-shortcut';
+
+// Holds the choice for this session when localStorage can't save it.
+let unsavedSlashChoice = null;
+
+export const isSearchShortcutOn = () => {
+  if (unsavedSlashChoice !== null) {
+    return unsavedSlashChoice;
+  }
+  try {
+    return localStorage.getItem(SLASH_SHORTCUT_STORAGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+};
+
+export const setSearchShortcutOn = on => {
+  try {
+    if (on) {
+      localStorage.removeItem(SLASH_SHORTCUT_STORAGE_KEY);
+    } else {
+      localStorage.setItem(SLASH_SHORTCUT_STORAGE_KEY, 'off');
+    }
+    unsavedSlashChoice = null;
+  } catch {
+    unsavedSlashChoice = !!on;
+  }
+};
+
+const isTypingTarget = target => {
+  if (!target) {
+    return false;
+  }
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!target.isContentEditable;
+};
+
+// Users can turn the bare / off in the Keyboard shortcuts dialog (WCAG 2.1.4).
+const isSlashShortcut = e =>
+  e.key === '/' &&
+  !e.defaultPrevented &&
+  !e.ctrlKey && !e.metaKey && !e.altKey &&
+  !isTypingTarget(e.target) &&
+  !e.target?.closest?.('[role="menu"]') &&
+  !document.querySelector('[aria-modal="true"]') &&
+  isSearchShortcutOn();
+
 /**
  * Custom hook for card search and structured filtering.
  * Manages search query state, structured filters, and computes which cards match.
@@ -22,9 +71,11 @@ const DEFAULT_FILTERS = {
  * @param {Object} params
  * @param {Object} params.columns - Column data from BoardContext
  * @param {string} [params.userId] - Current user's Firebase UID (for "my cards" filter)
+ * @param {boolean} [params.retrospectiveMode] - Whether a run of the steps is in progress
+ * @param {string} [params.workflowPhase] - Current workflow phase
  * @returns {Object} Search state, filter state, and operations
  */
-export function useSearchFilter({ columns, userId }) {
+export function useSearchFilter({ columns, userId, retrospectiveMode = false, workflowPhase }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
@@ -171,13 +222,21 @@ export function useSearchFilter({ columns, userId }) {
     if (!columns) return { matchingCardIds: matching, totalCards: 0, matchingCount: 0 };
 
     const query = searchQuery.trim();
+    // While other people's cards are hidden, text search must not reveal what they contain
+    const cardsHidden = shouldObfuscateCards(workflowPhase, retrospectiveMode);
+    // Search only the comments the card shows, so hidden comments from others can't be probed
+    const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
 
     for (const [_columnId, columnData] of Object.entries(columns)) {
       if (!columnData.cards) continue;
 
       for (const [cardId, cardData] of Object.entries(columnData.cards)) {
         total++;
-        const textMatch = !query || cardMatchesSearch(cardData, query);
+        const isHiddenFromUser = cardsHidden && (!userId || cardData.createdBy !== userId);
+        const textMatch = !query || (!isHiddenFromUser && cardMatchesSearch(
+          filterVisibleInteractionData(cardData, userId, hideOthersInteractions),
+          query
+        ));
         const filterMatch = !hasActiveFilters || cardMatchesFilters(cardData, filters, userId);
         if (!isFiltering || (textMatch && filterMatch)) {
           matching.add(cardId);
@@ -186,7 +245,7 @@ export function useSearchFilter({ columns, userId }) {
     }
 
     return { matchingCardIds: matching, totalCards: total, matchingCount: matching.size };
-  }, [columns, isFiltering, hasActiveFilters, cardMatchesSearch, cardMatchesFilters, searchQuery, filters, userId]);
+  }, [columns, isFiltering, hasActiveFilters, cardMatchesSearch, cardMatchesFilters, searchQuery, filters, userId, retrospectiveMode, workflowPhase]);
 
   // Also compute matching group IDs — a group matches if ANY card inside it matches
   const matchingGroupIds = useMemo(() => {
@@ -270,9 +329,20 @@ export function useSearchFilter({ columns, userId }) {
     setIsFilterPanelOpen(prev => !prev);
   }, []);
 
-  // Keyboard shortcut: Ctrl+F / Cmd+F to open search
+  // Keyboard shortcuts: Ctrl+F / Cmd+F or a bare / to open search
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (isSlashShortcut(e)) {
+        // Keep the / from being typed into the search input or opening Firefox quick find
+        e.preventDefault();
+        if (isOpen) {
+          searchInputRef.current?.focus();
+        } else {
+          openSearch();
+        }
+        return;
+      }
+
       // Shift (or Caps Lock) reports an uppercase key, so compare case-insensitively
       const isFKey = (e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'f';
       if (isFKey && e.shiftKey) {
