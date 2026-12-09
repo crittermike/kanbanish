@@ -794,6 +794,15 @@ describe('Card Component', () => {
     expect(onExpandCard).toHaveBeenCalledWith('card123', 'column1');
   });
 
+  test('clicking a card during the Group step opens details', () => {
+    useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'GROUPING' });
+    const onExpandCard = vi.fn();
+    render(<Card {...mockProps} onExpandCard={onExpandCard} />);
+
+    fireEvent.click(screen.getByTestId('card-content'));
+    expect(onExpandCard).toHaveBeenCalledWith('card123', 'column1');
+  });
+
   test('no hover actions during Add, even when the card can open details', () => {
     useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'CREATION' });
     const { container } = render(<Card {...mockProps} onExpandCard={vi.fn()} />);

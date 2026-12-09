@@ -3,7 +3,7 @@ import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
 import {
   X, Tag,
   AlignLeft, MessageSquare,
-  Plus, Sliders, ArrowRight
+  Plus, Sliders, ArrowRight, Layers
 } from 'react-feather';
 import { useBoardContext } from '../../context/BoardContext';
 import { useNotification } from '../../context/NotificationContext';
@@ -11,6 +11,7 @@ import { useCardOperations } from '../../hooks/useCardOperations';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { getInitials } from '../../utils/avatarColors';
 import { database } from '../../utils/firebase';
+import { getDefaultGroupName } from '../../utils/groupName';
 import {
   filterVisibleInteractionData,
   getDisabledReason
@@ -25,6 +26,7 @@ import {
   areReviewToolsVisible,
   getWorkflowDisabledReason,
   isCardDraggingAllowed,
+  isGroupingAllowed,
   isCardMetadataEditingAllowed,
   isCardEditingAllowed,
   shouldObfuscateCards
@@ -108,7 +110,8 @@ const CardDetailModal = ({
     detailNavigationHintsDismissed,
     updateBoardSettings,
     showDisplayNames,
-    moveCard
+    moveCard,
+    createCardGroup
   } = useBoardContext();
   const { showNotification } = useNotification();
 
@@ -161,6 +164,7 @@ const CardDetailModal = ({
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [showMoveMenu, setShowMoveMenu] = useState(false);
+  const [showGroupMenu, setShowGroupMenu] = useState(false);
   const [colorPickerPosition, setColorPickerPosition] = useState({ top: 0, left: 0 });
   const [tagPickerPosition, setTagPickerPosition] = useState({ top: 0, left: 0 });
   const [description, setDescription] = useState('');
@@ -168,6 +172,8 @@ const CardDetailModal = ({
   const tagButtonRef = useRef(null);
   const moveButtonRef = useRef(null);
   const moveMenuRef = useRef(null);
+  const groupButtonRef = useRef(null);
+  const groupMenuRef = useRef(null);
 
   const disabledReason = getDisabledReason(retrospectiveMode, workflowPhase);
   const interactionsDisabled = !areInteractionsAllowed(workflowPhase, retrospectiveMode);
@@ -201,6 +207,60 @@ const CardDetailModal = ({
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([colId, colData]) => ({ id: colId, title: colData?.title || 'Untitled column' })),
   [columns, columnId]);
+
+  const canGroupCard = isGroupingAllowed(workflowPhase, retrospectiveMode);
+  const hideOthersContent = shouldObfuscateCards(workflowPhase, retrospectiveMode);
+  const groupTargets = useMemo(() => {
+    if (!canGroupCard || !columnData) return [];
+    const currentGroupId = columnData.cards?.[cardId]?.groupId;
+    const byNewest = (a, b) => (b[1]?.created || 0) - (a[1]?.created || 0);
+    const groups = Object.entries(columnData.groups || {})
+      .filter(([groupId]) => groupId !== currentGroupId)
+      .sort(byNewest)
+      .map(([groupId, group]) => ({
+        type: 'group',
+        id: groupId,
+        label: `Group: ${group?.name || 'Untitled group'}`
+      }));
+    const cards = Object.entries(columnData.cards || {})
+      .filter(([otherId, card]) => otherId !== cardId && !card?.groupId)
+      .sort(byNewest)
+      .map(([otherId, card]) => ({
+        type: 'card',
+        id: otherId,
+        label: hideOthersContent && card?.createdBy !== user?.uid
+          ? 'Hidden card'
+          : getDefaultGroupName(card?.content)
+      }));
+    return [...groups, ...cards];
+  }, [canGroupCard, columnData, cardId, hideOthersContent, user?.uid]);
+
+  // The card stays in this column, so the dialog stays open and focus returns to the button
+  const handleGroupWith = useCallback(target => {
+    if (!canGroupCard || !target) return;
+    setShowGroupMenu(false);
+    groupButtonRef.current?.focus();
+    const currentGroupId = columnData?.cards?.[cardId]?.groupId;
+    Promise.resolve()
+      .then(() => {
+        if (target.type === 'group') {
+          return moveCard(cardId, columnId, columnId, target.id);
+        }
+        const otherCard = columnData?.cards?.[target.id];
+        // Leave the current group first, as dragging the card out would
+        const leaveGroup = currentGroupId ? moveCard(cardId, columnId, columnId, null) : null;
+        return Promise.resolve(leaveGroup).then(() => createCardGroup(
+          columnId,
+          [cardId, target.id],
+          getDefaultGroupName(otherCard?.content),
+          otherCard?.created
+        ));
+      })
+      .catch(error => {
+        console.error('Error grouping card:', error);
+        showNotification('Could not group the card. Please try again.');
+      });
+  }, [canGroupCard, columnData, cardId, columnId, moveCard, createCardGroup, showNotification]);
 
   // Close right away: Firebase removes the card optimistically, so waiting for the ack would
   // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
@@ -324,7 +384,12 @@ const CardDetailModal = ({
 
   useEffect(() => {
     setShowMoveMenu(false);
+    setShowGroupMenu(false);
   }, [cardId, columnId]);
+
+  useEffect(() => {
+    if (!canGroupCard) setShowGroupMenu(false);
+  }, [canGroupCard]);
 
   const handleKeyDown = useCallback((e) => {
     const isInInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
@@ -363,6 +428,7 @@ const CardDetailModal = ({
     setShowColorPicker(false);
     setShowTagPicker(false);
     setShowMoveMenu(false);
+    setShowGroupMenu(false);
   };
 
   const toggleMoveMenu = useCallback((e) => {
@@ -374,16 +440,32 @@ const CardDetailModal = ({
     }
 
     setShowMoveMenu(true);
+    setShowGroupMenu(false);
     setShowColorPicker(false);
     setShowTagPicker(false);
     setShowEmojiPicker(false);
   }, [canMoveCard, setShowEmojiPicker, showMoveMenu]);
 
+  const toggleGroupMenu = useCallback((e) => {
+    e.stopPropagation();
+    if (!canGroupCard) return;
+    if (showGroupMenu) {
+      setShowGroupMenu(false);
+      return;
+    }
+
+    setShowGroupMenu(true);
+    setShowMoveMenu(false);
+    setShowColorPicker(false);
+    setShowTagPicker(false);
+    setShowEmojiPicker(false);
+  }, [canGroupCard, setShowEmojiPicker, showGroupMenu]);
+
   // Tab is left alone so the dialog's focus trap keeps handling it
-  const handleMoveMenuKeyDown = useCallback((e) => {
+  const handleSidebarMenuKeyDown = useCallback((e, menuRef, buttonRef, closeMenu) => {
     if (e.key === 'Tab') return;
     e.stopPropagation();
-    const items = Array.from(moveMenuRef.current?.querySelectorAll('button:not([disabled])') || []);
+    const items = Array.from(menuRef.current?.querySelectorAll('button:not([disabled])') || []);
     if (!items.length) return;
 
     const currentIndex = items.indexOf(document.activeElement);
@@ -394,8 +476,8 @@ const CardDetailModal = ({
     else if (e.key === 'End') nextIndex = items.length - 1;
     else if (e.key === 'Escape') {
       e.preventDefault();
-      setShowMoveMenu(false);
-      moveButtonRef.current?.focus();
+      closeMenu();
+      buttonRef.current?.focus();
       return;
     } else {
       return;
@@ -405,11 +487,26 @@ const CardDetailModal = ({
     items[nextIndex].focus();
   }, []);
 
+  const handleMoveMenuKeyDown = useCallback(
+    e => handleSidebarMenuKeyDown(e, moveMenuRef, moveButtonRef, () => setShowMoveMenu(false)),
+    [handleSidebarMenuKeyDown]
+  );
+  const handleGroupMenuKeyDown = useCallback(
+    e => handleSidebarMenuKeyDown(e, groupMenuRef, groupButtonRef, () => setShowGroupMenu(false)),
+    [handleSidebarMenuKeyDown]
+  );
+
   useEffect(() => {
     if (showMoveMenu) {
       moveMenuRef.current?.querySelector('button')?.focus();
     }
   }, [showMoveMenu]);
+
+  useEffect(() => {
+    if (showGroupMenu) {
+      groupMenuRef.current?.querySelector('button')?.focus();
+    }
+  }, [showGroupMenu]);
 
   const openColorPicker = useCallback((e) => {
     if (!metadataEditingAllowed || !colorButtonRef.current) return;
@@ -423,6 +520,7 @@ const CardDetailModal = ({
     setShowTagPicker(false);
     setShowEmojiPicker(false);
     setShowMoveMenu(false);
+    setShowGroupMenu(false);
   }, [metadataEditingAllowed, setShowEmojiPicker, showColorPicker]);
 
   const openTagPicker = useCallback((e) => {
@@ -437,6 +535,7 @@ const CardDetailModal = ({
     setShowColorPicker(false);
     setShowEmojiPicker(false);
     setShowMoveMenu(false);
+    setShowGroupMenu(false);
   }, [metadataEditingAllowed, setShowEmojiPicker, showTagPicker]);
 
   const handleEmojiSelect = (_e, emoji) => {
@@ -744,6 +843,47 @@ const CardDetailModal = ({
                           }}
                         >
                           {col.title}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+            {canGroupCard && (
+              <>
+                <button
+                  type="button"
+                  className="card-detail-sidebar-menu-item"
+                  onClick={toggleGroupMenu}
+                  ref={groupButtonRef}
+                  disabled={groupTargets.length === 0}
+                  title={groupTargets.length === 0 ? 'No other cards or groups in this column' : undefined}
+                  aria-expanded={showGroupMenu}
+                  aria-controls={showGroupMenu ? 'card-detail-group-list' : undefined}
+                >
+                  <Layers size={18} aria-hidden="true" />
+                  Group with…
+                </button>
+                {showGroupMenu && groupTargets.length > 0 && (
+                  <ul
+                    id="card-detail-group-list"
+                    ref={groupMenuRef}
+                    className="card-detail-move-menu"
+                    aria-label="Group card with"
+                    onKeyDown={handleGroupMenuKeyDown}
+                  >
+                    {groupTargets.map(target => (
+                      <li key={`${target.type}-${target.id}`}>
+                        <button
+                          type="button"
+                          className="card-detail-move-menu-item"
+                          onClick={e => {
+                            e.stopPropagation();
+                            handleGroupWith(target);
+                          }}
+                        >
+                          {target.label}
                         </button>
                       </li>
                     ))}

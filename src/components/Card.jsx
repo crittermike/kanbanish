@@ -286,9 +286,10 @@ function Card({
     })
   }), [canDropOnCard, onCardDropOnCard, cardId]);
 
-  // Handle card click - open detail modal when appropriate
+  // Handle card click - open detail modal when appropriate. This includes the Group step, where
+  // the modal's "Group with…" is the only way to group without drag-and-drop (touch, keyboard).
   const handleCardClick = () => {
-    if (!isEditing && !canDropOnCard && onExpandCard) {
+    if (!isEditing && onExpandCard) {
       onExpandCard(cardId, columnId);
     }
   };

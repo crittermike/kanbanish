@@ -390,6 +390,125 @@ describe('CardDetailModal', () => {
     });
   });
 
+  describe('Group with…', () => {
+    const groupingColumns = {
+      ...baseContext.columns,
+      'col-1': {
+        title: 'Went well',
+        cards: {
+          'card-1': { content: 'First card', createdBy: 'user-1', created: 1, groupId: 'group-a' },
+          'card-2': { content: '## Second card\nmore', createdBy: 'user-2', created: 2 },
+          'card-3': { content: 'Third card', createdBy: 'user-2', created: 3, groupId: 'group-b' },
+          'card-4': { content: 'Fourth card', createdBy: 'user-2', created: 4, groupId: 'group-a' }
+        },
+        groups: {
+          'group-a': { name: 'Current group', created: 5, cardIds: ['card-1', 'card-4'] },
+          'group-b': { name: 'Other group', created: 6, cardIds: ['card-3'] }
+        }
+      },
+      'col-2': { title: 'To improve', cards: { 'card-9': { content: 'Elsewhere', created: 9 } } }
+    };
+    const groupingContext = overrides => ({
+      ...baseContext,
+      workflowPhase: 'GROUPING',
+      columns: groupingColumns,
+      moveCard: vi.fn().mockResolvedValue(),
+      createCardGroup: vi.fn(() => 'new-group'),
+      ...overrides
+    });
+    const getGroupButton = () => screen.getByRole('button', { name: /group with/i });
+    const openGroupMenu = () => {
+      fireEvent.click(getGroupButton());
+      return screen.getByRole('list', { name: /group card with/i });
+    };
+
+    it('lists other groups and ungrouped cards in this column only', () => {
+      useBoardContext.mockReturnValue(groupingContext());
+      renderModal();
+
+      const items = Array.from(openGroupMenu().querySelectorAll('button')).map(item => item.textContent);
+      expect(items).toEqual(['Group: Other group', 'Second card']);
+    });
+
+    it('adds the card to a chosen group with moveCard and keeps the dialog open', async () => {
+      const context = groupingContext();
+      useBoardContext.mockReturnValue(context);
+      const onClose = vi.fn();
+      renderModal(onClose);
+
+      openGroupMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'Group: Other group' }));
+
+      await waitFor(() => expect(context.moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-1', 'group-b'));
+      expect(context.createCardGroup).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(getGroupButton()).toHaveFocus();
+    });
+
+    it('leaves the current group, then groups with a chosen card using its default name', async () => {
+      const context = groupingContext();
+      useBoardContext.mockReturnValue(context);
+      renderModal();
+
+      openGroupMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'Second card' }));
+
+      await waitFor(() => expect(context.createCardGroup)
+        .toHaveBeenCalledWith('col-1', ['card-1', 'card-2'], 'Second card', 2));
+      expect(context.moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-1', null);
+    });
+
+    it('creates a group directly when the card is not grouped yet', async () => {
+      const columns = {
+        ...groupingColumns,
+        'col-1': {
+          ...groupingColumns['col-1'],
+          cards: { ...groupingColumns['col-1'].cards, 'card-1': { content: 'First card', createdBy: 'user-1', created: 1 } }
+        }
+      };
+      const context = groupingContext({ columns });
+      useBoardContext.mockReturnValue(context);
+      renderModal();
+
+      const items = Array.from(openGroupMenu().querySelectorAll('button')).map(item => item.textContent);
+      expect(items).toEqual(['Group: Other group', 'Group: Current group', 'Second card']);
+      fireEvent.click(screen.getByRole('button', { name: 'Second card' }));
+
+      await waitFor(() => expect(context.createCardGroup)
+        .toHaveBeenCalledWith('col-1', ['card-1', 'card-2'], 'Second card', 2));
+      expect(context.moveCard).not.toHaveBeenCalled();
+    });
+
+    it('supports arrow keys and closes only the list on Escape, restoring focus', () => {
+      const onNavigateCard = vi.fn();
+      useBoardContext.mockReturnValue(groupingContext());
+      renderModal(vi.fn(), onNavigateCard);
+
+      openGroupMenu();
+      expect(screen.getByRole('button', { name: 'Group: Other group' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowDown' });
+      expect(screen.getByRole('button', { name: 'Second card' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement, { key: 'ArrowRight' });
+      fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+
+      expect(onNavigateCard).not.toHaveBeenCalled();
+      expect(screen.queryByRole('list', { name: /group card with/i })).not.toBeInTheDocument();
+      expect(getGroupButton()).toHaveFocus();
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['outside a run', { retrospectiveMode: false, workflowPhase: 'CREATION' }],
+      ['during Add', { workflowPhase: 'CREATION' }],
+      ['during Vote', { workflowPhase: 'INTERACTIONS' }]
+    ])('is hidden %s', (_label, overrides) => {
+      useBoardContext.mockReturnValue(groupingContext(overrides));
+      renderModal();
+
+      expect(screen.queryByRole('button', { name: /group with/i })).not.toBeInTheDocument();
+    });
+  });
+
   describe('Escape during IME composition', () => {
     const composing = [
       ['isComposing', { isComposing: true }],
