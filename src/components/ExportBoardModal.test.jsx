@@ -739,6 +739,20 @@ describe('ExportBoardModal - hidden interactions before Discuss', () => {
       expect(content).not.toContain('🎯');
     });
 
+    [/markdown/i, /plain text/i].forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toContain('Solo card (1 votes)');
+      expect(content).toMatch(/📁 Visible group \n/);
+      expect(content).toMatch(/Grouped card(\*\*)? \n/);
+      expect(content).not.toMatch(/\((7|9|11) votes\)/);
+    });
+
+    expect(exportIn(/csv/i).split('\n')).toEqual([
+      'Column,Group,Card,Votes,Tags,Comments,Reactions',
+      'To Do,Visible group,Grouped card,0,,,',
+      'To Do,,Solo card,1,,My note,👍 (1)'
+    ]);
+
     const json = JSON.parse(exportIn(/json/i));
     const column = json.columns[0];
     expect(column.cards[0].votes).toBe(1);
