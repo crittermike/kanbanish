@@ -1,11 +1,18 @@
 import { render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
+import { get, ref } from '../utils/firebase';
 import HealthCheckResults from './HealthCheckResults';
 
 // Mock the BoardContext
 vi.mock('../context/BoardContext', () => ({
   useBoardContext: vi.fn()
+}));
+
+vi.mock('../utils/firebase', () => ({
+  database: {},
+  get: vi.fn(),
+  ref: vi.fn((_db, path) => ({ path }))
 }));
 
 describe('HealthCheckResults Component', () => {
@@ -292,5 +299,79 @@ describe('HealthCheckResults Component', () => {
     // The fun question should show "—" for no data
     const funResult = screen.getByTestId('health-result-fun');
     expect(funResult).toHaveTextContent('—');
+  });
+
+  describe('change since the previous board', () => {
+    const currentStats = [
+      { id: 'teamwork', label: 'Teamwork', description: '', average: 4, distribution: [0, 0, 0, 2, 0], totalVotes: 2 },
+      { id: 'fun', label: 'Fun', description: '', average: 2.5, distribution: [0, 1, 1, 0, 0], totalVotes: 2 },
+      { id: 'process', label: 'Process', description: '', average: 3, distribution: [0, 0, 1, 0, 0], totalVotes: 1 }
+    ];
+
+    const snapshotOf = (val) => ({ exists: () => val !== null, val: () => val });
+
+    beforeEach(() => {
+      mockGetHealthCheckStats.mockReturnValue(currentStats);
+    });
+
+    test('shows up and down changes per question and overall', async () => {
+      useBoardContext.mockReturnValue({ ...defaultMockContext, previousBoardId: 'prev-board' });
+      get.mockResolvedValue(snapshotOf({
+        teamwork: { a: 3, b: 4 },
+        fun: { a: 3, b: 4 }
+      }));
+
+      render(<HealthCheckResults />);
+
+      const teamworkTrend = await screen.findByTestId('health-trend-teamwork');
+      expect(teamworkTrend).toHaveTextContent('▲0.5');
+      expect(teamworkTrend).toHaveTextContent('up 0.5 since the previous board');
+
+      const funTrend = screen.getByTestId('health-trend-fun');
+      expect(funTrend).toHaveTextContent('▼1.0');
+      expect(funTrend).toHaveTextContent('down 1.0 since the previous board');
+
+      // No votes for Process on the previous board: no indicator
+      expect(screen.queryByTestId('health-trend-process')).not.toBeInTheDocument();
+
+      // Overall: (4 + 2.5 + 3) / 3 ≈ 3.17 vs 3.5 → down 0.3
+      expect(screen.getByTestId('health-overall-trend')).toHaveTextContent('down 0.3 since the previous board');
+
+      expect(ref).toHaveBeenCalledWith({}, 'boards/prev-board/healthCheck/votes');
+      expect(get).toHaveBeenCalledTimes(1);
+    });
+
+    test('omits the indicator when the change rounds to zero', async () => {
+      useBoardContext.mockReturnValue({ ...defaultMockContext, previousBoardId: 'prev-board' });
+      get.mockResolvedValue(snapshotOf({ teamwork: { a: 4 }, fun: { a: 1 } }));
+
+      render(<HealthCheckResults />);
+
+      await screen.findByTestId('health-trend-fun');
+      expect(screen.queryByTestId('health-trend-teamwork')).not.toBeInTheDocument();
+    });
+
+    test('renders as before without a previous board', () => {
+      useBoardContext.mockReturnValue(defaultMockContext);
+
+      render(<HealthCheckResults />);
+
+      expect(get).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('health-overall-trend')).not.toBeInTheDocument();
+      expect(screen.queryByText(/since the previous board/)).not.toBeInTheDocument();
+    });
+
+    test('renders as before when the previous board has no health votes', async () => {
+      useBoardContext.mockReturnValue({ ...defaultMockContext, previousBoardId: 'prev-board' });
+      const pending = Promise.resolve(snapshotOf(null));
+      get.mockReturnValue(pending);
+
+      const { container } = render(<HealthCheckResults />);
+      await pending;
+
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/since the previous board/)).not.toBeInTheDocument();
+      expect(container.querySelector('.health-check-bars.has-trend')).toBeNull();
+    });
   });
 });

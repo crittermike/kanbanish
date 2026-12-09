@@ -1,10 +1,75 @@
+import { useEffect, useState } from 'react';
 import { RotateCcw, Users } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
+import { computeHealthCheckStats } from '../hooks/useHealthCheck';
+import { database, get, ref } from '../utils/firebase';
 import { getScoreLabel, getScoreRatingLevel } from '../utils/ratingUtils';
 
+const averageOfAverages = (questions) => (
+  questions.length > 0
+    ? questions.reduce((sum, q) => sum + q.average, 0) / questions.length
+    : 0
+);
+
+const TrendIndicator = ({ current, previous, testId }) => {
+  if (previous === null || previous === undefined) {
+    return null;
+  }
+  const delta = Math.round((current - previous) * 10) / 10;
+  if (delta === 0) {
+    return null;
+  }
+  const up = delta > 0;
+  const amount = Math.abs(delta).toFixed(1);
+  return (
+    <span className={`health-trend ${up ? 'health-trend-up' : 'health-trend-down'}`} data-testid={testId}>
+      <span aria-hidden="true">{up ? '▲' : '▼'}{amount}</span>
+      <span className="visually-hidden">{`${up ? 'up' : 'down'} ${amount} since the previous board`}</span>
+    </span>
+  );
+};
+
+/**
+ * Reads the previous board's health check votes once (no listener) and
+ * returns its per-question stats, or null when there is nothing to compare.
+ */
+const usePreviousHealthStats = (previousBoardId) => {
+  const [previous, setPrevious] = useState(null);
+
+  useEffect(() => {
+    setPrevious(null);
+    if (!previousBoardId) {
+      return undefined;
+    }
+    let cancelled = false;
+    get(ref(database, `boards/${previousBoardId}/healthCheck/votes`))
+      .then(snapshot => {
+        if (cancelled || !snapshot.exists()) {
+          return;
+        }
+        const withVotes = computeHealthCheckStats(snapshot.val()).filter(q => q.totalVotes > 0);
+        if (withVotes.length > 0) {
+          setPrevious({
+            byId: Object.fromEntries(withVotes.map(q => [q.id, q.average])),
+            overall: averageOfAverages(withVotes)
+          });
+        }
+      })
+      .catch(error => {
+        console.error('Error loading previous board health check:', error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previousBoardId]);
+
+  return previous;
+};
+
 const HealthCheckResults = () => {
-  const { getHealthCheckStats, healthCheckVotes, resetHealthCheck } = useBoardContext();
+  const { getHealthCheckStats, healthCheckVotes, resetHealthCheck, previousBoardId } = useBoardContext();
   const stats = getHealthCheckStats();
+  const previousStats = usePreviousHealthStats(previousBoardId);
 
   const questionsWithVotes = stats.filter(q => q.totalVotes > 0);
 
@@ -14,9 +79,7 @@ const HealthCheckResults = () => {
   });
   const totalParticipants = participantIds.size;
 
-  const overallAverage = questionsWithVotes.length > 0
-    ? questionsWithVotes.reduce((sum, q) => sum + q.average, 0) / questionsWithVotes.length
-    : 0;
+  const overallAverage = averageOfAverages(questionsWithVotes);
 
   const handleReset = () => {
     if (window.confirm('Reset the health check? This will clear all votes and cannot be undone.')) {
@@ -40,6 +103,9 @@ const HealthCheckResults = () => {
         <span className={`health-results-overall score-color-${overallLevel}`} data-testid="health-overall-score">
           {overallAverage.toFixed(1)}
         </span>
+        {previousStats && (
+          <TrendIndicator current={overallAverage} previous={previousStats.overall} testId="health-overall-trend" />
+        )}
         <span className={`health-results-label score-color-${overallLevel}`}>{getScoreLabel(overallAverage)}</span>
         <span className="health-results-participants">
           <Users size={14} />
@@ -47,7 +113,7 @@ const HealthCheckResults = () => {
         </span>
       </div>
 
-      <ul className="health-check-bars">
+      <ul className={`health-check-bars${previousStats ? ' has-trend' : ''}`}>
         {stats.map(question => {
           const level = getScoreRatingLevel(question.average);
           const maxCount = Math.max(1, ...question.distribution);
@@ -68,6 +134,17 @@ const HealthCheckResults = () => {
                   <span className="no-data">—</span>
                 )}
               </span>
+              {previousStats && (
+                <span className="health-bar-trend">
+                  {question.totalVotes > 0 && (
+                    <TrendIndicator
+                      current={question.average}
+                      previous={previousStats.byId[question.id]}
+                      testId={`health-trend-${question.id}`}
+                    />
+                  )}
+                </span>
+              )}
               <div className="health-bar-dist" aria-label={`${question.label} vote distribution`}>
                 {question.distribution.map((count, index) => (
                   <span

@@ -281,6 +281,24 @@
     font-size: 0.95rem;
 }
 
+.health-check-bars.has-trend .health-bar-row {
+    grid-template-columns: 170px 1fr 36px 44px 60px;
+}
+
+.health-trend {
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.health-trend-up {
+    color: var(--rating-5);
+}
+
+.health-trend-down {
+    color: var(--rating-1);
+}
+
 .health-bar-score .no-data {
     color: var(--text-secondary);
 }
@@ -318,6 +336,10 @@
     .health-bar-row {
         grid-template-columns: 110px 1fr 30px 44px;
         gap: 0.5rem;
+    }
+
+    .health-check-bars.has-trend .health-bar-row {
+        grid-template-columns: 110px 1fr 30px 38px 44px;
     }
 
     .health-bar-name {
