@@ -13,7 +13,8 @@ import { getInitials } from '../../utils/avatarColors';
 import { database } from '../../utils/firebase';
 import {
   filterVisibleInteractionData,
-  getDisabledReason
+  getDisabledReason,
+  getVisibleVotes
 } from '../../utils/retrospectiveModeUtils';
 import {
   areCommentsAllowed,
@@ -221,9 +222,14 @@ const CardDetailModal = ({
       });
   }, [canMoveCard, moveCard, cardId, columnId, onClose, showNotification]);
 
+  // Until Discuss, order by the votes this user can see so navigation doesn't reveal others' votes
+  const hideOthersVotes = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
+  const userId = user?.uid;
+
   // Pager data (keyboard navigation)
   const allCardsList = useMemo(() => {
-    if (cardList?.length) {
+    // ResultsView's list is ordered by total votes; rebuild it if votes become hidden again
+    if (cardList?.length && !hideOthersVotes) {
       return cardList.filter(({ cardId: listedCardId, columnId: listedColumnId }) =>
         columns?.[listedColumnId]?.cards?.[listedCardId]
       );
@@ -241,7 +247,9 @@ const CardDetailModal = ({
         : [];
       const items = [];
       if (sortByVotes) {
-        items.push(...[...ungrouped.map(c => ({ type: 'card', data: c })), ...groups.map(g => ({ type: 'group', data: g }))].sort((a, b) => (b.data.votes || 0) - (a.data.votes || 0)));
+        items.push(...[...ungrouped.map(c => ({ type: 'card', data: c })), ...groups.map(g => ({ type: 'group', data: g }))].sort((a, b) =>
+          getVisibleVotes(b.data, userId, hideOthersVotes) - getVisibleVotes(a.data, userId, hideOthersVotes)
+        ));
       } else {
         items.push(...[...groups.map(g => ({ type: 'group', data: g })), ...ungrouped.map(c => ({ type: 'card', data: c }))].sort((a, b) => (b.data.created || 0) - (a.data.created || 0)));
       }
@@ -251,17 +259,22 @@ const CardDetailModal = ({
         } else {
           const group = item.data;
           if (group.cardIds && colData.cards) {
-            for (const cId of group.cardIds) {
-              if (colData.cards[cId]) {
-                list.push({ cardId: cId, columnId: colId });
-              }
+            const groupCardIds = group.cardIds.filter(cId => colData.cards[cId]);
+            if (sortByVotes) {
+              // Match CardGroup's order so the pager follows what's on screen
+              groupCardIds.sort((a, b) =>
+                getVisibleVotes(colData.cards[b], userId, hideOthersVotes) - getVisibleVotes(colData.cards[a], userId, hideOthersVotes)
+              );
+            }
+            for (const cId of groupCardIds) {
+              list.push({ cardId: cId, columnId: colId });
             }
           }
         }
       }
     }
     return list;
-  }, [cardList, columns, sortByVotes]);
+  }, [cardList, columns, sortByVotes, userId, hideOthersVotes]);
 
   const currentIndex = allCardsList.findIndex(c => c.cardId === cardId && c.columnId === columnId);
   const hasPrev = currentIndex > 0;
