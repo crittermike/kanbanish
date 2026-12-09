@@ -746,8 +746,24 @@ describe('ExportBoardModal - hidden interactions before Discuss', () => {
     expect(column.groups[0].cards[0].votes).toBe(0);
   });
 
-  test('exports everyone\'s votes, comments and reactions during Discuss', () => {
-    boardContext = interactionsContext('RESULTS');
+  test('keeps the sign of the current user\'s downvote during Vote', () => {
+    const context = interactionsContext('INTERACTIONS');
+    context.columns.column1.cards.solo.voters = { me: -1, other: 6 };
+    context.columns.column1.groups.g1.voters = { me: -1, other: 11 };
+    boardContext = context;
+    render(<ExportBoardModal {...mockProps} />);
+
+    expect(exportIn(/markdown/i)).toContain('(-1 votes)');
+    expect(exportIn(/plain text/i)).toContain('(-1 votes)');
+    expect(exportIn(/csv/i)).toContain('To Do,Visible group,,-1,,,');
+
+    const json = JSON.parse(exportIn(/json/i));
+    expect(json.columns[0].cards[0].votes).toBe(-1);
+    expect(json.columns[0].groups[0].votes).toBe(-1);
+  });
+
+  test.each(['RESULTS', 'POLL', 'POLL_RESULTS'])('exports everyone\'s votes, comments and reactions during %s', phase => {
+    boardContext = interactionsContext(phase);
     render(<ExportBoardModal {...mockProps} />);
 
     formats.forEach(formatName => {

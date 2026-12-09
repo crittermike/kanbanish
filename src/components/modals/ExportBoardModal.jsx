@@ -4,7 +4,13 @@ import { useBoardContext, DEFAULT_BOARD_TITLE } from '../../context/BoardContext
 import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { filterVisibleInteractionData } from '../../utils/retrospectiveModeUtils';
-import { areOthersInteractionsVisible, shouldObfuscateCards } from '../../utils/workflowUtils';
+import { shouldObfuscateCards, WORKFLOW_PHASES } from '../../utils/workflowUtils';
+
+const INTERACTIONS_REVEALED_PHASES = [
+  WORKFLOW_PHASES.RESULTS,
+  WORKFLOW_PHASES.POLL,
+  WORKFLOW_PHASES.POLL_RESULTS
+];
 
 const FORMAT_OPTIONS = [
   { value: 'markdown', label: 'Markdown', icon: FileText, ext: '.md' },
@@ -45,8 +51,15 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     const isCardHidden = card => hideOthersCards && card.createdBy !== user?.uid;
 
     // Until Discuss, export only the current user's own votes, comments and reactions, like the board shows
-    const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
-    const withVisibleInteractions = item => filterVisibleInteractionData(item, user?.uid, hideOthersInteractions);
+    const hideOthersInteractions = retrospectiveMode && !INTERACTIONS_REVEALED_PHASES.includes(workflowPhase);
+    const withVisibleInteractions = item => {
+      const visible = filterVisibleInteractionData(item, user?.uid, hideOthersInteractions);
+      if (!hideOthersInteractions || !visible) {
+        return visible;
+      }
+      // Keep the sign of the user's own vote so a downvote exports as -1
+      return { ...visible, votes: (user?.uid && item.voters?.[user.uid]) || 0 };
+    };
 
     // Process each column
     sortedColumns.forEach(([_columnId, column]) => {
@@ -223,7 +236,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         column.groups.forEach(group => {
           // Group heading with vote count
           const groupVoteCount = group.votes;
-          markdown += `### 📁 ${group.name} ${groupVoteCount > 0 ? `(${groupVoteCount} votes)` : ''}\n\n`;
+          markdown += `### 📁 ${group.name} ${groupVoteCount ? `(${groupVoteCount} votes)` : ''}\n\n`;
 
           // Group comments
           if (group.comments.length > 0) {
@@ -247,7 +260,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           group.cards.forEach(card => {
             const voteCount = card.votes;
             const tagsStr = card.tags && card.tags.length > 0 ? ` [${card.tags.join('] [')}]` : '';
-            markdown += `- **${card.content}** ${voteCount > 0 ? `(${voteCount} votes)` : ''}${tagsStr}\n`;
+            markdown += `- **${card.content}** ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n`;
 
             // Comments - indented under the list item
             if (card.comments.length > 0) {
@@ -280,7 +293,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         const tagsStr = card.tags && card.tags.length > 0 ? ` [${card.tags.join('] [')}]` : '';
 
         // Use content as heading/title
-        markdown += `### ${card.content} ${voteCount > 0 ? `(${voteCount} votes)` : ''}${tagsStr}\n\n`;
+        markdown += `### ${card.content} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n\n`;
 
         // Comments
         if (card.comments.length > 0) {
@@ -324,7 +337,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         column.groups.forEach(group => {
           // Group heading with vote count
           const groupVoteCount = group.votes;
-          const groupTitle = `📁 ${group.name} ${groupVoteCount > 0 ? `(${groupVoteCount} votes)` : ''}`;
+          const groupTitle = `📁 ${group.name} ${groupVoteCount ? `(${groupVoteCount} votes)` : ''}`;
           text += `${groupTitle}\n${'-'.repeat(groupTitle.length)}\n\n`;
 
           // Group comments
@@ -349,7 +362,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           group.cards.forEach(card => {
             const voteCount = card.votes;
             const tagsStr = card.tags && card.tags.length > 0 ? ` (tags: ${card.tags.join(', ')})` : '';
-            const content = `  • ${card.content} ${voteCount > 0 ? `(${voteCount} votes)` : ''}${tagsStr}`;
+            const content = `  • ${card.content} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`;
             text += `${content}\n`;
 
             // Comments
@@ -382,7 +395,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         const voteCount = card.votes;
         const tagsStr = card.tags && card.tags.length > 0 ? ` (tags: ${card.tags.join(', ')})` : '';
         const content = card.content;
-        text += `${content} ${voteCount > 0 ? `(${voteCount} votes)` : ''}${tagsStr}\n${'-'.repeat(content.length)}\n\n`;
+        text += `${content} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n${'-'.repeat(content.length)}\n\n`;
 
         // Comments
         if (card.comments.length > 0) {
@@ -425,7 +438,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       if (column.groups && column.groups.length > 0) {
         column.groups.forEach(group => {
           // Add group row itself if it has votes/comments/reactions
-          if (group.votes > 0 || group.comments.length > 0 || group.reactions.length > 0) {
+          if (group.votes || group.comments.length > 0 || group.reactions.length > 0) {
             rows.push([
               column.title,
               group.name,
