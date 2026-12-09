@@ -281,6 +281,68 @@ describe('useGroups', () => {
     });
   });
 
+  describe('groupCardWithCard', () => {
+    const columns = {
+      col1: {
+        cards: {
+          card1: { content: 'A', groupId: 'old' },
+          card2: { content: 'B' },
+          card3: { content: 'C', groupId: 'old' }
+        },
+        groups: { old: { name: 'Old', cardIds: ['card1', 'card3'] } }
+      }
+    };
+
+    afterEach(() => {
+      ref.mockImplementation(() => 'mock-ref');
+      set.mockImplementation(() => Promise.resolve());
+    });
+
+    it('leaves the old group and records one undo that restores the original membership', async () => {
+      const recordAction = vi.fn();
+      ref.mockImplementation((_db, path) => path);
+      const { result } = renderHook(() => useGroups(createMockProps({ columns, recordAction })));
+
+      let groupId;
+      await act(async () => {
+        groupId = await result.current.groupCardWithCard('col1', 'card1', 'card2', 'B', 2);
+      });
+
+      const base = 'boards/board-123/columns/col1';
+      expect(groupId).toBe('mock-group-id');
+      expect(set).toHaveBeenCalledWith(`${base}/groups/old/cardIds`, ['card3']);
+      expect(set).toHaveBeenCalledWith(`${base}/groups/mock-group-id`, expect.objectContaining({ name: 'B', created: 2, cardIds: ['card1', 'card2'] }));
+      expect(set).toHaveBeenCalledWith(`${base}/cards/card1/groupId`, 'mock-group-id');
+      expect(set).toHaveBeenCalledWith(`${base}/cards/card2/groupId`, 'mock-group-id');
+
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      const { undo } = recordAction.mock.calls[0][0];
+      expect(undo).toEqual(expect.arrayContaining([
+        { type: 'remove', path: `${base}/groups/mock-group-id` },
+        { type: 'remove', path: `${base}/cards/card2/groupId` },
+        { type: 'set', path: `${base}/cards/card1/groupId`, value: 'old' },
+        { type: 'set', path: `${base}/groups/old/cardIds`, value: ['card1', 'card3'] }
+      ]));
+    });
+
+    it('rejects and puts the card back in its original group when the write fails', async () => {
+      const recordAction = vi.fn();
+      ref.mockImplementation((_db, path) => path);
+      const error = Object.assign(new Error('denied'), { code: 'PERMISSION_DENIED' });
+      set.mockImplementation(path => (path.endsWith('mock-group-id') ? Promise.reject(error) : Promise.resolve()));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useGroups(createMockProps({ columns, recordAction })));
+
+      await act(async () => {
+        await expect(result.current.groupCardWithCard('col1', 'card1', 'card2')).rejects.toBe(error);
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(set).toHaveBeenCalledWith('boards/board-123/columns/col1/cards/card1/groupId', 'old');
+      expect(set).toHaveBeenCalledWith('boards/board-123/columns/col1/groups/old/cardIds', ['card1', 'card3']);
+    });
+  });
+
   describe('createCardGroup', () => {
     it('should create a group with provided cards', async () => {
       const props = createMockProps({

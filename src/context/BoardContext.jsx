@@ -384,7 +384,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
 
   // Group operations
   const {
-    moveCard, createCardGroup, ungroupCards,
+    moveCard, createCardGroup, groupCardWithCard, ungroupCards,
     removeAllGrouping, updateGroupName, toggleGroupExpanded
   } = useGroups({ boardId, user, columns, recordAction });
 
@@ -580,7 +580,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     getHealthCheckStats, resetHealthCheck,
       HEALTH_CHECK_QUESTIONS,
       // Card grouping functions
-    createCardGroup, ungroupCards, removeAllGrouping, updateGroupName,
+    createCardGroup, groupCardWithCard, ungroupCards, removeAllGrouping, updateGroupName,
       toggleGroupExpanded,
       upvoteGroup,
       downvoteGroup,
@@ -638,7 +638,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     pollVotes, userPollVote, submitPollVote, getPollStats,
     healthCheckVotes, userHealthCheckVotes, submitHealthCheckVote,
     getHealthCheckStats, resetHealthCheck,
-    createCardGroup, ungroupCards, removeAllGrouping, updateGroupName,
+    createCardGroup, groupCardWithCard, ungroupCards, removeAllGrouping, updateGroupName,
     toggleGroupExpanded, upvoteGroup, downvoteGroup, usersAddingCards,
     startCardCreation, stopCardCreation, getUsersAddingCardsInColumn,
     getAllUsersAddingCards, startColumnTimer, pauseColumnTimer, resumeColumnTimer,

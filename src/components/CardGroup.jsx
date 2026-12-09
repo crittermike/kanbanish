@@ -198,6 +198,7 @@ function CardGroup({
   return (
     <div
       ref={groupRef}
+      data-group-id={groupId}
       className={`card-group ${isOver ? 'drag-over' : ''}${dimmed ? ' card-group-filtered-out' : ''}`}
     >
       <div

@@ -158,7 +158,7 @@ const { startFlow, endFlow, ... } = useWorkflow({ updateBoardSettings, columns, 
 | `usePoll` | Poll voting | `submitPollVote`, `getPollStats` |
 | `useHealthCheck` | Health check voting | `submitHealthCheckVote`, `getHealthCheckStats` |
 | `useVoting` | Vote operations and counting | `resetAllVotes`, `getTotalVotes`, `getUserVoteCount`, `upvoteGroup`, `downvoteGroup` |
-| `useGroups` | Card grouping | `moveCard`, `createCardGroup`, `ungroupCards`, `removeAllGrouping` |
+| `useGroups` | Card grouping | `moveCard`, `createCardGroup`, `groupCardWithCard`, `ungroupCards`, `removeAllGrouping` |
 | `useWorkflow` | Starting/ending the steps, phase transitions | `startFlow`, `endFlow`, `goToPhase` |
 
 **There is no routing library.** The board ID comes from the `?board=` query parameter. If none is provided, a new board is created.

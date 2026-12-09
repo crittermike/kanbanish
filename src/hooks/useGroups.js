@@ -180,6 +180,69 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
     return groupId;
   }, [boardId, user, recordAction]);
 
+  // Group a card with another ungrouped card in the same column, taking it out of its current
+  // group first. Unlike createCardGroup this returns a promise that rejects on failure, and one
+  // undo restores the card's original group membership as well as removing the new group.
+  const groupCardWithCard = useCallback((columnId, cardId, otherCardId, groupName = 'New Group', targetCreatedTime = null) => {
+    if (!boardId || !user) {
+      return Promise.reject(new Error('Not connected'));
+    }
+
+    const cards = columns[columnId]?.cards;
+    if (!cards?.[cardId] || !cards?.[otherCardId]) {
+      return Promise.reject(new Error('Card not found'));
+    }
+
+    const basePath = `boards/${boardId}/columns/${columnId}`;
+    const sourceGroupId = cards[cardId].groupId || null;
+    const sourceCardIds = sourceGroupId ? columns[columnId]?.groups?.[sourceGroupId]?.cardIds : null;
+    const groupId = generateId();
+    const cardIds = [cardId, otherCardId];
+    const groupData = {
+      name: groupName,
+      created: targetCreatedTime || Date.now(),
+      expanded: true,
+      votes: 0,
+      voters: {},
+      cardIds
+    };
+
+    const forwardOps = [
+      ...(sourceCardIds
+        ? [{ type: 'set', path: `${basePath}/groups/${sourceGroupId}/cardIds`, value: sourceCardIds.filter(id => id !== cardId) }]
+        : []),
+      { type: 'set', path: `${basePath}/groups/${groupId}`, value: groupData },
+      ...cardIds.map(cId => ({ type: 'set', path: `${basePath}/cards/${cId}/groupId`, value: groupId }))
+    ];
+    const undoOps = [
+      { type: 'remove', path: `${basePath}/groups/${groupId}` },
+      { type: 'remove', path: `${basePath}/cards/${otherCardId}/groupId` },
+      sourceGroupId
+        ? { type: 'set', path: `${basePath}/cards/${cardId}/groupId`, value: sourceGroupId }
+        : { type: 'remove', path: `${basePath}/cards/${cardId}/groupId` },
+      ...(sourceCardIds
+        ? [{ type: 'set', path: `${basePath}/groups/${sourceGroupId}/cardIds`, value: sourceCardIds }]
+        : [])
+    ];
+
+    const apply = ops => Promise.all(ops.map(op => (op.type === 'set'
+      ? set(ref(database, op.path), op.value)
+      : remove(ref(database, op.path)))));
+
+    return withRetry(() => apply(forwardOps), { operationName: 'Group cards' })
+      .then(() => {
+        if (recordAction) {
+          recordAction({ description: 'Cards grouped', undo: undoOps, redo: forwardOps });
+        }
+        return groupId;
+      })
+      .catch(error => {
+        console.error('Error grouping cards:', error);
+        // Best effort: put the card back in its original group if part of the write landed
+        return apply(undoOps).catch(() => {}).then(() => { throw error; });
+      });
+  }, [boardId, user, columns, recordAction]);
+
   // Ungroup cards (remove group and clear groupId from cards)
   const ungroupCards = useCallback((columnId, groupId) => {
     if (!boardId || !user) {
@@ -299,6 +362,7 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
   return {
     moveCard,
     createCardGroup,
+    groupCardWithCard,
     ungroupCards,
     removeAllGrouping,
     updateGroupName,

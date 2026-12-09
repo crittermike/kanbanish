@@ -413,7 +413,7 @@ describe('CardDetailModal', () => {
       workflowPhase: 'GROUPING',
       columns: groupingColumns,
       moveCard: vi.fn().mockResolvedValue(),
-      createCardGroup: vi.fn(() => 'new-group'),
+      groupCardWithCard: vi.fn().mockResolvedValue('new-group'),
       ...overrides
     });
     const getGroupButton = () => screen.getByRole('button', { name: /group with/i });
@@ -440,12 +440,12 @@ describe('CardDetailModal', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Group: Other group' }));
 
       await waitFor(() => expect(context.moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-1', 'group-b'));
-      expect(context.createCardGroup).not.toHaveBeenCalled();
+      expect(context.groupCardWithCard).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
       expect(getGroupButton()).toHaveFocus();
     });
 
-    it('leaves the current group, then groups with a chosen card using its default name', async () => {
+    it('groups with a chosen card using its default name in one undoable operation', async () => {
       const context = groupingContext();
       useBoardContext.mockReturnValue(context);
       renderModal();
@@ -453,9 +453,22 @@ describe('CardDetailModal', () => {
       openGroupMenu();
       fireEvent.click(screen.getByRole('button', { name: 'Second card' }));
 
-      await waitFor(() => expect(context.createCardGroup)
-        .toHaveBeenCalledWith('col-1', ['card-1', 'card-2'], 'Second card', 2));
-      expect(context.moveCard).toHaveBeenCalledWith('card-1', 'col-1', 'col-1', null);
+      await waitFor(() => expect(context.groupCardWithCard)
+        .toHaveBeenCalledWith('col-1', 'card-1', 'card-2', 'Second card', 2));
+      expect(context.moveCard).not.toHaveBeenCalled();
+    });
+
+    it('reports a failed group creation', async () => {
+      const context = groupingContext({ groupCardWithCard: vi.fn().mockRejectedValue(new Error('denied')) });
+      useBoardContext.mockReturnValue(context);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      renderModal();
+
+      openGroupMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'Second card' }));
+
+      await waitFor(() => expect(mockShowNotification)
+        .toHaveBeenCalledWith('Could not group the card. Please try again.'));
     });
 
     it('creates a group directly when the card is not grouped yet', async () => {
@@ -474,9 +487,55 @@ describe('CardDetailModal', () => {
       expect(items).toEqual(['Group: Other group', 'Group: Current group', 'Second card']);
       fireEvent.click(screen.getByRole('button', { name: 'Second card' }));
 
-      await waitFor(() => expect(context.createCardGroup)
-        .toHaveBeenCalledWith('col-1', ['card-1', 'card-2'], 'Second card', 2));
+      await waitFor(() => expect(context.groupCardWithCard)
+        .toHaveBeenCalledWith('col-1', 'card-1', 'card-2', 'Second card', 2));
       expect(context.moveCard).not.toHaveBeenCalled();
+    });
+
+    it('restores focus to the grouped card\'s opener after closing', async () => {
+      const context = groupingContext();
+      useBoardContext.mockReturnValue(context);
+      const { unmount } = renderModal();
+
+      openGroupMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'Second card' }));
+      await waitFor(() => expect(context.groupCardWithCard).toHaveBeenCalled());
+      unmount();
+
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.dataset.cardId = 'card-1';
+      const opener = document.createElement('button');
+      opener.className = 'card-details-opener';
+      card.append(document.createElement('button'), opener);
+      document.body.appendChild(card);
+
+      await waitFor(() => expect(opener).toHaveFocus());
+      card.remove();
+    });
+
+    it('falls back to the group header when the grouped card is in a collapsed group', async () => {
+      const context = groupingContext();
+      useBoardContext.mockReturnValue(context);
+      const { unmount } = renderModal();
+
+      openGroupMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'Group: Other group' }));
+      await waitFor(() => expect(context.moveCard).toHaveBeenCalled());
+      // The board now has the card in group-a (from the context), rendered collapsed
+      unmount();
+
+      const group = document.createElement('div');
+      group.className = 'card-group';
+      group.dataset.groupId = 'group-a';
+      const header = document.createElement('div');
+      header.className = 'card-group-header';
+      header.tabIndex = 0;
+      group.appendChild(header);
+      document.body.appendChild(group);
+
+      await waitFor(() => expect(header).toHaveFocus());
+      group.remove();
     });
 
     it('keeps focus on Group with… when grouping leaves no other targets', async () => {
@@ -496,7 +555,7 @@ describe('CardDetailModal', () => {
 
       openGroupMenu();
       fireEvent.click(screen.getByRole('button', { name: 'Second card' }));
-      await waitFor(() => expect(context.createCardGroup).toHaveBeenCalled());
+      await waitFor(() => expect(context.groupCardWithCard).toHaveBeenCalled());
 
       useBoardContext.mockReturnValue(groupingContext({
         columns: {

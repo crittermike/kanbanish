@@ -55,18 +55,52 @@ const focusMovedCard = cardId => {
       Array.from(sourceElements).some(el => el.contains(active));
     if (!focusLost) return;
     const card = findCardElements(cardId).find(el => !sourceElements.has(el));
-    const button = card?.querySelector('button');
-    if (button) {
-      button.focus();
+    if (card) {
+      focusCardElement(card);
       return;
     }
-    // Cards without buttons (e.g. during Add) get temporary programmatic focus instead.
+    frames += 1;
+    if (frames < FOCUS_MOVED_CARD_MAX_FRAMES) {
+      window.requestAnimationFrame(tryFocus);
+    }
+  };
+  window.requestAnimationFrame(tryFocus);
+};
+
+// Focuses the card's details opener or first button, or the card itself if it has none
+const focusCardElement = card => {
+  const button = card.querySelector('.card-details-opener') || card.querySelector('button');
+  if (button) {
+    button.focus();
+    return;
+  }
+  // Cards without buttons (e.g. during Add) get temporary programmatic focus instead.
+  if (!card.hasAttribute('tabindex')) {
+    card.setAttribute('tabindex', '-1');
+    card.addEventListener('blur', () => card.removeAttribute('tabindex'), { once: true });
+  }
+  card.focus();
+};
+
+// Grouping re-renders the card inside a group, so the opener the focus trap restores to is gone.
+// Once the dialog closes, focus the card's current opener, or its group's header when the group
+// is collapsed. Gives up if the user has focused something else.
+const focusGroupedCard = (cardId, getGroupId) => {
+  let frames = 0;
+  const tryFocus = () => {
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    const card = findCardElements(cardId)[0];
     if (card) {
-      if (!card.hasAttribute('tabindex')) {
-        card.setAttribute('tabindex', '-1');
-        card.addEventListener('blur', () => card.removeAttribute('tabindex'), { once: true });
-      }
-      card.focus();
+      focusCardElement(card);
+      return;
+    }
+    const groupId = getGroupId();
+    const header = Array.from(document.querySelectorAll('.card-group[data-group-id]'))
+      .find(el => el.dataset.groupId === groupId)
+      ?.querySelector('.card-group-header');
+    if (header) {
+      header.focus();
       return;
     }
     frames += 1;
@@ -111,7 +145,7 @@ const CardDetailModal = ({
     updateBoardSettings,
     showDisplayNames,
     moveCard,
-    createCardGroup
+    groupCardWithCard
   } = useBoardContext();
   const { showNotification } = useNotification();
 
@@ -235,32 +269,58 @@ const CardDetailModal = ({
     return [...groups, ...cards];
   }, [canGroupCard, columnData, cardId, hideOthersContent, user?.uid]);
 
+  // Remember which card opened the dialog so focus can find it again after grouping moves it
+  const openerCardIdRef = useRef(null);
+  const groupedWhileOpenRef = useRef(false);
+  const latestColumnsRef = useRef(columns);
+  latestColumnsRef.current = columns;
+  const latestColumnIdRef = useRef(columnId);
+  latestColumnIdRef.current = columnId;
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    openerCardIdRef.current = cardId;
+    groupedWhileOpenRef.current = false;
+    return () => {
+      if (!groupedWhileOpenRef.current) return;
+      groupedWhileOpenRef.current = false;
+      const openerCardId = openerCardIdRef.current;
+      focusGroupedCard(openerCardId, () => {
+        const cols = latestColumnsRef.current || {};
+        const col = cols[latestColumnIdRef.current]?.cards?.[openerCardId]
+          ? cols[latestColumnIdRef.current]
+          : Object.values(cols).find(c => c?.cards?.[openerCardId]);
+        return col?.cards?.[openerCardId]?.groupId;
+      });
+    };
+    // cardId is only read when the dialog opens: navigating keeps the original opener
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
   // The card stays in this column, so the dialog stays open and focus returns to the button
   const handleGroupWith = useCallback(target => {
     if (!canGroupCard || !target) return;
     setShowGroupMenu(false);
     groupButtonRef.current?.focus();
-    const currentGroupId = columnData?.cards?.[cardId]?.groupId;
+    groupedWhileOpenRef.current = true;
     Promise.resolve()
       .then(() => {
         if (target.type === 'group') {
           return moveCard(cardId, columnId, columnId, target.id);
         }
         const otherCard = columnData?.cards?.[target.id];
-        // Leave the current group first, as dragging the card out would
-        const leaveGroup = currentGroupId ? moveCard(cardId, columnId, columnId, null) : null;
-        return Promise.resolve(leaveGroup).then(() => createCardGroup(
+        return groupCardWithCard(
           columnId,
-          [cardId, target.id],
+          cardId,
+          target.id,
           getDefaultGroupName(otherCard?.content),
           otherCard?.created
-        ));
+        );
       })
       .catch(error => {
         console.error('Error grouping card:', error);
         showNotification('Could not group the card. Please try again.');
       });
-  }, [canGroupCard, columnData, cardId, columnId, moveCard, createCardGroup, showNotification]);
+  }, [canGroupCard, columnData, cardId, columnId, moveCard, groupCardWithCard, showNotification]);
 
   // Close right away: Firebase removes the card optimistically, so waiting for the ack would
   // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
