@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { filterVisibleInteractionData } from '../utils/retrospectiveModeUtils';
+import { areOthersInteractionsVisible, shouldObfuscateCards } from '../utils/workflowUtils';
 
 /**
  * Default structured filter state.
@@ -22,9 +24,11 @@ const DEFAULT_FILTERS = {
  * @param {Object} params
  * @param {Object} params.columns - Column data from BoardContext
  * @param {string} [params.userId] - Current user's Firebase UID (for "my cards" filter)
+ * @param {boolean} [params.retrospectiveMode] - Whether a run of the steps is in progress
+ * @param {string} [params.workflowPhase] - Current workflow phase
  * @returns {Object} Search state, filter state, and operations
  */
-export function useSearchFilter({ columns, userId }) {
+export function useSearchFilter({ columns, userId, retrospectiveMode = false, workflowPhase }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
@@ -171,13 +175,21 @@ export function useSearchFilter({ columns, userId }) {
     if (!columns) return { matchingCardIds: matching, totalCards: 0, matchingCount: 0 };
 
     const query = searchQuery.trim();
+    // While other people's cards are hidden, text search must not reveal what they contain
+    const cardsHidden = shouldObfuscateCards(workflowPhase, retrospectiveMode);
+    // Search only the comments the card shows, so hidden comments from others can't be probed
+    const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
 
     for (const [_columnId, columnData] of Object.entries(columns)) {
       if (!columnData.cards) continue;
 
       for (const [cardId, cardData] of Object.entries(columnData.cards)) {
         total++;
-        const textMatch = !query || cardMatchesSearch(cardData, query);
+        const isHiddenFromUser = cardsHidden && (!userId || cardData.createdBy !== userId);
+        const textMatch = !query || (!isHiddenFromUser && cardMatchesSearch(
+          filterVisibleInteractionData(cardData, userId, hideOthersInteractions),
+          query
+        ));
         const filterMatch = !hasActiveFilters || cardMatchesFilters(cardData, filters, userId);
         if (!isFiltering || (textMatch && filterMatch)) {
           matching.add(cardId);
@@ -186,7 +198,7 @@ export function useSearchFilter({ columns, userId }) {
     }
 
     return { matchingCardIds: matching, totalCards: total, matchingCount: matching.size };
-  }, [columns, isFiltering, hasActiveFilters, cardMatchesSearch, cardMatchesFilters, searchQuery, filters, userId]);
+  }, [columns, isFiltering, hasActiveFilters, cardMatchesSearch, cardMatchesFilters, searchQuery, filters, userId, retrospectiveMode, workflowPhase]);
 
   // Also compute matching group IDs — a group matches if ANY card inside it matches
   const matchingGroupIds = useMemo(() => {
