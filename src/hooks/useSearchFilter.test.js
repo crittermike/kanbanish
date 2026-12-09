@@ -107,6 +107,50 @@ describe('useSearchFilter', () => {
     });
   });
 
+  describe('matchingCardIds — hidden cards during Add', () => {
+    const renderWithPhase = (initialProps) => renderHook(
+      (props) => useSearchFilter(props),
+      { initialProps }
+    );
+
+    it('does not match other people\'s hidden cards during Add, even by comment text', () => {
+      const { result } = renderWithPhase({ ...mockProps, userId: 'user1', retrospectiveMode: true, workflowPhase: 'CREATION' });
+      act(() => {
+        result.current.setSearchQuery('delivery');
+      });
+      expect(result.current.matchingCardIds.has('card2')).toBe(false);
+      expect(result.current.matchingCardIds.size).toBe(0);
+
+      act(() => {
+        result.current.setSearchQuery('Agreed');
+      });
+      expect(result.current.matchingCardIds.has('card2')).toBe(false);
+    });
+
+    it('still matches the current user\'s own cards during Add', () => {
+      const { result } = renderWithPhase({ ...mockProps, userId: 'user1', retrospectiveMode: true, workflowPhase: 'CREATION' });
+      act(() => {
+        result.current.setSearchQuery('team');
+      });
+      expect(result.current.matchingCardIds.has('card1')).toBe(true);
+      expect(result.current.matchingCardIds.size).toBe(1);
+    });
+
+    it('matches hidden cards again once they are revealed', () => {
+      const { result, rerender } = renderWithPhase({ ...mockProps, userId: 'user1', retrospectiveMode: true, workflowPhase: 'CREATION' });
+      act(() => {
+        result.current.setSearchQuery('delivery');
+      });
+      expect(result.current.matchingCardIds.has('card2')).toBe(false);
+
+      rerender({ ...mockProps, userId: 'user1', retrospectiveMode: true, workflowPhase: 'GROUPING' });
+      expect(result.current.matchingCardIds.has('card2')).toBe(true);
+
+      rerender({ ...mockProps, userId: 'user1', retrospectiveMode: false, workflowPhase: 'CREATION' });
+      expect(result.current.matchingCardIds.has('card2')).toBe(true);
+    });
+  });
+
   describe('matchingGroupIds', () => {
     it('should return empty set when no search is active', () => {
       const { result } = renderHook(() => useSearchFilter(mockProps));
