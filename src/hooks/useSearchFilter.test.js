@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { useSearchFilter } from './useSearchFilter';
+import { setSearchShortcutOn, useSearchFilter } from './useSearchFilter';
 
 const createMockProps = (overrides = {}) => ({
   columns: {
@@ -512,6 +512,146 @@ describe('useSearchFilter', () => {
       press({ key: 'F', ctrlKey: true });
 
       expect(mockFocus).toHaveBeenCalled();
+    });
+  });
+
+  describe('/ shortcut', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      document.body.innerHTML = '';
+    });
+
+    const pressSlash = (target = document.body, init = {}) => {
+      const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true, ...init });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    it('opens search and focuses the input without typing the /', () => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      const input = document.createElement('input');
+      document.body.appendChild(input);
+      result.current.searchInputRef.current = input;
+
+      const event = pressSlash();
+      act(() => {
+        vi.runAllTimers();
+      });
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(result.current.isOpen).toBe(true);
+      expect(input).toHaveFocus();
+      expect(input.value).toBe('');
+      expect(result.current.searchQuery).toBe('');
+    });
+
+    it('refocuses the open search input without clearing the query', () => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      act(() => {
+        result.current.openSearch();
+        result.current.setSearchQuery('teamwork');
+      });
+      const mockFocus = vi.fn();
+      result.current.searchInputRef.current = { focus: mockFocus };
+
+      const event = pressSlash();
+
+      expect(event.defaultPrevented).toBe(true);
+      expect(mockFocus).toHaveBeenCalled();
+      expect(result.current.isOpen).toBe(true);
+      expect(result.current.searchQuery).toBe('teamwork');
+    });
+
+    it.each([
+      ['an input', () => document.createElement('input')],
+      ['a textarea', () => document.createElement('textarea')],
+      ['a select', () => document.createElement('select')],
+      ['a contenteditable element', () => {
+        const el = document.createElement('div');
+        Object.defineProperty(el, 'isContentEditable', { value: true });
+        return el;
+      }]
+    ])('is typed normally into %s', (_label, createTarget) => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      const target = createTarget();
+      document.body.appendChild(target);
+
+      const event = pressSlash(target);
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(result.current.isOpen).toBe(false);
+    });
+
+    it('does nothing while a modal dialog is open', () => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      document.body.appendChild(dialog);
+
+      const event = pressSlash();
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(result.current.isOpen).toBe(false);
+    });
+
+    it('does nothing inside an open menu', () => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      const menu = document.createElement('div');
+      menu.setAttribute('role', 'menu');
+      const item = document.createElement('button');
+      menu.appendChild(item);
+      document.body.appendChild(menu);
+
+      pressSlash(item);
+
+      expect(result.current.isOpen).toBe(false);
+    });
+
+    it.each([
+      ['Ctrl', { ctrlKey: true }],
+      ['Cmd', { metaKey: true }],
+      ['Alt', { altKey: true }]
+    ])('ignores %s+/', (_label, modifier) => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+
+      pressSlash(document.body, modifier);
+
+      expect(result.current.isOpen).toBe(false);
+    });
+
+    it('ignores a / that was already handled', () => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      const event = new KeyboardEvent('keydown', { key: '/', bubbles: true, cancelable: true });
+      event.preventDefault();
+      act(() => {
+        document.body.dispatchEvent(event);
+      });
+
+      expect(result.current.isOpen).toBe(false);
+    });
+
+    it('is ignored when turned off, while Ctrl+F still opens search', () => {
+      setSearchShortcutOn(false);
+      try {
+        const { result } = renderHook(() => useSearchFilter(mockProps));
+
+        const event = pressSlash();
+        expect(event.defaultPrevented).toBe(false);
+        expect(result.current.isOpen).toBe(false);
+
+        act(() => {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+        });
+        expect(result.current.isOpen).toBe(true);
+      } finally {
+        setSearchShortcutOn(true);
+      }
     });
   });
 
