@@ -228,7 +228,8 @@ const CardDetailModal = ({
 
   // Pager data (keyboard navigation)
   const allCardsList = useMemo(() => {
-    if (cardList?.length) {
+    // ResultsView's list is ordered by total votes; rebuild it if votes become hidden again
+    if (cardList?.length && !hideOthersVotes) {
       return cardList.filter(({ cardId: listedCardId, columnId: listedColumnId }) =>
         columns?.[listedColumnId]?.cards?.[listedCardId]
       );
@@ -258,10 +259,15 @@ const CardDetailModal = ({
         } else {
           const group = item.data;
           if (group.cardIds && colData.cards) {
-            for (const cId of group.cardIds) {
-              if (colData.cards[cId]) {
-                list.push({ cardId: cId, columnId: colId });
-              }
+            const groupCardIds = group.cardIds.filter(cId => colData.cards[cId]);
+            if (sortByVotes) {
+              // Match CardGroup's order so the pager follows what's on screen
+              groupCardIds.sort((a, b) =>
+                getVisibleVotes(colData.cards[b], userId, hideOthersVotes) - getVisibleVotes(colData.cards[a], userId, hideOthersVotes)
+              );
+            }
+            for (const cId of groupCardIds) {
+              list.push({ cardId: cId, columnId: colId });
             }
           }
         }

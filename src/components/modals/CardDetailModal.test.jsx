@@ -216,6 +216,49 @@ describe('CardDetailModal', () => {
       fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
       expect(onNavigateCard).toHaveBeenCalledWith('card-2', 'col-1');
     });
+
+    it('ignores a supplied list ordered by total votes during Vote', () => {
+      const onNavigateCard = vi.fn();
+      useBoardContext.mockReturnValue({ ...baseContext, columns: votedColumns, sortByVotes: true, workflowPhase: 'INTERACTIONS' });
+      render(
+        <CardDetailModal
+          isOpen={true}
+          onClose={vi.fn()}
+          cardId="card-1"
+          columnId="col-1"
+          onNavigateCard={onNavigateCard}
+          cardList={[{ cardId: 'card-1', columnId: 'col-1' }, { cardId: 'card-2', columnId: 'col-1' }]}
+        />
+      );
+
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+      expect(onNavigateCard).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' });
+      expect(onNavigateCard).toHaveBeenCalledWith('card-2', 'col-1');
+    });
+
+    it('orders cards inside a group by the current user\'s own votes during Vote', () => {
+      const onNavigateCard = vi.fn();
+      const groupedColumns = {
+        'col-1': {
+          title: 'Went well',
+          cards: {
+            'card-1': { ...votedColumns['col-1'].cards['card-1'], groupId: 'group-1' },
+            'card-2': { ...votedColumns['col-1'].cards['card-2'], groupId: 'group-1' }
+          },
+          groups: { 'group-1': { name: 'Group', cardIds: ['card-1', 'card-2'] } }
+        }
+      };
+      useBoardContext.mockReturnValue({ ...baseContext, columns: groupedColumns, sortByVotes: true, workflowPhase: 'INTERACTIONS' });
+      render(
+        <CardDetailModal isOpen={true} onClose={vi.fn()} cardId="card-1" columnId="col-1" onNavigateCard={onNavigateCard} />
+      );
+
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+      expect(onNavigateCard).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' });
+      expect(onNavigateCard).toHaveBeenCalledWith('card-2', 'col-1');
+    });
   });
 
   describe('Move to', () => {

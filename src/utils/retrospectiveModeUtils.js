@@ -154,5 +154,9 @@ export const filterVisibleInteractionData = (itemData, userId, shouldHideOthersI
  * @param {boolean} shouldHideOthersInteractions - Whether to hide others' interactions
  * @returns {number}
  */
-export const getVisibleVotes = (itemData, userId, shouldHideOthersInteractions) =>
-  filterVisibleInteractionData(itemData, userId, shouldHideOthersInteractions)?.votes || 0;
+export const getVisibleVotes = (itemData, userId, shouldHideOthersInteractions) => {
+  if (!itemData) return 0;
+  if (!shouldHideOthersInteractions) return itemData.votes || 0;
+  const ownVote = userId ? itemData.voters?.[userId] : 0;
+  return ownVote ? Math.abs(ownVote) : 0;
+};
