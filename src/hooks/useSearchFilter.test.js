@@ -179,6 +179,70 @@ describe('useSearchFilter', () => {
     });
   });
 
+  describe('structured filters — others\' hidden votes, comments and reactions', () => {
+    const columns = {
+      a_col1: {
+        title: 'Cards',
+        cards: {
+          others: {
+            content: 'Others voted and commented',
+            createdBy: 'user2',
+            votes: 3,
+            voters: { user2: 1, user3: 2 },
+            comments: { c1: { content: 'Hidden', createdBy: 'user2' } },
+            reactions: { '👍': { count: 1, users: { user2: true } } },
+          },
+          mine: {
+            content: 'I voted and commented',
+            createdBy: 'user1',
+            votes: 1,
+            voters: { user1: 1 },
+            comments: { c2: { content: 'Mine', createdBy: 'user1' } },
+            reactions: { '🎉': { count: 1, users: { user1: true } } },
+          },
+          none: { content: 'Nothing here', createdBy: 'user2', votes: 0 },
+        },
+      },
+    };
+    const renderFiltered = (initialProps) => renderHook(
+      (props) => useSearchFilter(props),
+      { initialProps: { columns, userId: 'user1', ...initialProps } }
+    );
+    const matchesFor = (result, filterKey, value) => {
+      act(() => {
+        result.current.setFilterValue(filterKey, value);
+      });
+      const ids = [...result.current.matchingCardIds].sort();
+      act(() => {
+        result.current.clearFilters();
+      });
+      return ids;
+    };
+
+    it.each(['GROUPING', 'INTERACTIONS'])('only counts the user\'s own interactions during %s', (workflowPhase) => {
+      const { result } = renderFiltered({ retrospectiveMode: true, workflowPhase });
+      expect(matchesFor(result, 'votesPreset', 'has-votes')).toEqual(['mine']);
+      expect(matchesFor(result, 'votesPreset', 'no-votes')).toEqual(['none', 'others']);
+      expect(matchesFor(result, 'votesPreset', 'top')).toEqual(['mine']);
+      expect(matchesFor(result, 'hasComments', true)).toEqual(['mine']);
+      expect(matchesFor(result, 'hasComments', false)).toEqual(['none', 'others']);
+      expect(matchesFor(result, 'hasReactions', true)).toEqual(['mine']);
+      expect(matchesFor(result, 'hasReactions', false)).toEqual(['none', 'others']);
+    });
+
+    it.each([
+      ['in Discuss', { retrospectiveMode: true, workflowPhase: 'RESULTS' }],
+      ['outside a run', { retrospectiveMode: false, workflowPhase: 'CREATION' }],
+    ])('counts everyone\'s interactions %s', (_label, props) => {
+      const { result } = renderFiltered(props);
+      expect(matchesFor(result, 'votesPreset', 'has-votes')).toEqual(['mine', 'others']);
+      expect(matchesFor(result, 'votesPreset', 'no-votes')).toEqual(['none']);
+      expect(matchesFor(result, 'votesPreset', 'top')).toEqual(['others']);
+      expect(matchesFor(result, 'hasComments', true)).toEqual(['mine', 'others']);
+      expect(matchesFor(result, 'hasReactions', true)).toEqual(['mine', 'others']);
+    });
+  });
+
   describe('matchingGroupIds', () => {
     it('should return empty set when no search is active', () => {
       const { result } = renderHook(() => useSearchFilter(mockProps));

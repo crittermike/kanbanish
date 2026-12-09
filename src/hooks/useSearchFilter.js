@@ -133,6 +133,10 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
     return false;
   }, []);
 
+  // Until Discuss, other people's votes, comments and reactions are hidden, so search and filters
+  // must only see what the card shows the current user
+  const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
+
   // Compute the maximum vote count across all cards (for "top" votes filter)
   const maxVotes = useMemo(() => {
     let max = 0;
@@ -140,12 +144,12 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
     for (const columnData of Object.values(columns)) {
       if (!columnData.cards) continue;
       for (const cardData of Object.values(columnData.cards)) {
-        const v = cardData.votes || 0;
+        const v = filterVisibleInteractionData(cardData, userId, hideOthersInteractions).votes || 0;
         if (v > max) max = v;
       }
     }
     return max;
-  }, [columns]);
+  }, [columns, userId, hideOthersInteractions]);
 
   // Check if a card matches all structured filters (AND across categories)
   const cardMatchesFilters = useCallback((cardData, currentFilters, uid) => {
@@ -224,8 +228,6 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
     const query = searchQuery.trim();
     // While other people's cards are hidden, text search must not reveal what they contain
     const cardsHidden = shouldObfuscateCards(workflowPhase, retrospectiveMode);
-    // Search only the comments the card shows, so hidden comments from others can't be probed
-    const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
 
     for (const [_columnId, columnData] of Object.entries(columns)) {
       if (!columnData.cards) continue;
@@ -233,11 +235,9 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
       for (const [cardId, cardData] of Object.entries(columnData.cards)) {
         total++;
         const isHiddenFromUser = cardsHidden && (!userId || cardData.createdBy !== userId);
-        const textMatch = !query || (!isHiddenFromUser && cardMatchesSearch(
-          filterVisibleInteractionData(cardData, userId, hideOthersInteractions),
-          query
-        ));
-        const filterMatch = !hasActiveFilters || cardMatchesFilters(cardData, filters, userId);
+        const visibleCardData = filterVisibleInteractionData(cardData, userId, hideOthersInteractions);
+        const textMatch = !query || (!isHiddenFromUser && cardMatchesSearch(visibleCardData, query));
+        const filterMatch = !hasActiveFilters || cardMatchesFilters(visibleCardData, filters, userId);
         if (!isFiltering || (textMatch && filterMatch)) {
           matching.add(cardId);
         }
@@ -245,7 +245,7 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
     }
 
     return { matchingCardIds: matching, totalCards: total, matchingCount: matching.size };
-  }, [columns, isFiltering, hasActiveFilters, cardMatchesSearch, cardMatchesFilters, searchQuery, filters, userId, retrospectiveMode, workflowPhase]);
+  }, [columns, isFiltering, hasActiveFilters, cardMatchesSearch, cardMatchesFilters, searchQuery, filters, userId, retrospectiveMode, workflowPhase, hideOthersInteractions]);
 
   // Also compute matching group IDs — a group matches if ANY card inside it matches
   const matchingGroupIds = useMemo(() => {
