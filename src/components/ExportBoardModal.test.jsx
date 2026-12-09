@@ -657,9 +657,142 @@ describe('ExportBoardModal - hidden cards during Add', () => {
       const content = exportIn(formatName);
       expect(content).toContain('My own card');
       expect(content).toContain('Secret card from someone else');
-      expect(content).toContain('Secret comment');
+      expect(content).not.toContain('Secret comment');
       expect(content).toContain('Secret grouped card');
       expect(content).toContain('Secret group');
     });
+  });
+});
+
+describe('ExportBoardModal - hidden interactions before Discuss', () => {
+  const mockProps = { isOpen: true, onClose: vi.fn() };
+  const formats = [/markdown/i, /plain text/i, /csv/i, /json/i];
+  const interactionsContext = phase => ({
+    boardTitle: 'Test Board',
+    user: { uid: 'me' },
+    retrospectiveMode: true,
+    workflowPhase: phase,
+    columns: {
+      column1: {
+        title: 'To Do',
+        cards: {
+          solo: {
+            content: 'Solo card',
+            votes: 7,
+            voters: { me: 1, other: 6 },
+            createdBy: 'other',
+            comments: {
+              c1: { content: 'My note', createdBy: 'me' },
+              c2: { content: 'Their hidden note', createdBy: 'other' }
+            },
+            reactions: {
+              '👍': { count: 1, users: { me: true } },
+              '🙈': { count: 4, users: { other: true } }
+            }
+          },
+          grouped: {
+            content: 'Grouped card',
+            votes: 9,
+            voters: { other: 9 },
+            createdBy: 'other',
+            groupId: 'g1',
+            comments: { c3: { content: 'Hidden grouped comment', createdBy: 'other' } }
+          }
+        },
+        groups: {
+          g1: {
+            name: 'Visible group',
+            votes: 11,
+            voters: { other: 11 },
+            cardIds: ['grouped'],
+            comments: { gc: { content: 'Hidden group comment', createdBy: 'other' } },
+            reactions: { '🎯': { count: 2, users: { other: true } } }
+          }
+        }
+      }
+    }
+  });
+
+  const exportIn = formatName => {
+    fireEvent.click(screen.getByRole('radio', { name: formatName }));
+    return screen.getByRole('textbox').value;
+  };
+
+  afterEach(() => {
+    boardContext = mockBoardContext;
+  });
+
+  test('exports only the current user\'s votes, comments and reactions during Vote', () => {
+    boardContext = interactionsContext('INTERACTIONS');
+    render(<ExportBoardModal {...mockProps} />);
+
+    formats.forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toContain('Solo card');
+      expect(content).toContain('Visible group');
+      expect(content).toContain('My note');
+      expect(content).toContain('👍');
+      expect(content).not.toContain('Their hidden note');
+      expect(content).not.toContain('Hidden grouped comment');
+      expect(content).not.toContain('Hidden group comment');
+      expect(content).not.toContain('🙈');
+      expect(content).not.toContain('🎯');
+    });
+
+    [/markdown/i, /plain text/i].forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toContain('Solo card (1 votes)');
+      expect(content).toMatch(/📁 Visible group \n/);
+      expect(content).toMatch(/Grouped card(\*\*)? \n/);
+      expect(content).not.toMatch(/\((7|9|11) votes\)/);
+    });
+
+    expect(exportIn(/csv/i).split('\n')).toEqual([
+      'Column,Group,Card,Votes,Tags,Comments,Reactions',
+      'To Do,Visible group,Grouped card,0,,,',
+      'To Do,,Solo card,1,,My note,👍 (1)'
+    ]);
+
+    const json = JSON.parse(exportIn(/json/i));
+    const column = json.columns[0];
+    expect(column.cards[0].votes).toBe(1);
+    expect(column.groups[0].votes).toBe(0);
+    expect(column.groups[0].cards[0].votes).toBe(0);
+  });
+
+  test('keeps the sign of the current user\'s downvote during Vote', () => {
+    const context = interactionsContext('INTERACTIONS');
+    context.columns.column1.cards.solo.voters = { me: -1, other: 6 };
+    context.columns.column1.groups.g1.voters = { me: -1, other: 11 };
+    boardContext = context;
+    render(<ExportBoardModal {...mockProps} />);
+
+    expect(exportIn(/markdown/i)).toContain('(-1 votes)');
+    expect(exportIn(/plain text/i)).toContain('(-1 votes)');
+    expect(exportIn(/csv/i)).toContain('To Do,Visible group,,-1,,,');
+
+    const json = JSON.parse(exportIn(/json/i));
+    expect(json.columns[0].cards[0].votes).toBe(-1);
+    expect(json.columns[0].groups[0].votes).toBe(-1);
+  });
+
+  test.each(['RESULTS', 'POLL', 'POLL_RESULTS'])('exports everyone\'s votes, comments and reactions during %s', phase => {
+    boardContext = interactionsContext(phase);
+    render(<ExportBoardModal {...mockProps} />);
+
+    formats.forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toContain('Their hidden note');
+      expect(content).toContain('Hidden grouped comment');
+      expect(content).toContain('Hidden group comment');
+      expect(content).toContain('🙈');
+      expect(content).toContain('🎯');
+    });
+
+    const json = JSON.parse(exportIn(/json/i));
+    const column = json.columns[0];
+    expect(column.cards[0].votes).toBe(7);
+    expect(column.groups[0].votes).toBe(11);
+    expect(column.groups[0].cards[0].votes).toBe(9);
   });
 });
