@@ -157,6 +157,32 @@ describe('ResultsView', () => {
     expect(navigateResults).not.toHaveBeenCalled();
   });
 
+  it('shows the last item with working navigation when the index is past the end', () => {
+    const navigateResults = vi.fn();
+    useBoardContext.mockReturnValue({ ...baseContext, resultsViewIndex: 5, navigateResults, goToResult: vi.fn() });
+
+    render(<ResultsView onExpandCard={vi.fn()} />);
+
+    expect(screen.queryByText('Invalid result index.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cluster' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Item 2 of 2/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled();
+
+    const previous = screen.getByRole('button', { name: /Previous/ });
+    expect(previous).toBeEnabled();
+    fireEvent.click(previous);
+    expect(navigateResults).toHaveBeenCalledWith('prev');
+  });
+
+  it('keeps the empty state when there are no items, whatever the index', () => {
+    useBoardContext.mockReturnValue({ ...baseContext, resultsViewIndex: 3, getSortedItemsForResults: () => [] });
+
+    render(<ResultsView onExpandCard={vi.fn()} />);
+
+    expect(screen.getByText('No cards or groups to display in results.')).toBeInTheDocument();
+    expect(screen.queryByText('Invalid result index.')).not.toBeInTheDocument();
+  });
+
   describe('jump list', () => {
     const openList = () => {
       fireEvent.click(screen.getByRole('button', { name: /Item 1 of 2/ }));

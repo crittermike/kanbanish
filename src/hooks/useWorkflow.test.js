@@ -279,6 +279,48 @@ describe('useWorkflow', () => {
     });
   });
 
+  describe('navigateResults with an out-of-range index', () => {
+    const threeCards = {
+      col1: {
+        cards: {
+          card1: { content: 'Card 1', votes: 5 },
+          card2: { content: 'Card 2', votes: 3 },
+          card3: { content: 'Card 3', votes: 1 }
+        }
+      }
+    };
+
+    it('steps back from the last item when the index is past the end', () => {
+      mockProps = createMockProps({
+        workflowPhase: WORKFLOW_PHASES.RESULTS,
+        resultsViewIndex: 5,
+        columns: threeCards
+      });
+      const { result } = renderHook(() => useWorkflow(mockProps));
+
+      act(() => {
+        result.current.navigateResults('prev');
+      });
+
+      expect(mockProps.updateBoardSettings).toHaveBeenCalledWith({ resultsViewIndex: 1 });
+    });
+
+    it('settles on the last item when moving next from past the end', () => {
+      mockProps = createMockProps({
+        workflowPhase: WORKFLOW_PHASES.RESULTS,
+        resultsViewIndex: 5,
+        columns: threeCards
+      });
+      const { result } = renderHook(() => useWorkflow(mockProps));
+
+      act(() => {
+        result.current.navigateResults('next');
+      });
+
+      expect(mockProps.updateBoardSettings).toHaveBeenCalledWith({ resultsViewIndex: 2 });
+    });
+  });
+
   describe('goToResult', () => {
     const threeCards = {
       col1: {
