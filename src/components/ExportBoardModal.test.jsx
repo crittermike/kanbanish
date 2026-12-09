@@ -616,6 +616,39 @@ describe('ExportBoardModal - hidden cards during Add', () => {
     });
   });
 
+  test('redacts a group during Add after someone else\'s card was moved out of it', () => {
+    boardContext = {
+      ...hiddenBoardContext,
+      columns: {
+        column1: {
+          title: 'To Do',
+          cards: {
+            mineGrouped: { content: 'My grouped card', votes: 0, createdBy: 'me', groupId: 'g3' },
+            theirsMovedOut: { content: 'Moved out card', votes: 0, createdBy: 'other' }
+          },
+          groups: {
+            g3: {
+              name: 'Moved out card',
+              votes: 2,
+              cardIds: ['mineGrouped'],
+              comments: { gc1: { content: 'Leftover group comment' } },
+              reactions: { '🔥': { count: 1, users: { other: true } } }
+            }
+          }
+        }
+      }
+    };
+    render(<ExportBoardModal {...mockProps} />);
+
+    formats.forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toContain('My grouped card');
+      expect(content).not.toContain('Moved out card');
+      expect(content).not.toContain('Leftover group comment');
+      expect(content).not.toContain('🔥');
+    });
+  });
+
   test('includes every card once cards are revealed', () => {
     boardContext = { ...hiddenBoardContext, workflowPhase: 'GROUPING' };
     render(<ExportBoardModal {...mockProps} />);

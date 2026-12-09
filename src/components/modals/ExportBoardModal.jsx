@@ -72,12 +72,9 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
             return;
           }
 
-          // A group holding someone else's hidden card keeps only the user's cards: its name,
-          // votes, comments and reactions could reveal the hidden card, so leave them out
-          const redactGroup = hideOthersCards && group.cardIds.some(cardId => {
-            const card = column.cards?.[cardId];
-            return card && isCardHidden(card);
-          });
+          // Group name, votes, comments and reactions can describe hidden cards, including ones
+          // since moved out of the group, so leave them out for every group while cards are hidden
+          const redactGroup = hideOthersCards;
 
           const processedGroup = {
             name: redactGroup ? 'Unnamed Group' : group.name,
