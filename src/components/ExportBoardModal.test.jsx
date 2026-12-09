@@ -530,3 +530,70 @@ describe('ExportBoardModal - download', () => {
     document.createElement.mockRestore();
   });
 });
+
+describe('ExportBoardModal - hidden cards during Add', () => {
+  const mockProps = { isOpen: true, onClose: vi.fn() };
+  const hiddenBoardContext = {
+    boardTitle: 'Test Board',
+    user: { uid: 'me' },
+    retrospectiveMode: true,
+    workflowPhase: 'CREATION',
+    columns: {
+      column1: {
+        title: 'To Do',
+        cards: {
+          mine: { content: 'My own card', votes: 0, createdBy: 'me' },
+          theirs: {
+            content: 'Secret card from someone else',
+            votes: 0,
+            createdBy: 'other',
+            comments: { c1: { content: 'Secret comment' } }
+          },
+          theirsGrouped: { content: 'Secret grouped card', votes: 0, createdBy: 'other', groupId: 'g1' }
+        },
+        groups: {
+          g1: { name: 'Secret group', votes: 0, cardIds: ['theirsGrouped'] }
+        }
+      }
+    }
+  };
+
+  const formats = [/markdown/i, /plain text/i, /csv/i, /json/i];
+
+  const exportIn = formatName => {
+    fireEvent.click(screen.getByRole('radio', { name: formatName }));
+    return screen.getByRole('textbox').value;
+  };
+
+  afterEach(() => {
+    boardContext = mockBoardContext;
+  });
+
+  test('leaves out other users\' cards in every format during Add', () => {
+    boardContext = hiddenBoardContext;
+    render(<ExportBoardModal {...mockProps} />);
+
+    formats.forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toContain('My own card');
+      expect(content).not.toContain('Secret card from someone else');
+      expect(content).not.toContain('Secret comment');
+      expect(content).not.toContain('Secret grouped card');
+      expect(content).not.toContain('Secret group');
+    });
+  });
+
+  test('includes every card once cards are revealed', () => {
+    boardContext = { ...hiddenBoardContext, workflowPhase: 'GROUPING' };
+    render(<ExportBoardModal {...mockProps} />);
+
+    formats.forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toContain('My own card');
+      expect(content).toContain('Secret card from someone else');
+      expect(content).toContain('Secret comment');
+      expect(content).toContain('Secret grouped card');
+      expect(content).toContain('Secret group');
+    });
+  });
+});

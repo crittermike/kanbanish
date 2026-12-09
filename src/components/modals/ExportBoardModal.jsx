@@ -3,6 +3,7 @@ import { Clipboard, Download, FileText, AlignLeft, Grid, Code } from 'react-feat
 import { useBoardContext, DEFAULT_BOARD_TITLE } from '../../context/BoardContext';
 import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { shouldObfuscateCards } from '../../utils/workflowUtils';
 
 const FORMAT_OPTIONS = [
   { value: 'markdown', label: 'Markdown', icon: FileText, ext: '.md' },
@@ -14,7 +15,7 @@ const FORMAT_OPTIONS = [
 const ExportBoardModal = ({ isOpen, onClose }) => {
   const [format, setFormat] = useState('markdown');
   const [exportedContent, setExportedContent] = useState('');
-  const { boardTitle, columns } = useBoardContext();
+  const { boardTitle, columns, user, workflowPhase, retrospectiveMode } = useBoardContext();
   const { showNotification } = useNotification();
   const modalRef = useRef(null);
   useFocusTrap(modalRef, isOpen, { onClose });
@@ -38,6 +39,10 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       return a[0].localeCompare(b[0]);
     });
 
+    // While cards are hidden (Add step), leave out cards the current user didn't create
+    const hideOthersCards = shouldObfuscateCards(workflowPhase, retrospectiveMode);
+    const isCardHidden = card => hideOthersCards && card.createdBy !== user?.uid;
+
     // Process each column
     sortedColumns.forEach(([_columnId, column]) => {
       if (!column) {
@@ -57,6 +62,13 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       if (column.groups) {
         Object.entries(column.groups).forEach(([_groupId, group]) => {
           if (!group || !group.cardIds) {
+            return;
+          }
+
+          if (hideOthersCards && !group.cardIds.some(cardId => {
+            const card = column.cards?.[cardId];
+            return card && !isCardHidden(card);
+          })) {
             return;
           }
 
@@ -93,7 +105,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           // Process cards in this group
           group.cardIds.forEach(cardId => {
             const card = column.cards?.[cardId];
-            if (card) {
+            if (card && !isCardHidden(card)) {
               const processedCard = {
                 content: card.content,
                 votes: card.votes || 0,
@@ -137,7 +149,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       if (column.cards) {
         Object.entries(column.cards).forEach(([_cardId, card]) => {
           // Only include cards that are not in any group
-          if (!card.groupId) {
+          if (!card.groupId && !isCardHidden(card)) {
             const processedCard = {
               content: card.content,
               votes: card.votes || 0,
@@ -182,7 +194,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     });
 
     return boardData;
-  }, [columns, boardTitle]);
+  }, [columns, boardTitle, user, workflowPhase, retrospectiveMode]);
 
   const generateMarkdownExport = useCallback(() => {
     const boardData = getBoardStructure();
