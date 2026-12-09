@@ -225,8 +225,10 @@ const ResultsView = ({ onExpandCard = null }) => {
   }
 
   const sortedItems = getSortedItemsForResults();
-  const currentItem = sortedItems[resultsViewIndex];
   const totalItems = sortedItems.length;
+  // The shared index can outlive a shrinking item list; show the last item instead of getting stuck
+  const currentIndex = Math.max(0, Math.min(resultsViewIndex, totalItems - 1));
+  const currentItem = sortedItems[currentIndex];
 
   if (totalItems === 0) {
     return (
@@ -276,7 +278,7 @@ const ResultsView = ({ onExpandCard = null }) => {
         <button
           className="btn navigation-btn"
           onClick={() => navigateResults('prev')}
-          disabled={resultsViewIndex === 0}
+          disabled={currentIndex === 0}
           title="Previous result (←)"
         >
           <ChevronLeft size={20} />
@@ -285,14 +287,14 @@ const ResultsView = ({ onExpandCard = null }) => {
 
         <ResultsJumpList
           items={sortedItems}
-          currentIndex={resultsViewIndex}
+          currentIndex={currentIndex}
           onSelect={goToResult}
         />
 
         <button
           className="btn navigation-btn"
           onClick={() => navigateResults('next')}
-          disabled={resultsViewIndex === totalItems - 1}
+          disabled={currentIndex === totalItems - 1}
           title="Next result (→)"
         >
           Next

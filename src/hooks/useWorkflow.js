@@ -147,11 +147,16 @@ export const useWorkflow = ({
     const sortedItems = getSortedItemsForResults();
     const maxIndex = sortedItems.length - 1;
 
-    let newIndex = resultsViewIndex;
-    if (direction === 'next' && resultsViewIndex < maxIndex) {
-      newIndex = resultsViewIndex + 1;
-    } else if (direction === 'prev' && resultsViewIndex > 0) {
-      newIndex = resultsViewIndex - 1;
+    // The item list can shrink during Discuss (e.g. undoing an ungroup), so step from a valid index
+    const baseIndex = maxIndex >= 0
+      ? Math.max(0, Math.min(resultsViewIndex, maxIndex))
+      : resultsViewIndex;
+
+    let newIndex = baseIndex;
+    if (direction === 'next' && baseIndex < maxIndex) {
+      newIndex = baseIndex + 1;
+    } else if (direction === 'prev' && baseIndex > 0) {
+      newIndex = baseIndex - 1;
     }
 
     updateBoardSettings({ resultsViewIndex: newIndex });
