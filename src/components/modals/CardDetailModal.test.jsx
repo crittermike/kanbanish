@@ -479,6 +479,60 @@ describe('CardDetailModal', () => {
       expect(context.moveCard).not.toHaveBeenCalled();
     });
 
+    it('keeps focus on Group with… when grouping leaves no other targets', async () => {
+      const columns = {
+        ...groupingColumns,
+        'col-1': {
+          title: 'Went well',
+          cards: {
+            'card-1': { content: 'First card', createdBy: 'user-1', created: 1 },
+            'card-2': { content: 'Second card', createdBy: 'user-2', created: 2 }
+          }
+        }
+      };
+      const context = groupingContext({ columns });
+      useBoardContext.mockReturnValue(context);
+      const { rerender } = renderModal();
+
+      openGroupMenu();
+      fireEvent.click(screen.getByRole('button', { name: 'Second card' }));
+      await waitFor(() => expect(context.createCardGroup).toHaveBeenCalled());
+
+      useBoardContext.mockReturnValue(groupingContext({
+        columns: {
+          ...columns,
+          'col-1': {
+            ...columns['col-1'],
+            cards: {
+              'card-1': { ...columns['col-1'].cards['card-1'], groupId: 'new-group' },
+              'card-2': { ...columns['col-1'].cards['card-2'], groupId: 'new-group' }
+            },
+            groups: { 'new-group': { name: 'Second card', created: 2, cardIds: ['card-1', 'card-2'] } }
+          }
+        }
+      }));
+      rerender(
+        <CardDetailModal
+          isOpen={true}
+          onClose={vi.fn()}
+          cardId="card-1"
+          columnId="col-1"
+          onNavigateCard={vi.fn()}
+          cardList={[
+            { cardId: 'card-1', columnId: 'col-1' },
+            { cardId: 'card-2', columnId: 'col-1' }
+          ]}
+          contextLabel="Discuss"
+        />
+      );
+
+      const button = getGroupButton();
+      expect(button).toHaveFocus();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(button);
+      expect(screen.queryByRole('list', { name: /group card with/i })).not.toBeInTheDocument();
+    });
+
     it('supports arrow keys and closes only the list on Escape, restoring focus', () => {
       const onNavigateCard = vi.fn();
       useBoardContext.mockReturnValue(groupingContext());

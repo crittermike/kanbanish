@@ -294,6 +294,13 @@ function Card({
     }
   };
 
+  // Cards are drop targets during Group, so keyboard users need their own way into the details
+  const showDetailsOpener = canDropOnCard && !isEditing && !!onExpandCard;
+  const handleDetailsOpenerClick = e => {
+    e.stopPropagation();
+    onExpandCard(cardId, columnId);
+  };
+
   // Combine drag and drop refs
   const combinedRef = element => {
     cardElementRef.current = element;
@@ -375,6 +382,16 @@ function Card({
         />
       ) : (
         <>
+          {showDetailsOpener && (
+            <button
+              type="button"
+              className="card-details-opener"
+              aria-label="Open card details"
+              onClick={handleDetailsOpenerClick}
+            >
+              Open details
+            </button>
+          )}
           <div className="card-main">
             {votesVisible && (
               <VotingControls

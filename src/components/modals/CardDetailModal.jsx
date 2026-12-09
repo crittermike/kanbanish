@@ -448,7 +448,7 @@ const CardDetailModal = ({
 
   const toggleGroupMenu = useCallback((e) => {
     e.stopPropagation();
-    if (!canGroupCard) return;
+    if (!canGroupCard || groupTargets.length === 0) return;
     if (showGroupMenu) {
       setShowGroupMenu(false);
       return;
@@ -459,7 +459,7 @@ const CardDetailModal = ({
     setShowColorPicker(false);
     setShowTagPicker(false);
     setShowEmojiPicker(false);
-  }, [canGroupCard, setShowEmojiPicker, showGroupMenu]);
+  }, [canGroupCard, groupTargets.length, setShowEmojiPicker, showGroupMenu]);
 
   // Tab is left alone so the dialog's focus trap keeps handling it
   const handleSidebarMenuKeyDown = useCallback((e, menuRef, buttonRef, closeMenu) => {
@@ -857,7 +857,8 @@ const CardDetailModal = ({
                   className="card-detail-sidebar-menu-item"
                   onClick={toggleGroupMenu}
                   ref={groupButtonRef}
-                  disabled={groupTargets.length === 0}
+                  // aria-disabled keeps focus here when grouping leaves no targets
+                  aria-disabled={groupTargets.length === 0 || undefined}
                   title={groupTargets.length === 0 ? 'No other cards or groups in this column' : undefined}
                   aria-expanded={showGroupMenu}
                   aria-controls={showGroupMenu ? 'card-detail-group-list' : undefined}

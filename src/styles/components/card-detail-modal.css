@@ -510,11 +510,12 @@
   text-align: left;
 }
 
-.card-detail-sidebar-menu-item:hover:not(:disabled) {
+.card-detail-sidebar-menu-item:hover:not(:disabled):not([aria-disabled="true"]) {
   color: var(--accent);
 }
 
-.card-detail-sidebar-menu-item:disabled {
+.card-detail-sidebar-menu-item:disabled,
+.card-detail-sidebar-menu-item[aria-disabled="true"] {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -524,7 +525,7 @@
   flex-shrink: 0;
 }
 
-.card-detail-sidebar-menu-item:hover:not(:disabled) svg {
+.card-detail-sidebar-menu-item:hover:not(:disabled):not([aria-disabled="true"]) svg {
   color: var(--accent);
 }
 
