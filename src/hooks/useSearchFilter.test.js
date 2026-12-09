@@ -136,6 +136,34 @@ describe('useSearchFilter', () => {
       expect(result.current.matchingCardIds.size).toBe(1);
     });
 
+    it('does not match other people\'s comments on the user\'s own card during Add', () => {
+      const columns = {
+        a_col1: {
+          title: 'Good stuff',
+          cards: {
+            card1: {
+              content: 'Great teamwork',
+              createdBy: 'user1',
+              comments: {
+                c1: { content: 'Secret feedback', createdBy: 'user2' },
+                c2: { content: 'My own note', createdBy: 'user1' },
+              },
+            },
+          },
+        },
+      };
+      const { result } = renderWithPhase({ columns, userId: 'user1', retrospectiveMode: true, workflowPhase: 'CREATION' });
+      act(() => {
+        result.current.setSearchQuery('Secret');
+      });
+      expect(result.current.matchingCardIds.has('card1')).toBe(false);
+
+      act(() => {
+        result.current.setSearchQuery('own note');
+      });
+      expect(result.current.matchingCardIds.has('card1')).toBe(true);
+    });
+
     it('matches hidden cards again once they are revealed', () => {
       const { result, rerender } = renderWithPhase({ ...mockProps, userId: 'user1', retrospectiveMode: true, workflowPhase: 'CREATION' });
       act(() => {

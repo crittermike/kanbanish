@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { shouldObfuscateCards } from '../utils/workflowUtils';
+import { filterVisibleInteractionData } from '../utils/retrospectiveModeUtils';
+import { areOthersInteractionsVisible, shouldObfuscateCards } from '../utils/workflowUtils';
 
 /**
  * Default structured filter state.
@@ -176,6 +177,8 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
     const query = searchQuery.trim();
     // While other people's cards are hidden, text search must not reveal what they contain
     const cardsHidden = shouldObfuscateCards(workflowPhase, retrospectiveMode);
+    // Search only the comments the card shows, so hidden comments from others can't be probed
+    const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
 
     for (const [_columnId, columnData] of Object.entries(columns)) {
       if (!columnData.cards) continue;
@@ -183,7 +186,10 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
       for (const [cardId, cardData] of Object.entries(columnData.cards)) {
         total++;
         const isHiddenFromUser = cardsHidden && (!userId || cardData.createdBy !== userId);
-        const textMatch = !query || (!isHiddenFromUser && cardMatchesSearch(cardData, query));
+        const textMatch = !query || (!isHiddenFromUser && cardMatchesSearch(
+          filterVisibleInteractionData(cardData, userId, hideOthersInteractions),
+          query
+        ));
         const filterMatch = !hasActiveFilters || cardMatchesFilters(cardData, filters, userId);
         if (!isFiltering || (textMatch && filterMatch)) {
           matching.add(cardId);
