@@ -72,16 +72,23 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
             return;
           }
 
+          // A group holding someone else's hidden card keeps only the user's cards: its name,
+          // votes, comments and reactions could reveal the hidden card, so leave them out
+          const redactGroup = hideOthersCards && group.cardIds.some(cardId => {
+            const card = column.cards?.[cardId];
+            return card && isCardHidden(card);
+          });
+
           const processedGroup = {
-            name: group.name,
-            votes: group.votes || 0,
+            name: redactGroup ? 'Unnamed Group' : group.name,
+            votes: redactGroup ? 0 : group.votes || 0,
             comments: [],
             reactions: [],
             cards: []
           };
 
           // Process group comments
-          if (group.comments && Object.keys(group.comments).length > 0) {
+          if (!redactGroup && group.comments && Object.keys(group.comments).length > 0) {
             Object.entries(group.comments).forEach(([_commentId, comment]) => {
               if (comment && comment.content) {
                 processedGroup.comments.push(comment.content);
@@ -90,7 +97,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           }
 
           // Process group reactions
-          if (group.reactions && Object.keys(group.reactions).length > 0) {
+          if (!redactGroup && group.reactions && Object.keys(group.reactions).length > 0) {
             const validReactions = Object.entries(group.reactions)
               .filter(([_emoji, reactionData]) => (reactionData?.count || 0) > 0);
 

@@ -583,6 +583,39 @@ describe('ExportBoardModal - hidden cards during Add', () => {
     });
   });
 
+  test('keeps the user\'s cards in a mixed-author group but redacts the group during Add', () => {
+    boardContext = {
+      ...hiddenBoardContext,
+      columns: {
+        column1: {
+          title: 'To Do',
+          cards: {
+            mineGrouped: { content: 'My grouped card', votes: 0, createdBy: 'me', groupId: 'g2' },
+            theirsInMixed: { content: 'Hidden mixed card', votes: 0, createdBy: 'other', groupId: 'g2' }
+          },
+          groups: {
+            g2: {
+              name: 'Hidden mixed card',
+              votes: 3,
+              cardIds: ['theirsInMixed', 'mineGrouped'],
+              comments: { gc1: { content: 'Mixed group comment' } },
+              reactions: { '🔥': { count: 2, users: { other: true } } }
+            }
+          }
+        }
+      }
+    };
+    render(<ExportBoardModal {...mockProps} />);
+
+    formats.forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toContain('My grouped card');
+      expect(content).not.toContain('Hidden mixed card');
+      expect(content).not.toContain('Mixed group comment');
+      expect(content).not.toContain('🔥');
+    });
+  });
+
   test('includes every card once cards are revealed', () => {
     boardContext = { ...hiddenBoardContext, workflowPhase: 'GROUPING' };
     render(<ExportBoardModal {...mockProps} />);
