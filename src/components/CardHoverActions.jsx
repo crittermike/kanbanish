@@ -21,9 +21,12 @@ const CardHoverActions = React.memo(({
   showEmojiAction = true,
   showCommentAction = true,
   onEdit,
+  emojiButtonRef: externalEmojiButtonRef,
+  emojiPickerRef,
   children
 }) => {
-  const emojiButtonRef = useRef(null);
+  const ownEmojiButtonRef = useRef(null);
+  const emojiButtonRef = externalEmojiButtonRef || ownEmojiButtonRef;
 
   const useReactionDisabledStyling = shouldUseDisabledStyling(reactionDisabled, reactionDisabledReason);
   const hideReactionAction = !showEmojiAction || shouldHideFeature(reactionDisabledReason);
@@ -36,6 +39,7 @@ const CardHoverActions = React.memo(({
           onEmojiSelect={addReaction}
           onClose={() => setShowEmojiPicker(false)}
           hasUserReactedWithEmoji={hasUserReactedWithEmoji}
+          pickerRef={emojiPickerRef}
         />
       )}
 

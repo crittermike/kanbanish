@@ -28,8 +28,9 @@ export function useGroupOperations({
   const [newComment, setNewComment] = useState('');
   const [emojiPickerPosition, setEmojiPickerPosition] = useState({ top: 0, left: 0 });
   
-  // Ref for emoji button positioning
+  // This group's own Add reaction button and picker, so outside clicks are judged per group
   const emojiButtonRef = useRef(null);
+  const emojiPickerRef = useRef(null);
 
   // Check if interactions are disabled due to workflow phase
   const isReactionDisabled = useCallback(() => {
@@ -205,11 +206,12 @@ export function useGroupOperations({
     }
 
     const handleClickOutside = event => {
-      const pickerElement = document.querySelector('.emoji-picker');
-      if (pickerElement && !pickerElement.contains(event.target) &&
-          !event.target.closest('.emoji-action')) {
-        setShowEmojiPicker(false);
+      const pickerElement = emojiPickerRef.current;
+      const buttonElement = emojiButtonRef.current;
+      if (pickerElement?.contains(event.target) || buttonElement?.contains(event.target)) {
+        return;
       }
+      setShowEmojiPicker(false);
     };
 
     document.addEventListener('mousedown', handleClickOutside);
@@ -223,6 +225,7 @@ export function useGroupOperations({
     newComment,
     emojiPickerPosition,
     emojiButtonRef,
+    emojiPickerRef,
 
     // State setters
     setShowEmojiPicker,

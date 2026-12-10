@@ -7,7 +7,8 @@ const EmojiPicker = React.memo(({
   position,
   onEmojiSelect,
   onClose,
-  hasUserReactedWithEmoji
+  hasUserReactedWithEmoji,
+  pickerRef
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const { data, loading, error } = useEmojiData(true);
@@ -42,6 +43,7 @@ const EmojiPicker = React.memo(({
 
   return ReactDOM.createPortal(
     <div
+      ref={pickerRef}
       className="emoji-picker"
       onClick={e => e.stopPropagation()}
       onKeyDown={handleKeyDown}
