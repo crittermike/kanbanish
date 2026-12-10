@@ -300,6 +300,35 @@ describe('Dashboard Component', () => {
     expect(mockTogglePin).toHaveBeenCalledWith('board-1');
   });
 
+  test('opens a board tile with Enter or Space on the tile itself', async () => {
+    await renderRecentBoards([
+      { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned: false }
+    ]);
+
+    const tile = screen.getByText('Board One').closest('.dashboard-board-card');
+    expect(fireEvent.keyDown(tile, { key: 'Enter' })).toBe(false);
+    fireEvent.keyDown(tile, { key: ' ' });
+    expect(mockOnOpenBoard).toHaveBeenCalledTimes(2);
+    expect(mockOnOpenBoard).toHaveBeenCalledWith('board-1');
+  });
+
+  test.each([
+    ['recent', false, 'Pin board'],
+    ['recent', false, 'Remove board from list'],
+    ['pinned', true, 'Unpin board'],
+    ['pinned', true, 'Remove board from list']
+  ])('Enter/Space on a %s tile (pinned: %s) %s button does not open the board', async (_list, pinned, label) => {
+    await renderRecentBoards([
+      { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned }
+    ]);
+
+    const button = screen.getByLabelText(label);
+    // Not default-prevented, so the browser still activates the button.
+    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+    expect(fireEvent.keyDown(button, { key: ' ' })).toBe(true);
+    expect(mockOnOpenBoard).not.toHaveBeenCalled();
+  });
+
   test('opens template modal when All templates is clicked', () => {
     renderDashboard();
 
