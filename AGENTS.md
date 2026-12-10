@@ -88,6 +88,7 @@ src/
 │   ├── urlSettings.js           # parseBool(), parseUrlSettings()
 │   ├── linkify.js               # linkifyText() — URL detection in text
 │   ├── platform.js              # isMacPlatform() — shared Mac detection for shortcut handling/labels
+│   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
 │   ├── columnOrder.js           # sortColumnEntries(), getNextColumnOrder(), getMovedColumnOrders() — column display order
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── workflowUtils.js         # WORKFLOW_PHASES enum, phase permission checks

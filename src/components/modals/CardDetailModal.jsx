@@ -525,7 +525,7 @@ const CardDetailModal = ({
                     placeholder="Enter card content..."
                   />
                   <div className="card-detail-edit-actions">
-                    <button className="btn danger-btn" onClick={() => { deleteCard(); onClose(); }}>Delete</button>
+                    <button className="btn danger-btn" onClick={e => deleteCard(e, { onConfirm: onClose })}>Delete</button>
                     <button className="btn secondary-btn" onClick={handleEditCancel}>Cancel</button>
                     <button
                       className="btn success-btn"

@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import { ref, set, remove } from 'firebase/database';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
 import {
   areCommentsAllowed,
@@ -256,6 +256,66 @@ describe('useCardOperations', () => {
       });
 
       expect(result.current.isEditing).toBe(true);
+    });
+  });
+
+  describe('Delete Card', () => {
+    afterEach(() => {
+      window.confirm.mockRestore();
+    });
+
+    it('deletes after confirming when called without an event', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      let deleted;
+      await act(async () => {
+        deleted = await result.current.deleteCard();
+      });
+
+      expect(window.confirm).toHaveBeenCalledWith('Are you sure you want to delete this card?');
+      expect(remove).toHaveBeenCalledWith('mock-ref');
+      expect(mockShowNotification).toHaveBeenCalledWith('Card deleted', expect.objectContaining({ actionLabel: 'Undo' }));
+      expect(deleted).toBe(true);
+    });
+
+    it('keeps the card when the confirm is cancelled', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      let deleted;
+      await act(async () => {
+        deleted = await result.current.deleteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(remove).not.toHaveBeenCalled();
+      expect(deleted).toBe(false);
+    });
+
+    it('calls onConfirm before the write so callers do not wait on it', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      remove.mockReturnValueOnce(new Promise(() => {}));
+      const onConfirm = vi.fn();
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      act(() => {
+        result.current.deleteCard(undefined, { onConfirm });
+      });
+
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledWith('mock-ref');
+    });
+
+    it('does not call onConfirm when the confirm is cancelled', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const onConfirm = vi.fn();
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      await act(async () => {
+        await result.current.deleteCard(undefined, { onConfirm });
+      });
+
+      expect(onConfirm).not.toHaveBeenCalled();
     });
   });
 

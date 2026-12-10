@@ -3,6 +3,7 @@ import { Clipboard, Download, FileText, AlignLeft, Grid, Code } from 'react-feat
 import { useBoardContext, DEFAULT_BOARD_TITLE } from '../../context/BoardContext';
 import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { copyText } from '../../utils/clipboard';
 import { sortColumnEntries } from '../../utils/columnOrder';
 import { filterVisibleInteractionData } from '../../utils/retrospectiveModeUtils';
 import { shouldObfuscateCards, WORKFLOW_PHASES } from '../../utils/workflowUtils';
@@ -523,13 +524,13 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
    */
 
   const copyToClipboard = () => {
-    navigator.clipboard.writeText(exportedContent)
+    copyText(exportedContent)
       .then(() => {
         showNotification('Copied to clipboard');
         onClose();
       })
       .catch(() => {
-        // Could not copy text - silent fallback
+        showNotification('Couldn\'t copy to the clipboard — use Download instead');
       });
   };
 

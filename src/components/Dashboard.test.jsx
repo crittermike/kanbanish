@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi, describe, test, beforeEach, afterEach, expect } from 'vitest';
 import { useRecentBoards } from '../hooks/useRecentBoards';
 import { createBoardFromTemplate } from '../utils/boardUtils';
@@ -298,6 +299,49 @@ describe('Dashboard Component', () => {
     const pinBtn = screen.getByLabelText('Pin board');
     fireEvent.click(pinBtn);
     expect(mockTogglePin).toHaveBeenCalledWith('board-1');
+  });
+
+  test('opens a board tile with Enter or Space on the tile itself', async () => {
+    await renderRecentBoards([
+      { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned: false }
+    ]);
+
+    const tile = screen.getByText('Board One').closest('.dashboard-board-card');
+    expect(fireEvent.keyDown(tile, { key: 'Enter' })).toBe(false);
+    fireEvent.keyDown(tile, { key: ' ' });
+    expect(mockOnOpenBoard).toHaveBeenCalledTimes(2);
+    expect(mockOnOpenBoard).toHaveBeenCalledWith('board-1');
+  });
+
+  test.each([
+    ['recent', false, 'Pin board', '{enter}'],
+    ['recent', false, 'Pin board', '{space}'],
+    ['recent', false, 'Remove board from list', '{enter}'],
+    ['recent', false, 'Remove board from list', '{space}'],
+    ['pinned', true, 'Unpin board', '{enter}'],
+    ['pinned', true, 'Unpin board', '{space}'],
+    ['pinned', true, 'Remove board from list', '{enter}'],
+    ['pinned', true, 'Remove board from list', '{space}']
+  ])('%s tile (pinned: %s): %s activates with %s without opening the board', async (_list, pinned, label, key) => {
+    await renderRecentBoards([
+      { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned }
+    ]);
+    window.confirm = vi.fn().mockReturnValue(true);
+
+    const button = screen.getByLabelText(label);
+    button.focus();
+    // user-event only performs the native button click if keydown is not default-prevented.
+    userEvent.keyboard(key);
+
+    if (label === 'Remove board from list') {
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(mockRemoveBoard).toHaveBeenCalledTimes(1);
+      expect(mockRemoveBoard).toHaveBeenCalledWith('board-1');
+    } else {
+      expect(mockTogglePin).toHaveBeenCalledTimes(1);
+      expect(mockTogglePin).toHaveBeenCalledWith('board-1');
+    }
+    expect(mockOnOpenBoard).not.toHaveBeenCalled();
   });
 
   test('opens template modal when All templates is clicked', () => {

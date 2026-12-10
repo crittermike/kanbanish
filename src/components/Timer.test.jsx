@@ -100,11 +100,7 @@ describe('Timer Component', () => {
       const input = screen.getByLabelText('Custom timer duration in minutes');
       fireEvent.change(input, { target: { value: '7' } });
 
-      // Find the start button (Play icon button in custom section)
-      const customStartButtons = screen.getAllByRole('button');
-      // The custom start button has the primary-btn class
-      const startBtn = customStartButtons.find(btn => btn.classList.contains('timer-custom-start'));
-      fireEvent.click(startBtn);
+      fireEvent.click(screen.getByRole('button', { name: /start custom timer/i }));
 
       expect(mockStartTimer).toHaveBeenCalledWith(420);
     });
@@ -138,7 +134,7 @@ describe('Timer Component', () => {
       const input = screen.getByLabelText('Custom timer duration in minutes');
       fireEvent.change(input, { target: { value } });
 
-      expect(document.querySelector('.timer-custom-start')).toBeDisabled();
+      expect(screen.getByRole('button', { name: /start custom timer/i })).toBeDisabled();
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(mockStartTimer).not.toHaveBeenCalled();
       expect(input).toBeInTheDocument();
@@ -151,9 +147,17 @@ describe('Timer Component', () => {
       const input = screen.getByLabelText('Custom timer duration in minutes');
       fireEvent.change(input, { target: { value } });
 
-      expect(document.querySelector('.timer-custom-start')).toBeEnabled();
-      fireEvent.click(document.querySelector('.timer-custom-start'));
+      expect(screen.getByRole('button', { name: /start custom timer/i })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: /start custom timer/i }));
       expect(mockStartTimer).toHaveBeenCalledWith(seconds);
+    });
+
+    test('Set timer reports whether the setup popover is open', () => {
+      render(<Timer />);
+      const btn = screen.getByTitle('Set timer');
+      expect(btn).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(btn);
+      expect(btn).toHaveAttribute('aria-expanded', 'true');
     });
 
     test('closes setup when Escape is pressed', () => {
