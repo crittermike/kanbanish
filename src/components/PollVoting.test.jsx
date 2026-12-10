@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import PollVoting from './PollVoting';
@@ -38,11 +38,28 @@ describe('PollVoting Component', () => {
     expect(screen.getByText('Click on a star to submit your rating')).toBeInTheDocument();
   });
 
-  test('renders 5 star buttons', () => {
+  const getStar = rating => screen.getByRole('button', { name: new RegExp(`^${rating} out of 5`) });
+
+  test('renders 5 labelled star buttons in a group named by the question', () => {
     render(<PollVoting />);
 
-    const starButtons = screen.getAllByRole('button').filter(button => button.classList.contains('star-button'));
+    const group = screen.getByRole('group', { name: 'How useful was this?' });
+    const starButtons = within(group).getAllByRole('button');
     expect(starButtons).toHaveLength(5);
+    expect(starButtons[2]).toHaveAccessibleName('3 out of 5: Moderately effective');
+    starButtons.forEach(button => expect(button).toHaveAttribute('aria-pressed', 'false'));
+  });
+
+  test('marks only the chosen star as pressed', () => {
+    useBoardContext.mockReturnValue({
+      ...defaultMockContext,
+      userPollVote: 4
+    });
+
+    render(<PollVoting />);
+
+    [1, 2, 3, 5].forEach(rating => expect(getStar(rating)).toHaveAttribute('aria-pressed', 'false'));
+    expect(getStar(4)).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('toggles between your answer and the live results', () => {
@@ -57,8 +74,7 @@ describe('PollVoting Component', () => {
   test('submits vote when star is clicked', () => {
     render(<PollVoting />);
 
-    const starButtons = screen.getAllByRole('button');
-    fireEvent.click(starButtons[2]); // Click the 3rd star (rating 3)
+    fireEvent.click(getStar(3));
 
     expect(mockSubmitPollVote).toHaveBeenCalledWith(3);
   });
@@ -66,8 +82,7 @@ describe('PollVoting Component', () => {
   test('shows rating description on hover', () => {
     render(<PollVoting />);
 
-    const starButtons = screen.getAllByRole('button');
-    fireEvent.mouseEnter(starButtons[4]); // Hover over 5th star
+    fireEvent.mouseEnter(getStar(5));
 
     expect(screen.getByText('5/5')).toBeInTheDocument();
     expect(screen.getByText('Extremely effective')).toBeInTheDocument();
@@ -88,22 +103,19 @@ describe('PollVoting Component', () => {
   test('shows correct rating descriptions', () => {
     render(<PollVoting />);
 
-    const starButtons = screen.getAllByRole('button');
-
-    // Test each rating description
-    fireEvent.mouseEnter(starButtons[0]);
+    fireEvent.mouseEnter(getStar(1));
     expect(screen.getByText('Not effective at all')).toBeInTheDocument();
 
-    fireEvent.mouseEnter(starButtons[1]);
+    fireEvent.mouseEnter(getStar(2));
     expect(screen.getByText('Slightly effective')).toBeInTheDocument();
 
-    fireEvent.mouseEnter(starButtons[2]);
+    fireEvent.mouseEnter(getStar(3));
     expect(screen.getByText('Moderately effective')).toBeInTheDocument();
 
-    fireEvent.mouseEnter(starButtons[3]);
+    fireEvent.mouseEnter(getStar(4));
     expect(screen.getByText('Very effective')).toBeInTheDocument();
 
-    fireEvent.mouseEnter(starButtons[4]);
+    fireEvent.mouseEnter(getStar(5));
     expect(screen.getByText('Extremely effective')).toBeInTheDocument();
   });
 
@@ -115,8 +127,7 @@ describe('PollVoting Component', () => {
 
     render(<PollVoting />);
 
-    const starButtons = screen.getAllByRole('button');
-    fireEvent.click(starButtons[4]); // Change vote to 5 stars
+    fireEvent.click(getStar(5));
 
     expect(mockSubmitPollVote).toHaveBeenCalledWith(5);
   });
