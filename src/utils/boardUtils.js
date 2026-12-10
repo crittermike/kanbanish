@@ -1,5 +1,6 @@
 import { ref, set } from 'firebase/database';
 import { formatBoardDate } from './boardTitle';
+import { getMovedColumnOrders, getNextColumnOrder } from './columnOrder';
 import { database } from './firebase';
 import { generateId } from './ids';
 import { parseUrlSettings } from './urlSettings';
@@ -10,9 +11,10 @@ import { WORKFLOW_PHASES } from './workflowUtils';
  *
  * @param {string} boardId - The ID of the board
  * @param {string} title - The title of the column (default: 'New Column')
+ * @param {Object} [columns] - The board's current columns, used to place the new column last
  * @returns {Promise} - A promise that resolves when the column is added
  */
-export function addColumn(boardId, title = 'New Column') {
+export function addColumn(boardId, title = 'New Column', columns = {}) {
   if (!boardId) {
     return Promise.reject(new Error('Board ID is required'));
   }
@@ -20,7 +22,8 @@ export function addColumn(boardId, title = 'New Column') {
   const columnId = generateId();
   const columnData = {
     title,
-    cards: {}
+    cards: {},
+    order: getNextColumnOrder(columns)
   };
 
   // Create a direct reference to the column path
@@ -28,6 +31,28 @@ export function addColumn(boardId, title = 'New Column') {
 
   // Return the promise for the caller to handle notifications
   return set(columnRef, columnData);
+}
+
+/**
+ * Moves a column one step left or right by rewriting every column's `order`.
+ *
+ * @param {string} boardId - The ID of the board
+ * @param {Object} columns - The board's current columns
+ * @param {string} columnId - The column to move
+ * @param {'left'|'right'} direction - Which way to move it
+ * @returns {Promise} - Resolves when all orders are written; rejects if the move isn't possible
+ */
+export function moveColumn(boardId, columns, columnId, direction) {
+  if (!boardId) {
+    return Promise.reject(new Error('Board ID is required'));
+  }
+  const orders = getMovedColumnOrders(columns, columnId, direction);
+  if (!orders) {
+    return Promise.reject(new Error('Column cannot be moved'));
+  }
+  return Promise.all(Object.entries(orders).map(([id, order]) =>
+    set(ref(database, `boards/${boardId}/columns/${id}/order`), order)
+  ));
 }
 
 /**

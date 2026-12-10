@@ -40,6 +40,22 @@ test.describe('Board', () => {
     await expect(allowVoting).toHaveAttribute('aria-checked', 'true');
   });
 
+  test('moving a column reorders it for everyone', async ({ page, viewer }) => {
+    await createBoard(page);
+    await viewer.goto(page.url());
+    await expect(viewer.locator('.column-title')).toHaveText([/^To Do/, /^In Progress/, /^Done/]);
+
+    await expect(page.getByRole('button', { name: 'Move To Do column left' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Move Done column right' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Move To Do column right' }).click();
+
+    await expect(page.locator('.column-title')).toHaveText([/^In Progress/, /^To Do/, /^Done/]);
+    await expect(viewer.locator('.column-title')).toHaveText([/^In Progress/, /^To Do/, /^Done/]);
+
+    await page.getByRole('button', { name: 'Add Column' }).click();
+    await expect(viewer.locator('.column-title')).toHaveText([/^In Progress/, /^To Do/, /^Done/, /^New Column/]);
+  });
+
   test('renaming a loaded board persists the new title', async ({ page }) => {
     await createBoard(page);
 

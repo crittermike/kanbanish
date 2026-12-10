@@ -88,6 +88,7 @@ src/
 │   ├── urlSettings.js           # parseBool(), parseUrlSettings()
 │   ├── linkify.js               # linkifyText() — URL detection in text
 │   ├── platform.js              # isMacPlatform() — shared Mac detection for shortcut handling/labels
+│   ├── columnOrder.js           # sortColumnEntries(), getNextColumnOrder(), getMovedColumnOrders() — column display order
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── workflowUtils.js         # WORKFLOW_PHASES enum, phase permission checks
 │   └── retrospectiveModeUtils.js # Reveal phase logic
@@ -204,6 +205,7 @@ boards/{boardId}/
   nextBoardId?: string     (board series: link to the successor board)
   columns/{columnId}/
     title: string
+    order?: number   (display position; set on new columns and by Move left/right)
     cards/{cardId}/
       content: string
       votes: number
@@ -254,6 +256,7 @@ users/{userId}/preferences/
 ### Key Data Conventions
 
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
+- **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns sort by the optional `order`, columns without one come first in ID order (so older boards keep their layout). Use it anywhere columns are listed in display order.
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
 - **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total
 - **Reactions** track both count and per-user state for toggling

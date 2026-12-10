@@ -15,12 +15,30 @@ vi.mock('./Column', () => ({
     <div
       data-testid={`column-${props.columnId}`}
       data-collapsed={props.collapsed}
+      data-first={props.isFirstColumn}
+      data-last={props.isLastColumn}
       onClick={() => props.onToggleCollapse(props.columnId)}
       role="button"
     >
       {props.columnData.title}
+      {props.onMoveColumn && (
+        <button type="button" onClick={e => { e.stopPropagation(); props.onMoveColumn(props.columnId, 'right'); }}>
+          move-right-{props.columnId}
+        </button>
+      )}
     </div>
   )
+}));
+
+const { mockMoveColumn, mockShowNotification } = vi.hoisted(() => ({
+  mockMoveColumn: vi.fn(),
+  mockShowNotification: vi.fn()
+}));
+vi.mock('../utils/boardUtils', () => ({
+  moveColumn: mockMoveColumn
+}));
+vi.mock('../context/NotificationContext', () => ({
+  useNotification: () => ({ showNotification: mockShowNotification })
 }));
 
 // Mock workflowUtils
@@ -161,5 +179,38 @@ describe('ColumnsContainer', () => {
     // Other columns should not be collapsed
     const col2 = screen.getByTestId('column-b_col2');
     expect(col2).toHaveAttribute('data-collapsed', 'false');
+  });
+
+  describe('column order', () => {
+    test('sorts by order when present, keeping unordered columns first in ID order', () => {
+      const columns = {
+        a_col1: { title: 'A', cards: {} },
+        c_col3: { title: 'C', cards: {} },
+        x_new: { title: 'New', cards: {}, order: 5 },
+        b_col2: { title: 'B', cards: {} }
+      };
+      render(<ColumnsContainer columns={columns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+
+      const ids = screen.getAllByTestId(/^column-/).map(el => el.dataset.testid);
+      expect(ids).toEqual(['column-a_col1', 'column-b_col2', 'column-c_col3', 'column-x_new']);
+      expect(screen.getByTestId('column-a_col1')).toHaveAttribute('data-first', 'true');
+      expect(screen.getByTestId('column-x_new')).toHaveAttribute('data-last', 'true');
+    });
+
+    test('moves a column through moveColumn', () => {
+      mockMoveColumn.mockResolvedValue(undefined);
+      render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+
+      expect(mockMoveColumn).toHaveBeenCalledWith('test-board', mockColumns, 'a_col1', 'right');
+    });
+
+    test('hides move buttons when columns cannot be added', () => {
+      useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'INTERACTIONS' });
+      render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+
+      expect(screen.queryByText(/move-right/)).not.toBeInTheDocument();
+    });
   });
 });

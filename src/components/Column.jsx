@@ -1,7 +1,7 @@
 import { ref, set, remove } from 'firebase/database';
 import { memo, useState, useRef, useEffect, useCallback } from 'react';
 import { useDrop } from 'react-dnd';
-import { ChevronLeft, ChevronRight, Trash2, Plus } from 'react-feather';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Trash2, Plus } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
@@ -18,7 +18,7 @@ import EmojiAutocomplete from './EmojiAutocomplete';
 
 const TYPING_INDICATOR_TIMEOUT_MS = 5000;
 
-function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard }) {
+function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard, onMoveColumn, isFirstColumn, isLastColumn }) {
   const { 
     boardId, 
     moveCard, 
@@ -469,6 +469,28 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
           >
             <ChevronLeft size={16} aria-hidden="true" />
           </button>
+          {onMoveColumn && (
+            <>
+              <button
+                className="icon-button"
+                title="Move column left"
+                onClick={() => onMoveColumn(columnId, 'left')}
+                disabled={isFirstColumn}
+                aria-label={`Move ${title} column left`}
+              >
+                <ArrowLeft size={16} aria-hidden="true" />
+              </button>
+              <button
+                className="icon-button"
+                title="Move column right"
+                onClick={() => onMoveColumn(columnId, 'right')}
+                disabled={isLastColumn}
+                aria-label={`Move ${title} column right`}
+              >
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            </>
+          )}
           <ColumnTimer columnId={columnId} timerData={columnData.timer} defaultTimerSeconds={columnData.defaultTimerSeconds} />
           {isCardCreationAllowed(workflowPhase, retrospectiveMode) && (
             <button className="icon-button" title="Delete Column" onClick={deleteColumn} aria-label="Delete column">

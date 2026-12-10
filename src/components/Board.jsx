@@ -172,7 +172,7 @@ function Board({ onNavigateToBoard }) {
       return;
     }
 
-    addColumn(boardId)
+    addColumn(boardId, undefined, columns)
       .catch(() => {
         // Error adding column - silent fallback
       });

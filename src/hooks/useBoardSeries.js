@@ -1,6 +1,7 @@
 import { ref, get, set, remove } from 'firebase/database';
 import { useCallback } from 'react';
 import { refreshBoardTitleDate } from '../utils/boardTitle';
+import { sortColumnEntries } from '../utils/columnOrder';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
@@ -23,9 +24,7 @@ const MAX_CHAIN_WALK = 500;
  */
 function cloneColumnStructure(sourceColumns) {
   const columnsObj = {};
-  const ordered = Object.entries(sourceColumns || {}).sort(([a], [b]) =>
-    a.localeCompare(b)
-  );
+  const ordered = sortColumnEntries(sourceColumns);
 
   ordered.forEach(([, column], index) => {
     const prefix = index < 26 ? ALPHABET[index] : `col${index}`;

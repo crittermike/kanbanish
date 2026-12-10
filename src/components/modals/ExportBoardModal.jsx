@@ -3,6 +3,7 @@ import { Clipboard, Download, FileText, AlignLeft, Grid, Code } from 'react-feat
 import { useBoardContext, DEFAULT_BOARD_TITLE } from '../../context/BoardContext';
 import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { sortColumnEntries } from '../../utils/columnOrder';
 import { filterVisibleInteractionData } from '../../utils/retrospectiveModeUtils';
 import { shouldObfuscateCards, WORKFLOW_PHASES } from '../../utils/workflowUtils';
 
@@ -41,10 +42,8 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       return boardData;
     }
 
-    // Sort columns by their ID to maintain the same order as displayed on board
-    const sortedColumns = Object.entries(columns).sort((a, b) => {
-      return a[0].localeCompare(b[0]);
-    });
+    // Sort columns in the same order as displayed on the board
+    const sortedColumns = sortColumnEntries(columns);
 
     // While cards are hidden (Add step), leave out cards the current user didn't create
     const hideOthersCards = shouldObfuscateCards(workflowPhase, retrospectiveMode);

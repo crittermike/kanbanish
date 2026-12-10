@@ -1,6 +1,6 @@
 import { ref, set } from 'firebase/database';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { addColumn, addCard, addCards, createBoardFromTemplate } from './boardUtils';
+import { addColumn, addCard, addCards, createBoardFromTemplate, moveColumn } from './boardUtils';
 import { parseUrlSettings } from './urlSettings';
 // Mock Firebase
 vi.mock('./firebase', () => ({ database: {} }));
@@ -43,8 +43,17 @@ describe('addColumn', () => {
     expect(ref).toHaveBeenCalledWith({}, 'boards/board-1/columns/mock-id-123');
     expect(set).toHaveBeenCalledWith('mock-ref', {
       title: 'New Column',
-      cards: {}
+      cards: {},
+      order: 0
     });
+  });
+
+  it('places the new column after existing ones, including after a reorder', async () => {
+    await addColumn('board-1', 'Late', { a_x: { title: 'A' }, b_y: { title: 'B' } });
+    expect(set).toHaveBeenLastCalledWith('mock-ref', expect.objectContaining({ order: 2 }));
+
+    await addColumn('board-1', 'Later', { a_x: { order: 1 }, b_y: { order: 0 }, c_z: { order: 4 } });
+    expect(set).toHaveBeenLastCalledWith('mock-ref', expect.objectContaining({ order: 5 }));
   });
 
   it('custom title is passed through', async () => {
@@ -380,5 +389,31 @@ describe('createBoardFromTemplate', () => {
 
     const boardData = set.mock.calls[0][1];
     expect(boardData.settings.workflowPhase).toBe('HEALTH_CHECK');
+  });
+});
+
+describe('moveColumn', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('swaps the column with its neighbour and writes every order with set()', async () => {
+    const columns = { a_1: { title: 'A' }, b_2: { title: 'B' }, c_3: { title: 'C' } };
+    ref.mockImplementation((_db, path) => path);
+
+    await moveColumn('board-1', columns, 'a_1', 'right');
+
+    expect(set).toHaveBeenCalledTimes(3);
+    expect(set).toHaveBeenCalledWith('boards/board-1/columns/b_2/order', 0);
+    expect(set).toHaveBeenCalledWith('boards/board-1/columns/a_1/order', 1);
+    expect(set).toHaveBeenCalledWith('boards/board-1/columns/c_3/order', 2);
+    ref.mockImplementation(() => 'mock-ref');
+  });
+
+  it('rejects moves past either end without writing', async () => {
+    const columns = { a_1: {}, b_2: {} };
+    await expect(moveColumn('board-1', columns, 'a_1', 'left')).rejects.toThrow('Column cannot be moved');
+    await expect(moveColumn('board-1', columns, 'b_2', 'right')).rejects.toThrow('Column cannot be moved');
+    expect(set).not.toHaveBeenCalled();
   });
 });

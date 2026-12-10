@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Plus } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
+import { useNotification } from '../context/NotificationContext';
+import { moveColumn } from '../utils/boardUtils';
+import { sortColumnEntries } from '../utils/columnOrder';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 import Column from './Column';
 
@@ -8,7 +11,7 @@ const STORAGE_KEY_PREFIX = 'kanbanish-collapsed-';
 
 /**
  * Renders the board columns grid with an optional "Add Column" button.
- * Columns are sorted by their ID prefix (a_, b_, c_) for consistent ordering.
+ * Columns are sorted by their optional `order`, falling back to their ID prefix (a_, b_, c_).
  * Manages per-column collapsed state, persisted to localStorage per board.
  *
  * @param {Object} props
@@ -18,6 +21,7 @@ const STORAGE_KEY_PREFIX = 'kanbanish-collapsed-';
  */
 const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard }) => {
   const { retrospectiveMode, workflowPhase, boardId } = useBoardContext();
+  const { showNotification } = useNotification();
 
   // Load collapsed columns from localStorage
   const [collapsedColumns, setCollapsedColumns] = useState(() => {
@@ -55,14 +59,13 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
     });
   }, []);
 
-  // Get columns sorted by their IDs to maintain consistent order
-  const getSortedColumns = () => {
-    // The column IDs are prefixed with alphabet characters (a_, b_, etc.)
-    // to ensure they maintain their original order regardless of title changes
-    return Object.entries(columns || {}).sort((a, b) => {
-      return a[0].localeCompare(b[0]); // Sort by column ID
+  const handleMoveColumn = useCallback((columnId, direction) => {
+    moveColumn(boardId, columns, columnId, direction).catch(() => {
+      showNotification('Could not move the column. Please try again.');
     });
-  };
+  }, [boardId, columns, showNotification]);
+
+  const sortedColumns = sortColumnEntries(columns);
 
   // Hide add column button during reveal phases when board structure should be stable
   const shouldShowAddColumn = !retrospectiveMode || workflowPhase === WORKFLOW_PHASES.CREATION;
@@ -71,7 +74,7 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
     <div className="board-container">
       <div id="board" className="board">
         {/* Render columns in sorted order */}
-        {getSortedColumns().map(([columnId, columnData]) => (
+        {sortedColumns.map(([columnId, columnData], index) => (
           <Column
             key={columnId}
             columnId={columnId}
@@ -83,6 +86,9 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
             matchingCardIds={matchingCardIds}
             matchingGroupIds={matchingGroupIds}
             onExpandCard={onExpandCard}
+            onMoveColumn={shouldShowAddColumn ? handleMoveColumn : undefined}
+            isFirstColumn={index === 0}
+            isLastColumn={index === sortedColumns.length - 1}
           />
         ))}
         {/* Add column button - hidden during interaction/results phases */}
