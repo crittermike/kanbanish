@@ -181,7 +181,7 @@ describe('useGroupOperations', () => {
       const pickerOption = document.createElement('button');
       picker.appendChild(pickerOption);
       const reactionButton = document.createElement('button');
-      reactionButton.className = 'add-reaction-button';
+      reactionButton.className = 'card-hover-action emoji-action';
       const outside = document.createElement('div');
       document.body.append(picker, reactionButton, outside);
 

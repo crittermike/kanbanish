@@ -207,7 +207,7 @@ export function useGroupOperations({
     const handleClickOutside = event => {
       const pickerElement = document.querySelector('.emoji-picker');
       if (pickerElement && !pickerElement.contains(event.target) &&
-          !event.target.closest('.add-reaction-button')) {
+          !event.target.closest('.emoji-action')) {
         setShowEmojiPicker(false);
       }
     };
