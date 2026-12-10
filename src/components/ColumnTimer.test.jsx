@@ -233,6 +233,42 @@ describe('ColumnTimer Component', () => {
       expect(btn).toHaveAttribute('aria-expanded', 'false');
     });
 
+    test('closes setup when Escape is pressed', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} />);
+      const btn = screen.getByTitle('Set column timer');
+      fireEvent.click(btn);
+      expect(document.querySelectorAll('.column-timer-preset-btn').length).toBeGreaterThan(0);
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(document.querySelectorAll('.column-timer-preset-btn')).toHaveLength(0);
+      expect(btn).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('closes setup on Escape in the custom input unless composing', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} />);
+      fireEvent.click(screen.getByTitle('Set column timer'));
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+
+      fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+      expect(screen.getByLabelText('Custom timer duration in minutes')).toBeInTheDocument();
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByLabelText('Custom timer duration in minutes')).not.toBeInTheDocument();
+    });
+
+    test('closes the duration popover (with a column default) on Escape', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} defaultTimerSeconds={300} />);
+      const expand = screen.getByLabelText('Choose a different timer duration');
+      fireEvent.click(expand);
+      expect(expand).toHaveAttribute('aria-expanded', 'true');
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(expand).toHaveAttribute('aria-expanded', 'false');
+      expect(document.querySelectorAll('.column-timer-preset-btn')).toHaveLength(0);
+    });
+
     test('hides setup popover after starting a timer', () => {
       render(<ColumnTimer columnId="col1" timerData={null} />);
       fireEvent.click(screen.getByTitle('Set column timer'));
