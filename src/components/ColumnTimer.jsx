@@ -172,6 +172,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
             onClick={() => setShowSetup(!showSetup)}
             title="Choose a different duration"
             aria-label="Choose a different timer duration"
+            aria-expanded={showSetup}
           >
             <ChevronDown size={10} />
           </button>
@@ -189,7 +190,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
               </div>
               <div className="column-timer-custom">
                 <input type="number" className="column-timer-custom-input" placeholder="min" min={CUSTOM_TIMER_MIN_MINUTES} max={CUSTOM_TIMER_MAX_MINUTES} step="0.5" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} onKeyDown={handleCustomKeyDown} aria-label="Custom timer duration in minutes" />
-                <button className="btn primary-btn column-timer-custom-start" onClick={handleStartCustom} disabled={customSeconds === null}>
+                <button className="btn primary-btn column-timer-custom-start" onClick={handleStartCustom} disabled={customSeconds === null} title="Start custom timer" aria-label="Start custom timer">
                   <Play size={12} />
                 </button>
               </div>
@@ -217,7 +218,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
 
     return (
       <div className="column-timer-setup" ref={setupRef}>
-        <button className="icon-button column-timer-btn" onClick={() => setShowSetup(!showSetup)} title="Set column timer">
+        <button className="icon-button column-timer-btn" onClick={() => setShowSetup(!showSetup)} title="Set column timer" aria-expanded={showSetup}>
           <Clock />
         </button>
         {showSetup && (
@@ -234,7 +235,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
             </div>
             <div className="column-timer-custom">
               <input type="number" className="column-timer-custom-input" placeholder="min" min={CUSTOM_TIMER_MIN_MINUTES} max={CUSTOM_TIMER_MAX_MINUTES} step="0.5" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} onKeyDown={handleCustomKeyDown} aria-label="Custom timer duration in minutes" />
-              <button className="btn primary-btn column-timer-custom-start" onClick={handleStartCustom} disabled={customSeconds === null}>
+              <button className="btn primary-btn column-timer-custom-start" onClick={handleStartCustom} disabled={customSeconds === null} title="Start custom timer" aria-label="Start custom timer">
                 <Play size={12} />
               </button>
             </div>

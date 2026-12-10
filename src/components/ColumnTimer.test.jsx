@@ -121,7 +121,7 @@ describe('ColumnTimer Component', () => {
       const input = screen.getByLabelText('Custom timer duration in minutes');
       fireEvent.change(input, { target: { value: '7' } });
 
-      const customStartBtn = document.querySelector('.column-timer-custom-start');
+      const customStartBtn = screen.getByRole('button', { name: /start custom timer/i });
       fireEvent.click(customStartBtn);
 
       expect(mockStartColumnTimer).toHaveBeenCalledWith('col1', 420);
@@ -178,7 +178,7 @@ describe('ColumnTimer Component', () => {
       const input = screen.getByLabelText('Custom timer duration in minutes');
       fireEvent.change(input, { target: { value } });
 
-      expect(document.querySelector('.column-timer-custom-start')).toBeDisabled();
+      expect(screen.getByRole('button', { name: /start custom timer/i })).toBeDisabled();
       fireEvent.keyDown(input, { key: 'Enter' });
       expect(mockStartColumnTimer).not.toHaveBeenCalled();
     });
@@ -190,8 +190,8 @@ describe('ColumnTimer Component', () => {
       const input = screen.getByLabelText('Custom timer duration in minutes');
       fireEvent.change(input, { target: { value } });
 
-      expect(document.querySelector('.column-timer-custom-start')).toBeEnabled();
-      fireEvent.click(document.querySelector('.column-timer-custom-start'));
+      expect(screen.getByRole('button', { name: /start custom timer/i })).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: /start custom timer/i }));
       expect(mockStartColumnTimer).toHaveBeenCalledWith('col1', seconds);
     });
 
@@ -199,7 +199,7 @@ describe('ColumnTimer Component', () => {
       render(<ColumnTimer columnId="col1" timerData={null} />);
       fireEvent.click(screen.getByTitle('Set column timer'));
 
-      const customStartBtn = document.querySelector('.column-timer-custom-start');
+      const customStartBtn = screen.getByRole('button', { name: /start custom timer/i });
       expect(customStartBtn).toBeDisabled();
     });
 
@@ -220,14 +220,17 @@ describe('ColumnTimer Component', () => {
     test('toggles setup popover on repeated clicks', () => {
       render(<ColumnTimer columnId="col1" timerData={null} />);
       const btn = screen.getByTitle('Set column timer');
+      expect(btn).toHaveAttribute('aria-expanded', 'false');
 
       // Open
       fireEvent.click(btn);
       expect(document.querySelectorAll('.column-timer-preset-btn').length).toBeGreaterThan(0);
+      expect(btn).toHaveAttribute('aria-expanded', 'true');
 
       // Close
       fireEvent.click(btn);
       expect(document.querySelectorAll('.column-timer-preset-btn')).toHaveLength(0);
+      expect(btn).toHaveAttribute('aria-expanded', 'false');
     });
 
     test('hides setup popover after starting a timer', () => {
@@ -578,7 +581,11 @@ describe('ColumnTimer Component', () => {
 
       test('clicking chevron opens popover with presets', () => {
         render(<ColumnTimer columnId="col1" timerData={null} defaultTimerSeconds={600} />);
-        fireEvent.click(screen.getByLabelText('Choose a different timer duration'));
+        const chevron = screen.getByLabelText('Choose a different timer duration');
+        expect(chevron).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(chevron);
+        expect(chevron).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByRole('button', { name: /start custom timer/i })).toBeInTheDocument();
         expect(screen.getByText('1m')).toBeInTheDocument();
         expect(screen.getByText('3m')).toBeInTheDocument();
         expect(screen.getByText('5m')).toBeInTheDocument();
