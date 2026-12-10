@@ -7,6 +7,7 @@ import { useAddCardShortcut } from '../hooks/useAddCardShortcut';
 import { useKeyboardShortcutsHelp } from '../hooks/useKeyboardShortcutsHelp';
 import { useSearchFilter } from '../hooks/useSearchFilter';
 import { addColumn } from '../utils/boardUtils';
+import { copyText } from '../utils/clipboard';
 import { parseUrlSettings } from '../utils/urlSettings';
 import { isCardCreationAllowed, WORKFLOW_PHASES } from '../utils/workflowUtils';
 import BoardHeader from './BoardHeader';
@@ -187,12 +188,12 @@ function Board({ onNavigateToBoard }) {
   const copyShareUrl = () => {
     if (boardId) {
       const shareUrl = `${window.location.origin}${window.location.pathname}?board=${boardId}`;
-      navigator.clipboard.writeText(shareUrl)
+      copyText(shareUrl)
         .then(() => {
           showNotification('Share URL copied to clipboard');
         })
         .catch(() => {
-          // Could not copy text - silent fallback
+          showNotification(`Couldn't copy the link. Share this URL: ${shareUrl}`, { timeoutMs: 10000 });
         });
     }
   };
