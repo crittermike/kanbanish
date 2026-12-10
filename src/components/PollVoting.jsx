@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ArrowLeft, BarChart2, Star, Users } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import PollResults from './PollResults';
@@ -7,6 +7,7 @@ const PollVoting = () => {
   const { userPollVote, submitPollVote, getPollStats, activeUsers } = useBoardContext();
   const [hoveredRating, setHoveredRating] = useState(0);
   const [showResults, setShowResults] = useState(false);
+  const questionId = useId();
 
   const handleVote = rating => {
     submitPollVote(rating);
@@ -55,7 +56,7 @@ const PollVoting = () => {
   return (
     <div className="poll-voting">
       <div className="poll-question">
-        <h3>How useful was this?</h3>
+        <h3 id={questionId}>How useful was this?</h3>
         <p>Rate from 1 (not useful) to 5 (extremely useful)</p>
       </div>
 
@@ -83,17 +84,20 @@ const PollVoting = () => {
       </div>
 
       <div className="rating-container">
-        <div className="stars">
+        <div className="stars" role="group" aria-labelledby={questionId}>
           {[1, 2, 3, 4, 5].map(rating => (
             <button
               key={rating}
+              type="button"
               className={`star-button ${getDisplayRating() >= rating ? 'active' : ''}`}
               onClick={() => handleVote(rating)}
               onMouseEnter={() => handleMouseEnter(rating)}
               onMouseLeave={handleMouseLeave}
-              disabled={false}
+              aria-label={`${rating} out of 5: ${getRatingDescription(rating)}`}
+              aria-pressed={userPollVote === rating}
             >
               <Star
+                aria-hidden="true"
                 size={32}
                 fill={getDisplayRating() >= rating ? '#ffd700' : 'none'}
                 color={getDisplayRating() >= rating ? '#ffd700' : '#ccc'}
