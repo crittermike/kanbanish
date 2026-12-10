@@ -287,6 +287,8 @@ function CardGroup({
               emojiPickerPosition={groupOperations.emojiPickerPosition}
               addReaction={groupOperations.addReaction}
               hasUserReactedWithEmoji={groupOperations.hasUserReactedWithEmoji}
+              emojiButtonRef={groupOperations.emojiButtonRef}
+              emojiPickerRef={groupOperations.emojiPickerRef}
               reactionDisabled={reactionsDisabled}
               reactionDisabledReason={reactionDisabledReason}
               showEmojiAction={reactionsVisible}

@@ -174,6 +174,93 @@ describe('useGroupOperations', () => {
 
       expect(result.current.showEmojiPicker).toBe(false);
     });
+
+    const createPickerElements = () => {
+      const picker = document.createElement('div');
+      picker.className = 'emoji-picker';
+      const pickerOption = document.createElement('button');
+      picker.appendChild(pickerOption);
+      const reactionButton = document.createElement('button');
+      reactionButton.className = 'card-hover-action emoji-action';
+      document.body.append(picker, reactionButton);
+      return { picker, pickerOption, reactionButton };
+    };
+
+    const mousedown = element => element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+
+    it('closes the emoji picker on a click outside it, but not inside it or on its Add reaction button', () => {
+      const { picker, pickerOption, reactionButton } = createPickerElements();
+      const outside = document.createElement('div');
+      document.body.append(outside);
+
+      try {
+        const { result } = renderHook(() => useGroupOperations(mockProps));
+        result.current.emojiPickerRef.current = picker;
+        result.current.emojiButtonRef.current = reactionButton;
+        act(() => {
+          result.current.setShowEmojiPicker(true);
+        });
+
+        act(() => {
+          mousedown(pickerOption);
+          mousedown(reactionButton);
+        });
+        expect(result.current.showEmojiPicker).toBe(true);
+
+        act(() => {
+          mousedown(outside);
+        });
+        expect(result.current.showEmojiPicker).toBe(false);
+      } finally {
+        picker.remove();
+        reactionButton.remove();
+        outside.remove();
+      }
+    });
+
+    it("closes one group's picker when another group's picker is opened or used", () => {
+      const a = createPickerElements();
+      const b = createPickerElements();
+
+      try {
+        const { result: groupA } = renderHook(() => useGroupOperations(mockProps));
+        const { result: groupB } = renderHook(() => useGroupOperations({ ...mockProps, groupId: 'group-other' }));
+        groupA.current.emojiPickerRef.current = a.picker;
+        groupA.current.emojiButtonRef.current = a.reactionButton;
+        groupB.current.emojiPickerRef.current = b.picker;
+        groupB.current.emojiButtonRef.current = b.reactionButton;
+
+        act(() => {
+          groupA.current.setShowEmojiPicker(true);
+        });
+
+        // Pressing group B's Add reaction button closes group A's picker
+        act(() => {
+          mousedown(b.reactionButton);
+        });
+        expect(groupA.current.showEmojiPicker).toBe(false);
+
+        act(() => {
+          groupB.current.setShowEmojiPicker(true);
+        });
+
+        // Using group B's picker keeps it open, even though group A's picker element is first in the DOM
+        act(() => {
+          mousedown(b.pickerOption);
+        });
+        expect(groupB.current.showEmojiPicker).toBe(true);
+
+        act(() => {
+          mousedown(a.reactionButton);
+        });
+        expect(groupB.current.showEmojiPicker).toBe(false);
+      } finally {
+        [a, b].forEach(({ picker, reactionButton }) => {
+          picker.remove();
+          reactionButton.remove();
+        });
+      }
+    });
   });
 
   describe('Comment edit and delete undo', () => {

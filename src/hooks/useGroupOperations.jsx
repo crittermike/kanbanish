@@ -1,5 +1,5 @@
 import { ref, set, remove } from 'firebase/database';
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { database } from '../utils/firebase';
 import { generateId } from '../utils/ids';
@@ -28,8 +28,9 @@ export function useGroupOperations({
   const [newComment, setNewComment] = useState('');
   const [emojiPickerPosition, setEmojiPickerPosition] = useState({ top: 0, left: 0 });
   
-  // Ref for emoji button positioning
+  // This group's own Add reaction button and picker, so outside clicks are judged per group
   const emojiButtonRef = useRef(null);
+  const emojiPickerRef = useRef(null);
 
   // Check if interactions are disabled due to workflow phase
   const isReactionDisabled = useCallback(() => {
@@ -198,6 +199,25 @@ export function useGroupOperations({
     setShowEmojiPicker(false); // Close emoji picker when toggling comments
   }, [showComments]);
 
+  // Close the emoji picker on clicks outside it, as cards do
+  useEffect(() => {
+    if (!showEmojiPicker) {
+      return;
+    }
+
+    const handleClickOutside = event => {
+      const pickerElement = emojiPickerRef.current;
+      const buttonElement = emojiButtonRef.current;
+      if (pickerElement?.contains(event.target) || buttonElement?.contains(event.target)) {
+        return;
+      }
+      setShowEmojiPicker(false);
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showEmojiPicker]);
+
   return {
     // State
     showEmojiPicker,
@@ -205,6 +225,7 @@ export function useGroupOperations({
     newComment,
     emojiPickerPosition,
     emojiButtonRef,
+    emojiPickerRef,
 
     // State setters
     setShowEmojiPicker,
