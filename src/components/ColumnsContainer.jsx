@@ -11,7 +11,7 @@ const STORAGE_KEY_PREFIX = 'kanbanish-collapsed-';
 
 /**
  * Renders the board columns grid with an optional "Add Column" button.
- * Columns are sorted by their optional `order`, falling back to their ID prefix (a_, b_, c_).
+ * Columns are sorted by the board's `columnOrder`, then their optional `order`, then their ID prefix (a_, b_, c_).
  * Manages per-column collapsed state, persisted to localStorage per board.
  *
  * @param {Object} props
@@ -20,7 +20,7 @@ const STORAGE_KEY_PREFIX = 'kanbanish-collapsed-';
  * @param {Function} props.addNewColumn - Callback to add a new column
  */
 const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard }) => {
-  const { retrospectiveMode, workflowPhase, boardId } = useBoardContext();
+  const { retrospectiveMode, workflowPhase, boardId, columnOrder } = useBoardContext();
   const { showNotification } = useNotification();
 
   // Load collapsed columns from localStorage
@@ -60,12 +60,12 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
   }, []);
 
   const handleMoveColumn = useCallback((columnId, direction) => {
-    moveColumn(boardId, columns, columnId, direction).catch(() => {
+    moveColumn(boardId, columns, columnOrder, columnId, direction).catch(() => {
       showNotification('Could not move the column. Please try again.');
     });
-  }, [boardId, columns, showNotification]);
+  }, [boardId, columns, columnOrder, showNotification]);
 
-  const sortedColumns = sortColumnEntries(columns);
+  const sortedColumns = sortColumnEntries(columns, columnOrder);
 
   // Hide add column button during reveal phases when board structure should be stable
   const shouldShowAddColumn = !retrospectiveMode || workflowPhase === WORKFLOW_PHASES.CREATION;

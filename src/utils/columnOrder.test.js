@@ -16,6 +16,12 @@ describe('sortColumnEntries', () => {
     expect(ids({ z_new: { order: 0 }, b_2: {}, a_1: {}, y_new: { order: 0 } })).toEqual(['a_1', 'b_2', 'y_new', 'z_new']);
   });
 
+  it('puts columns in the columnOrder map first by rank, ignoring deleted IDs', () => {
+    const columns = { a_1: {}, b_2: {}, c_3: {}, x_new: { order: 9 } };
+    const columnOrder = { c_3: 0, gone: 1, a_1: 2, b_2: 3 };
+    expect(sortColumnEntries(columns, columnOrder).map(([id]) => id)).toEqual(['c_3', 'a_1', 'b_2', 'x_new']);
+  });
+
   it('handles missing columns', () => {
     expect(sortColumnEntries(undefined)).toEqual([]);
   });
@@ -36,13 +42,17 @@ describe('getMovedColumnOrders', () => {
   const columns = { a_1: {}, b_2: {}, c_3: {} };
 
   it('swaps a column with its right or left neighbour', () => {
-    expect(getMovedColumnOrders(columns, 'a_1', 'right')).toEqual({ b_2: 0, a_1: 1, c_3: 2 });
-    expect(getMovedColumnOrders(columns, 'c_3', 'left')).toEqual({ a_1: 0, c_3: 1, b_2: 2 });
+    expect(getMovedColumnOrders(columns, null, 'a_1', 'right')).toEqual({ b_2: 0, a_1: 1, c_3: 2 });
+    expect(getMovedColumnOrders(columns, null, 'c_3', 'left')).toEqual({ a_1: 0, c_3: 1, b_2: 2 });
+  });
+
+  it('starts from the current columnOrder', () => {
+    expect(getMovedColumnOrders(columns, { c_3: 0, a_1: 1, b_2: 2 }, 'b_2', 'left')).toEqual({ c_3: 0, b_2: 1, a_1: 2 });
   });
 
   it('returns null at the ends or for an unknown column', () => {
-    expect(getMovedColumnOrders(columns, 'a_1', 'left')).toBeNull();
-    expect(getMovedColumnOrders(columns, 'c_3', 'right')).toBeNull();
-    expect(getMovedColumnOrders(columns, 'missing', 'right')).toBeNull();
+    expect(getMovedColumnOrders(columns, null, 'a_1', 'left')).toBeNull();
+    expect(getMovedColumnOrders(columns, null, 'c_3', 'right')).toBeNull();
+    expect(getMovedColumnOrders(columns, null, 'missing', 'right')).toBeNull();
   });
 });

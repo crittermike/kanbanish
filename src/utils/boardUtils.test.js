@@ -397,23 +397,31 @@ describe('moveColumn', () => {
     vi.clearAllMocks();
   });
 
-  it('swaps the column with its neighbour and writes every order with set()', async () => {
+  it('writes the complete ordering as one columnOrder value, never into column nodes', async () => {
     const columns = { a_1: { title: 'A' }, b_2: { title: 'B' }, c_3: { title: 'C' } };
     ref.mockImplementation((_db, path) => path);
 
-    await moveColumn('board-1', columns, 'a_1', 'right');
+    await moveColumn('board-1', columns, null, 'a_1', 'right');
 
-    expect(set).toHaveBeenCalledTimes(3);
-    expect(set).toHaveBeenCalledWith('boards/board-1/columns/b_2/order', 0);
-    expect(set).toHaveBeenCalledWith('boards/board-1/columns/a_1/order', 1);
-    expect(set).toHaveBeenCalledWith('boards/board-1/columns/c_3/order', 2);
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledWith('boards/board-1/columnOrder', { b_2: 0, a_1: 1, c_3: 2 });
+    ref.mockImplementation(() => 'mock-ref');
+  });
+
+  it('drops columns that no longer exist from the written ordering', async () => {
+    const columns = { a_1: {}, c_3: {} };
+    ref.mockImplementation((_db, path) => path);
+
+    await moveColumn('board-1', columns, { a_1: 0, b_2: 1, c_3: 2 }, 'c_3', 'left');
+
+    expect(set).toHaveBeenCalledWith('boards/board-1/columnOrder', { c_3: 0, a_1: 1 });
     ref.mockImplementation(() => 'mock-ref');
   });
 
   it('rejects moves past either end without writing', async () => {
     const columns = { a_1: {}, b_2: {} };
-    await expect(moveColumn('board-1', columns, 'a_1', 'left')).rejects.toThrow('Column cannot be moved');
-    await expect(moveColumn('board-1', columns, 'b_2', 'right')).rejects.toThrow('Column cannot be moved');
+    await expect(moveColumn('board-1', columns, null, 'a_1', 'left')).rejects.toThrow('Column cannot be moved');
+    await expect(moveColumn('board-1', columns, null, 'b_2', 'right')).rejects.toThrow('Column cannot be moved');
     expect(set).not.toHaveBeenCalled();
   });
 });

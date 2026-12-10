@@ -20,11 +20,12 @@ const MAX_CHAIN_WALK = 500;
  * board when starting the next board in a series.
  *
  * @param {Object} sourceColumns - The source board's columns map
+ * @param {Object} [sourceColumnOrder] - The source board's columnId → rank map
  * @returns {Object} A new columns map (empty cards, re-prefixed keys)
  */
-function cloneColumnStructure(sourceColumns) {
+function cloneColumnStructure(sourceColumns, sourceColumnOrder) {
   const columnsObj = {};
-  const ordered = sortColumnEntries(sourceColumns);
+  const ordered = sortColumnEntries(sourceColumns, sourceColumnOrder);
 
   ordered.forEach(([, column], index) => {
     const prefix = index < 26 ? ALPHABET[index] : `col${index}`;
@@ -78,7 +79,7 @@ export const useBoardSeries = ({ boardId, user }) => {
       title: refreshBoardTitleDate(currentData.title) || DEFAULT_BOARD_TITLE,
       created: Date.now(),
       owner: user.uid,
-      columns: cloneColumnStructure(currentData.columns),
+      columns: cloneColumnStructure(currentData.columns, currentData.columnOrder),
       settings,
       previousBoardId: boardId
     };

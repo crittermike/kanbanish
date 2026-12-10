@@ -93,6 +93,7 @@ const CardDetailModal = ({
     boardId,
     user,
     columns,
+    columnOrder,
     votingEnabled,
     downvotingEnabled,
     multipleVotesAllowed,
@@ -198,10 +199,10 @@ const CardDetailModal = ({
   const canMoveCard = isCardDraggingAllowed(workflowPhase, retrospectiveMode) ||
     (workflowPhase === 'CREATION' && isCreator);
   const moveDisabledReason = canMoveCard ? null : getWorkflowDisabledReason('dragging', workflowPhase, retrospectiveMode);
-  const moveTargetColumns = useMemo(() => sortColumnEntries(columns)
+  const moveTargetColumns = useMemo(() => sortColumnEntries(columns, columnOrder)
     .filter(([colId]) => colId !== columnId)
     .map(([colId, colData]) => ({ id: colId, title: colData?.title || 'Untitled column' })),
-  [columns, columnId]);
+  [columns, columnOrder, columnId]);
 
   // Close right away: Firebase removes the card optimistically, so waiting for the ack would
   // leave a hidden dialog behind (or close a newer one). Failures are reported as a notification.
@@ -236,7 +237,7 @@ const CardDetailModal = ({
     }
     if (!columns) return [];
     const list = [];
-    const sortedCols = sortColumnEntries(columns);
+    const sortedCols = sortColumnEntries(columns, columnOrder);
     for (const [colId, colData] of sortedCols) {
       if (!colData.cards) continue;
       const ungrouped = Object.entries(colData.cards)
@@ -274,7 +275,7 @@ const CardDetailModal = ({
       }
     }
     return list;
-  }, [cardList, columns, sortByVotes, userId, hideOthersVotes]);
+  }, [cardList, columns, columnOrder, sortByVotes, userId, hideOthersVotes]);
 
   const currentIndex = allCardsList.findIndex(c => c.cardId === cardId && c.columnId === columnId);
   const hasPrev = currentIndex > 0;

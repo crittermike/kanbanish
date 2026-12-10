@@ -203,9 +203,10 @@ boards/{boardId}/
   owner: string (uid)
   previousBoardId?: string (board series: link to the predecessor board)
   nextBoardId?: string     (board series: link to the successor board)
+  columnOrder?/{columnId}: number (display rank; Move left/right writes the whole map in one set())
   columns/{columnId}/
     title: string
-    order?: number   (display position; set on new columns and by Move left/right)
+    order?: number   (fallback position for columns not in columnOrder; set on new columns)
     cards/{cardId}/
       content: string
       votes: number
@@ -256,7 +257,7 @@ users/{userId}/preferences/
 ### Key Data Conventions
 
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
-- **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns sort by the optional `order`, columns without one come first in ID order (so older boards keep their layout). Use it anywhere columns are listed in display order.
+- **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns in the board's `columnOrder` map come first by rank, then the rest by their optional `order`, with columns lacking both first in ID order (so older boards keep their layout). Moves write the whole `columnOrder` map with one `set()` so concurrent moves can't interleave and never touch column nodes (which would recreate a deleted column). Use it anywhere columns are listed in display order.
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
 - **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total
 - **Reactions** track both count and per-user state for toggling

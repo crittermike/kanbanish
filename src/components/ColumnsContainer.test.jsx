@@ -197,13 +197,24 @@ describe('ColumnsContainer', () => {
       expect(screen.getByTestId('column-x_new')).toHaveAttribute('data-last', 'true');
     });
 
-    test('moves a column through moveColumn', () => {
+    test('sorts by the board columnOrder first, ignoring IDs of deleted columns', () => {
+      const columnOrder = { c_col3: 0, deleted: 1, a_col1: 2 };
+      useBoardContext.mockReturnValue({ ...mockBoardContext, columnOrder });
+      render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+
+      const ids = screen.getAllByTestId(/^column-/).map(el => el.dataset.testid);
+      expect(ids).toEqual(['column-c_col3', 'column-a_col1', 'column-b_col2']);
+    });
+
+    test('moves a column through moveColumn with the board columnOrder', () => {
+      const columnOrder = { b_col2: 0, a_col1: 1, c_col3: 2 };
+      useBoardContext.mockReturnValue({ ...mockBoardContext, columnOrder });
       mockMoveColumn.mockResolvedValue(undefined);
       render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
 
       fireEvent.click(screen.getByText('move-right-a_col1'));
 
-      expect(mockMoveColumn).toHaveBeenCalledWith('test-board', mockColumns, 'a_col1', 'right');
+      expect(mockMoveColumn).toHaveBeenCalledWith('test-board', mockColumns, columnOrder, 'a_col1', 'right');
     });
 
     test('hides move buttons when columns cannot be added', () => {

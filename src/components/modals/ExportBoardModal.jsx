@@ -23,7 +23,7 @@ const FORMAT_OPTIONS = [
 const ExportBoardModal = ({ isOpen, onClose }) => {
   const [format, setFormat] = useState('markdown');
   const [exportedContent, setExportedContent] = useState('');
-  const { boardTitle, columns, user, workflowPhase, retrospectiveMode } = useBoardContext();
+  const { boardTitle, columns, columnOrder, user, workflowPhase, retrospectiveMode } = useBoardContext();
   const { showNotification } = useNotification();
   const modalRef = useRef(null);
   useFocusTrap(modalRef, isOpen, { onClose });
@@ -43,7 +43,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     }
 
     // Sort columns in the same order as displayed on the board
-    const sortedColumns = sortColumnEntries(columns);
+    const sortedColumns = sortColumnEntries(columns, columnOrder);
 
     // While cards are hidden (Add step), leave out cards the current user didn't create
     const hideOthersCards = shouldObfuscateCards(workflowPhase, retrospectiveMode);
@@ -217,7 +217,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     });
 
     return boardData;
-  }, [columns, boardTitle, user, workflowPhase, retrospectiveMode]);
+  }, [columns, columnOrder, boardTitle, user, workflowPhase, retrospectiveMode]);
 
   const generateMarkdownExport = useCallback(() => {
     const boardData = getBoardStructure();

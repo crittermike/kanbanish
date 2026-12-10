@@ -34,25 +34,26 @@ export function addColumn(boardId, title = 'New Column', columns = {}) {
 }
 
 /**
- * Moves a column one step left or right by rewriting every column's `order`.
+ * Moves a column one step left or right. The complete ordering is written as
+ * one `columnOrder` value, never into the column nodes, so concurrent moves
+ * can't leave a mixed ordering and a stale move can't recreate a deleted column.
  *
  * @param {string} boardId - The ID of the board
  * @param {Object} columns - The board's current columns
+ * @param {Object} columnOrder - The board's current columnId → rank map
  * @param {string} columnId - The column to move
  * @param {'left'|'right'} direction - Which way to move it
- * @returns {Promise} - Resolves when all orders are written; rejects if the move isn't possible
+ * @returns {Promise} - Resolves when the ordering is written; rejects if the move isn't possible
  */
-export function moveColumn(boardId, columns, columnId, direction) {
+export function moveColumn(boardId, columns, columnOrder, columnId, direction) {
   if (!boardId) {
     return Promise.reject(new Error('Board ID is required'));
   }
-  const orders = getMovedColumnOrders(columns, columnId, direction);
+  const orders = getMovedColumnOrders(columns, columnOrder, columnId, direction);
   if (!orders) {
     return Promise.reject(new Error('Column cannot be moved'));
   }
-  return Promise.all(Object.entries(orders).map(([id, order]) =>
-    set(ref(database, `boards/${boardId}/columns/${id}/order`), order)
-  ));
+  return set(ref(database, `boards/${boardId}/columnOrder`), orders);
 }
 
 /**
