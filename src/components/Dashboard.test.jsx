@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { vi, describe, test, beforeEach, afterEach, expect } from 'vitest';
 import { useRecentBoards } from '../hooks/useRecentBoards';
 import { createBoardFromTemplate } from '../utils/boardUtils';
@@ -313,19 +314,33 @@ describe('Dashboard Component', () => {
   });
 
   test.each([
-    ['recent', false, 'Pin board'],
-    ['recent', false, 'Remove board from list'],
-    ['pinned', true, 'Unpin board'],
-    ['pinned', true, 'Remove board from list']
-  ])('Enter/Space on a %s tile (pinned: %s) %s button does not open the board', async (_list, pinned, label) => {
+    ['recent', false, 'Pin board', '{enter}'],
+    ['recent', false, 'Pin board', '{space}'],
+    ['recent', false, 'Remove board from list', '{enter}'],
+    ['recent', false, 'Remove board from list', '{space}'],
+    ['pinned', true, 'Unpin board', '{enter}'],
+    ['pinned', true, 'Unpin board', '{space}'],
+    ['pinned', true, 'Remove board from list', '{enter}'],
+    ['pinned', true, 'Remove board from list', '{space}']
+  ])('%s tile (pinned: %s): %s activates with %s without opening the board', async (_list, pinned, label, key) => {
     await renderRecentBoards([
       { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned }
     ]);
+    window.confirm = vi.fn().mockReturnValue(true);
 
     const button = screen.getByLabelText(label);
-    // Not default-prevented, so the browser still activates the button.
-    expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
-    expect(fireEvent.keyDown(button, { key: ' ' })).toBe(true);
+    button.focus();
+    // user-event only performs the native button click if keydown is not default-prevented.
+    userEvent.keyboard(key);
+
+    if (label === 'Remove board from list') {
+      expect(window.confirm).toHaveBeenCalledTimes(1);
+      expect(mockRemoveBoard).toHaveBeenCalledTimes(1);
+      expect(mockRemoveBoard).toHaveBeenCalledWith('board-1');
+    } else {
+      expect(mockTogglePin).toHaveBeenCalledTimes(1);
+      expect(mockTogglePin).toHaveBeenCalledWith('board-1');
+    }
     expect(mockOnOpenBoard).not.toHaveBeenCalled();
   });
 
