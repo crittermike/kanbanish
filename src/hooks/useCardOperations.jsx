@@ -148,15 +148,17 @@ export function useCardOperations({
     }
   }, [boardId, columnId, cardId, cardRef, cardData, editedContent, showNotification, recordAction, undo, displayName, userColor]);
 
-  // Delete card
-  const deleteCard = useCallback(async e => {
-    e.stopPropagation();
+  // Delete card. Resolves to true once the card is removed. `onConfirm` runs as soon as the
+  // user confirms, before the write, since Firebase removes the card locally right away.
+  const deleteCard = useCallback(async (e, { onConfirm } = {}) => {
+    e?.stopPropagation?.();
 
     if (!boardId) {
-      return;
+      return false;
     }
 
     if (window.confirm('Are you sure you want to delete this card?')) {
+      onConfirm?.();
       const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
 
       // Record undo before deleting
@@ -175,10 +177,12 @@ export function useCardOperations({
           onAction: undo,
           timeoutMs: 6000
         });
+        return true;
       } catch (error) {
         console.error('Error deleting card:', error);
       }
     }
+    return false;
   }, [boardId, columnId, cardId, cardRef, cardData, showNotification, recordAction, undo]);
 
   // Handle key press
