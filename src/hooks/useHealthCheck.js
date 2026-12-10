@@ -17,6 +17,36 @@ export const HEALTH_CHECK_QUESTIONS = [
 ];
 
 /**
+ * Per-question averages and distributions for a `healthCheck/votes` map.
+ *
+ * @param {Object} [votes] - { questionId: { userId: rating } }
+ * @returns {Array} One entry per question with average, distribution and totalVotes
+ */
+export const computeHealthCheckStats = (votes) => {
+  return HEALTH_CHECK_QUESTIONS.map(question => {
+    const questionVotes = (votes && votes[question.id]) || {};
+    const ratings = Object.values(questionVotes);
+
+    if (ratings.length === 0) {
+      return { ...question, average: 0, distribution: [0, 0, 0, 0, 0], totalVotes: 0 };
+    }
+
+    const distribution = [0, 0, 0, 0, 0];
+    let sum = 0;
+
+    ratings.forEach(vote => {
+      if (vote >= 1 && vote <= 5) {
+        distribution[vote - 1]++;
+        sum += vote;
+      }
+    });
+
+    const average = sum / ratings.length;
+    return { ...question, average, distribution, totalVotes: ratings.length };
+  });
+};
+
+/**
  * Hook for health check voting functionality.
  *
  * @param {Object} params
@@ -40,29 +70,10 @@ export const useHealthCheck = ({ boardId, user, healthCheckVotes, setUserHealthC
     });
   }, [boardId, user, setUserHealthCheckVotes]);
 
-  const getHealthCheckStats = useCallback(() => {
-    return HEALTH_CHECK_QUESTIONS.map(question => {
-      const questionVotes = healthCheckVotes[question.id] || {};
-      const votes = Object.values(questionVotes);
-
-      if (votes.length === 0) {
-        return { ...question, average: 0, distribution: [0, 0, 0, 0, 0], totalVotes: 0 };
-      }
-
-      const distribution = [0, 0, 0, 0, 0];
-      let sum = 0;
-
-      votes.forEach(vote => {
-        if (vote >= 1 && vote <= 5) {
-          distribution[vote - 1]++;
-          sum += vote;
-        }
-      });
-
-      const average = sum / votes.length;
-      return { ...question, average, distribution, totalVotes: votes.length };
-    });
-  }, [healthCheckVotes]);
+  const getHealthCheckStats = useCallback(
+    () => computeHealthCheckStats(healthCheckVotes),
+    [healthCheckVotes]
+  );
 
   const resetHealthCheck = useCallback(() => {
     if (!boardId || !user) {
