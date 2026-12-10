@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import { get, set, remove } from 'firebase/database';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useBoardSeries } from './useBoardSeries';
 
 vi.mock('../utils/firebase', () => ({
@@ -120,6 +120,42 @@ describe('useBoardSeries', () => {
       // The replaced successor's back-pointer is detached so it no longer
       // claims the current board as its predecessor.
       expect(remove).toHaveBeenCalledWith('boards/should-be-overwritten/previousBoardId');
+    });
+
+    describe('title date', () => {
+      const formatDate = (date) => date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+      const today = new Date(2026, 11, 16, 12);
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(today);
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const startFrom = async (title) => {
+        get.mockResolvedValueOnce(snapshot({ title, columns: {} }));
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        await act(async () => {
+          await result.current.startNextBoard();
+        });
+        return set.mock.calls[0][1].title;
+      };
+
+      it('replaces a template date suffix with today\'s date', async () => {
+        const oldTitle = `Retro – ${formatDate(new Date(2026, 11, 2))}`;
+        expect(await startFrom(oldTitle)).toBe(`Retro – ${formatDate(today)}`);
+      });
+
+      it('copies a title whose suffix is not a date unchanged', async () => {
+        expect(await startFrom('Retro – Team A')).toBe('Retro – Team A');
+      });
+
+      it('falls back to Untitled Board for a blank title', async () => {
+        expect(await startFrom('')).toBe('Untitled Board');
+      });
     });
 
     it('does not detach anything when the current board has no successor', async () => {

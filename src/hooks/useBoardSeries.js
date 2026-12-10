@@ -1,5 +1,6 @@
 import { ref, get, set, remove } from 'firebase/database';
 import { useCallback } from 'react';
+import { refreshBoardTitleDate } from '../utils/boardTitle';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
@@ -75,7 +76,7 @@ export const useBoardSeries = ({ boardId, user }) => {
     settings.resultsViewIndex = 0;
 
     const initialData = {
-      title: currentData.title || DEFAULT_BOARD_TITLE,
+      title: refreshBoardTitleDate(currentData.title) || DEFAULT_BOARD_TITLE,
       created: Date.now(),
       owner: user.uid,
       columns: cloneColumnStructure(currentData.columns),
