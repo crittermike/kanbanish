@@ -1,5 +1,5 @@
 import { ref, set, remove } from 'firebase/database';
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { database } from '../utils/firebase';
 import { generateId } from '../utils/ids';
@@ -197,6 +197,24 @@ export function useGroupOperations({
     setShowComments(!showComments);
     setShowEmojiPicker(false); // Close emoji picker when toggling comments
   }, [showComments]);
+
+  // Close the emoji picker on clicks outside it, as cards do
+  useEffect(() => {
+    if (!showEmojiPicker) {
+      return;
+    }
+
+    const handleClickOutside = event => {
+      const pickerElement = document.querySelector('.emoji-picker');
+      if (pickerElement && !pickerElement.contains(event.target) &&
+          !event.target.closest('.add-reaction-button')) {
+        setShowEmojiPicker(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showEmojiPicker]);
 
   return {
     // State

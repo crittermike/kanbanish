@@ -174,6 +174,39 @@ describe('useGroupOperations', () => {
 
       expect(result.current.showEmojiPicker).toBe(false);
     });
+
+    it('closes the emoji picker on a click outside it, but not inside it or on the Add reaction button', () => {
+      const picker = document.createElement('div');
+      picker.className = 'emoji-picker';
+      const pickerOption = document.createElement('button');
+      picker.appendChild(pickerOption);
+      const reactionButton = document.createElement('button');
+      reactionButton.className = 'add-reaction-button';
+      const outside = document.createElement('div');
+      document.body.append(picker, reactionButton, outside);
+
+      try {
+        const { result } = renderHook(() => useGroupOperations(mockProps));
+        act(() => {
+          result.current.setShowEmojiPicker(true);
+        });
+
+        act(() => {
+          pickerOption.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+          reactionButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        });
+        expect(result.current.showEmojiPicker).toBe(true);
+
+        act(() => {
+          outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        });
+        expect(result.current.showEmojiPicker).toBe(false);
+      } finally {
+        picker.remove();
+        reactionButton.remove();
+        outside.remove();
+      }
+    });
   });
 
   describe('Comment edit and delete undo', () => {
