@@ -53,6 +53,15 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
 
   useOnClickOutside(setupRef, () => setShowSetup(false));
 
+  useEffect(() => {
+    if (!showSetup) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !e.isComposing) setShowSetup(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showSetup]);
+
   const updateRemaining = useCallback(() => {
     if (!timerData) {
       setRemaining(0);
