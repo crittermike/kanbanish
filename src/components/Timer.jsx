@@ -167,6 +167,7 @@ const Timer = () => {
           className="btn icon-btn timer-start-btn"
           onClick={() => setShowSetup(!showSetup)}
           title="Set timer"
+          aria-expanded={showSetup}
         >
           <Clock size={16} />
         </button>
@@ -200,6 +201,8 @@ const Timer = () => {
                 className="btn primary-btn timer-custom-start"
                 onClick={handleStartCustom}
                 disabled={customSeconds === null}
+                title="Start custom timer"
+                aria-label="Start custom timer"
               >
                 <Play size={14} />
               </button>
