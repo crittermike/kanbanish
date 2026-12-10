@@ -286,6 +286,35 @@ describe('Board Component', () => {
     window.location = originalLocation;
   });
 
+  test.each([
+    ['rejects', () => ({ writeText: vi.fn().mockRejectedValue(new Error('denied')) })],
+    ['is unavailable', () => undefined]
+  ])('shows the board URL when the clipboard %s', async (_label, makeClipboard) => {
+    Object.defineProperty(navigator, 'clipboard', { value: makeClipboard(), configurable: true });
+    const originalLocation = window.location;
+    delete window.location;
+    window.location = { origin: 'https://example.com', pathname: '/' };
+
+    render(
+      <DndProvider backend={HTML5Backend}>
+        <Board />
+      </DndProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Board actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy board link' }));
+
+    await waitFor(() => {
+      expect(mockShowNotification).toHaveBeenCalledWith(
+        'Couldn\'t copy the link. Share this URL: https://example.com/?board=test-board-123',
+        { timeoutMs: 10000 }
+      );
+    });
+    expect(mockShowNotification).not.toHaveBeenCalledWith('Share URL copied to clipboard');
+
+    window.location = originalLocation;
+  });
+
 
   test('shows sort options in the board actions menu', () => {
     // For this test, let's simulate having a board ID in the URL

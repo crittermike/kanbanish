@@ -459,6 +459,21 @@ describe('ExportBoardModal - format selector UI', () => {
     await waitFor(() => expect(mockProps.onClose).toHaveBeenCalledTimes(1));
     expect(mockShowNotification).toHaveBeenCalledWith('Copied to clipboard');
   });
+
+  test.each([
+    ['rejects', () => ({ writeText: vi.fn().mockRejectedValue(new Error('denied')) })],
+    ['is unavailable', () => undefined]
+  ])('copy reports failure and stays open when the clipboard %s', async (_label, makeClipboard) => {
+    Object.defineProperty(navigator, 'clipboard', { value: makeClipboard(), configurable: true });
+
+    render(<ExportBoardModal {...mockProps} />);
+    fireEvent.click(screen.getByText('Copy to Clipboard'));
+
+    await waitFor(() => {
+      expect(mockShowNotification).toHaveBeenCalledWith('Couldn\'t copy to the clipboard — use Download instead');
+    });
+    expect(mockProps.onClose).not.toHaveBeenCalled();
+  });
 });
 
 describe('ExportBoardModal - download', () => {
