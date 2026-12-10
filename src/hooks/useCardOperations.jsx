@@ -148,12 +148,12 @@ export function useCardOperations({
     }
   }, [boardId, columnId, cardId, cardRef, cardData, editedContent, showNotification, recordAction, undo, displayName, userColor]);
 
-  // Delete card
+  // Delete card. Resolves to true once the card is removed.
   const deleteCard = useCallback(async e => {
-    e.stopPropagation();
+    e?.stopPropagation();
 
     if (!boardId) {
-      return;
+      return false;
     }
 
     if (window.confirm('Are you sure you want to delete this card?')) {
@@ -175,10 +175,12 @@ export function useCardOperations({
           onAction: undo,
           timeoutMs: 6000
         });
+        return true;
       } catch (error) {
         console.error('Error deleting card:', error);
       }
     }
+    return false;
   }, [boardId, columnId, cardId, cardRef, cardData, showNotification, recordAction, undo]);
 
   // Handle key press

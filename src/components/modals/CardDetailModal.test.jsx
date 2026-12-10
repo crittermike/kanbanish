@@ -575,4 +575,42 @@ describe('CardDetailModal', () => {
       expect(ops.addComment).not.toHaveBeenCalled();
     });
   });
+
+  describe('deleting from the edit view', () => {
+    const defaultImplementation = useCardOperations.getMockImplementation();
+
+    const startEditingWith = (deleteResult) => {
+      const ops = { ...defaultImplementation(), deleteCard: vi.fn(() => Promise.resolve(deleteResult)) };
+      useCardOperations.mockReturnValue(ops);
+      useBoardContext.mockReturnValue({ ...baseContext, retrospectiveMode: false });
+      const onClose = vi.fn();
+      renderModal(onClose);
+      fireEvent.click(document.getElementById('card-detail-title'));
+      return { ops, onClose };
+    };
+
+    afterEach(() => {
+      useCardOperations.mockImplementation(defaultImplementation);
+    });
+
+    it('deletes the card with the click event and closes once deleted', async () => {
+      const { ops, onClose } = startEditingWith(true);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+      expect(ops.deleteCard).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }));
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
+    it('keeps the modal open when the delete is cancelled', async () => {
+      const { ops, onClose } = startEditingWith(false);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+      await waitFor(() => expect(ops.deleteCard).toHaveBeenCalled());
+      await Promise.resolve();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByPlaceholderText('Enter card content...')).toBeInTheDocument();
+    });
+  });
 });
