@@ -291,6 +291,32 @@ describe('useCardOperations', () => {
       expect(remove).not.toHaveBeenCalled();
       expect(deleted).toBe(false);
     });
+
+    it('calls onConfirm before the write so callers do not wait on it', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      remove.mockReturnValueOnce(new Promise(() => {}));
+      const onConfirm = vi.fn();
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      act(() => {
+        result.current.deleteCard(undefined, { onConfirm });
+      });
+
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+      expect(remove).toHaveBeenCalledWith('mock-ref');
+    });
+
+    it('does not call onConfirm when the confirm is cancelled', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const onConfirm = vi.fn();
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      await act(async () => {
+        await result.current.deleteCard(undefined, { onConfirm });
+      });
+
+      expect(onConfirm).not.toHaveBeenCalled();
+    });
   });
 
   describe('Save Card Changes', () => {

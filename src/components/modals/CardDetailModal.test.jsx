@@ -579,8 +579,15 @@ describe('CardDetailModal', () => {
   describe('deleting from the edit view', () => {
     const defaultImplementation = useCardOperations.getMockImplementation();
 
-    const startEditingWith = (deleteResult) => {
-      const ops = { ...defaultImplementation(), deleteCard: vi.fn(() => Promise.resolve(deleteResult)) };
+    const startEditingWith = (confirmed) => {
+      const deleteCard = vi.fn((_e, { onConfirm } = {}) => {
+        if (confirmed) {
+          onConfirm?.();
+        }
+        // Never resolves, like a slow or offline Firebase write
+        return new Promise(() => {});
+      });
+      const ops = { ...defaultImplementation(), deleteCard };
       useCardOperations.mockReturnValue(ops);
       useBoardContext.mockReturnValue({ ...baseContext, retrospectiveMode: false });
       const onClose = vi.fn();
@@ -593,13 +600,16 @@ describe('CardDetailModal', () => {
       useCardOperations.mockImplementation(defaultImplementation);
     });
 
-    it('deletes the card with the click event and closes once deleted', async () => {
+    it('closes as soon as the delete is confirmed, without waiting for the write', () => {
       const { ops, onClose } = startEditingWith(true);
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
-      expect(ops.deleteCard).toHaveBeenCalledWith(expect.objectContaining({ type: 'click' }));
-      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(ops.deleteCard).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'click' }),
+        expect.objectContaining({ onConfirm: expect.any(Function) })
+      );
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the modal open when the delete is cancelled', async () => {
