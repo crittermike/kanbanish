@@ -361,6 +361,19 @@ describe('HealthCheckResults Component', () => {
       expect(await screen.findByTestId('health-trend-teamwork')).toHaveTextContent('▼0.3');
     });
 
+    test.each([
+      [3.25, { a: 3, b: 3, c: 3, d: 3, e: 4 }, '▲0.1'],
+      [3.4, { a: 3, b: 3, c: 3, d: 4 }, '▲0.2']
+    ])('rounds a %s average against float error (%#)', async (average, previousVotes, expected) => {
+      mockGetHealthCheckStats.mockReturnValue([{ ...currentStats[0], average }]);
+      useBoardContext.mockReturnValue({ ...defaultMockContext, previousBoardId: 'prev-board' });
+      get.mockResolvedValue(snapshotOf({ teamwork: previousVotes }));
+
+      render(<HealthCheckResults />);
+
+      expect(await screen.findByTestId('health-trend-teamwork')).toHaveTextContent(expected);
+    });
+
     test('renders as before without a previous board', () => {
       useBoardContext.mockReturnValue(defaultMockContext);
 

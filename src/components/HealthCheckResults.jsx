@@ -17,7 +17,9 @@ const TrendIndicator = ({ current, previous, testId }) => {
   }
   const delta = current - previous;
   // Round the magnitude so increases and decreases of the same size match.
-  const rounded = Math.round(Math.abs(delta) * 10) / 10;
+  // The small epsilon keeps float error (e.g. 3.25 - 3.2 = 0.0499…) from
+  // rounding a half-tenth change down.
+  const rounded = Math.round((Math.abs(delta) + 1e-9) * 10) / 10;
   if (rounded === 0) {
     return null;
   }
