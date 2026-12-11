@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBoardContext } from '../context/BoardContext';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import { AVATAR_COLORS, generateRandomName, getInitials, getRandomColor } from '../utils/avatarColors';
 
 /**
@@ -11,6 +12,8 @@ const DisplayNamePrompt = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [name, setName] = useState('');
   const [color, setColor] = useState('');
+  const dialogRef = useRef(null);
+  const nameInputRef = useRef(null);
 
   // Show prompt when user joins a board without a display name, AND showDisplayNames is enabled
   useEffect(() => {
@@ -32,6 +35,15 @@ const DisplayNamePrompt = () => {
     }
   }, [name, color, updateDisplayName, updateUserColor]);
 
+  useFocusTrap(dialogRef, isOpen, { onClose: handleSubmit });
+
+  // Registered after useFocusTrap's initial-focus timer, so the name input wins
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => nameInputRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [isOpen]);
+
   const handleRandomize = useCallback(() => {
     setName(generateRandomName());
     setColor(getRandomColor());
@@ -51,8 +63,6 @@ const DisplayNamePrompt = () => {
     }
     if (e.key === 'Enter' && name.trim()) {
       handleSubmit();
-    } else if (e.key === 'Escape') {
-      handleSubmit();
     }
   }, [handleSubmit, name]);
 
@@ -62,7 +72,7 @@ const DisplayNamePrompt = () => {
 
   return (
     <div className="modal-overlay" role="presentation" onClick={handleOverlayClick}>
-      <div className="modal-container display-name-modal" role="dialog" aria-modal="true" aria-labelledby="display-name-title" onClick={e => e.stopPropagation()}>
+      <div ref={dialogRef} className="modal-container display-name-modal" role="dialog" aria-modal="true" aria-labelledby="display-name-title" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2 id="display-name-title">Welcome!</h2>
           <button className="close-button" onClick={handleSubmit} aria-label="Close">&times;</button>
@@ -79,6 +89,7 @@ const DisplayNamePrompt = () => {
 
           <div className="display-name-input-row">
             <input
+              ref={nameInputRef}
               type="text"
               className="display-name-input"
               value={name}
