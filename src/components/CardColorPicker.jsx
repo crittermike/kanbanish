@@ -17,21 +17,22 @@ const CardColorPicker = React.memo(({
   position,
   onColorSelect,
   onClose,
-  currentColor
+  currentColor,
+  anchorRef
 }) => {
   const pickerRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
-      // Check if click is outside picker and not on the color button itself
-      if (pickerRef.current && !pickerRef.current.contains(e.target) && !e.target.closest('.color-action')) {
+      // The opener toggles the picker itself, so a mousedown on it must not close it first
+      if (pickerRef.current && !pickerRef.current.contains(e.target) && !anchorRef?.current?.contains(e.target)) {
         onClose();
       }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [onClose]);
+  }, [onClose, anchorRef]);
 
   useEffect(() => {
     // Focus usually stays on the opener inside the card modal, so listen in the capture

@@ -782,6 +782,7 @@ const CardDetailModal = ({
           onColorSelect={setCardColor}
           onClose={() => setShowColorPicker(false)}
           currentColor={displayCardData.color}
+          anchorRef={colorButtonRef}
         />
       )}
       {showTagPicker && (
@@ -792,6 +793,7 @@ const CardDetailModal = ({
           currentTags={displayCardData.tags || []}
           boardTags={boardTags}
           onClose={() => setShowTagPicker(false)}
+          anchorRef={tagButtonRef}
         />
       )}
     </div>
