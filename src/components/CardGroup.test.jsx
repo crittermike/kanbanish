@@ -291,6 +291,26 @@ describe('CardGroup Component', () => {
     expect(groupingContext.updateGroupName).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ['blur', '', input => fireEvent.blur(input)],
+    ['Enter', '', input => fireEvent.keyDown(input, { key: 'Enter' })],
+    ['blur', '   ', input => fireEvent.blur(input)],
+    ['Enter', '   ', input => fireEvent.keyDown(input, { key: 'Enter' })]
+  ])('reverts a blank group name on %s (%j)', (_label, value, commit) => {
+    const groupingContext = { ...mockBoardContext, workflowPhase: 'GROUPING', retrospectiveMode: true };
+    useBoardContext.mockReturnValue(groupingContext);
+    render(<CardGroup {...mockProps} />);
+    fireEvent.click(screen.getByText('Test Group'));
+    const input = screen.getByDisplayValue('Test Group');
+
+    fireEvent.change(input, { target: { value } });
+    commit(input);
+
+    expect(screen.queryByRole('textbox', { name: 'Group name' })).not.toBeInTheDocument();
+    expect(screen.getByText('Test Group')).toBeInTheDocument();
+    expect(groupingContext.updateGroupName).not.toHaveBeenCalled();
+  });
+
   test('handles ungrouping', async () => {
     // Mock window.confirm to return true
     window.confirm = vi.fn().mockReturnValue(true);
