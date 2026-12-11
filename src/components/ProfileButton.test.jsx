@@ -144,6 +144,33 @@ describe('ProfileButton', () => {
     expect(screen.queryByRole('dialog', { name: 'Edit profile' })).not.toBeInTheDocument();
   });
 
+  it('returns focus to the profile button on Escape', () => {
+    renderButton();
+    const input = openPopover();
+    input.focus();
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog', { name: 'Edit profile' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit your profile' })).toHaveFocus();
+  });
+
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('stays open on an IME composition Escape (%s)', (_label, composition) => {
+    const { updateDisplayName } = renderButton();
+    const input = openPopover();
+    input.focus();
+
+    fireEvent.change(input, { target: { value: 'かんじ' } });
+    fireEvent.keyDown(input, { key: 'Escape', ...composition });
+
+    expect(screen.getByRole('dialog', { name: 'Edit profile' })).toBeInTheDocument();
+    expect(input).toHaveFocus();
+    expect(updateDisplayName).not.toHaveBeenCalled();
+  });
+
   it('randomizes the name', () => {
     const { updateDisplayName } = renderButton();
     const input = openPopover();
@@ -160,6 +187,8 @@ describe('ProfileButton', () => {
 
     expect(screen.getByRole('button', { name: 'Select color #60a5fa' })).toHaveClass('selected');
     expect(screen.getByRole('button', { name: 'Select color #f87171' })).not.toHaveClass('selected');
+    expect(screen.getByRole('button', { name: 'Select color #60a5fa' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Select color #f87171' })).toHaveAttribute('aria-pressed', 'false');
 
     fireEvent.click(screen.getByRole('button', { name: 'Select color #f87171' }));
 

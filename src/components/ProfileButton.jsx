@@ -66,9 +66,10 @@ const ProfileButton = ({
     };
 
     const handleEscape = (e) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
         savePendingName();
         setIsOpen(false);
+        buttonRef.current?.focus();
       }
     };
 
@@ -140,6 +141,7 @@ const ProfileButton = ({
                   className={`display-name-color-swatch ${userColor === color ? 'selected' : ''}`}
                   style={{ backgroundColor: color }}
                   onClick={() => updateUserColor(color)}
+                  aria-pressed={userColor === color}
                   aria-label={`Select color ${color}`}
                 />
               ))}
