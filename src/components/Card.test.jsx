@@ -804,10 +804,11 @@ describe('Card Component', () => {
   describe('opening details from the keyboard', () => {
     test.each(['Enter', ' '])('pressing %j on the focused card content opens details', key => {
       const onExpandCard = vi.fn();
-      render(<Card {...mockProps} onExpandCard={onExpandCard} />);
+      render(<Card {...mockProps} cardData={{ ...mockCardData, content: 'Ship it' }} onExpandCard={onExpandCard} />);
 
-      const content = screen.getByRole('button', { name: 'Open card details' });
+      const content = screen.getByRole('button', { name: 'Ship it' });
       expect(content).toHaveAttribute('tabindex', '0');
+      expect(content).toHaveAccessibleDescription('Open card details');
       content.focus();
       fireEvent.keyDown(content, { key });
 
@@ -819,7 +820,7 @@ describe('Card Component', () => {
       const onExpandCard = vi.fn();
       render(<Card {...mockProps} cardData={{ ...mockCardData, content: 'See https://example.com' }} onExpandCard={onExpandCard} />);
 
-      const content = screen.getByRole('button', { name: 'Open card details' });
+      const content = screen.getByRole('button', { name: 'See https://example.com' });
       fireEvent.keyDown(content, { key: 'a' });
       fireEvent.keyDown(screen.getByRole('link'), { key: 'Enter' });
 
@@ -833,7 +834,7 @@ describe('Card Component', () => {
 
       const content = screen.getByTestId('card-content');
       expect(content).not.toHaveAttribute('tabindex');
-      expect(screen.queryByRole('button', { name: 'Open card details' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { description: 'Open card details' })).not.toBeInTheDocument();
       fireEvent.keyDown(content, { key: 'Enter' });
       fireEvent.click(content);
 
@@ -846,7 +847,21 @@ describe('Card Component', () => {
 
       const content = screen.getByRole('img', { name: 'Hidden card' });
       expect(content).not.toHaveAttribute('tabindex');
-      expect(screen.queryByRole('button', { name: 'Open card details' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { description: 'Open card details' })).not.toBeInTheDocument();
+    });
+
+    test('each card is announced by its own text', () => {
+      render(
+        <>
+          <Card {...mockProps} cardId="card1" cardData={{ ...mockCardData, content: 'First idea' }} onExpandCard={vi.fn()} />
+          <Card {...mockProps} cardId="card2" cardData={{ ...mockCardData, content: 'Second idea' }} onExpandCard={vi.fn()} />
+        </>
+      );
+
+      const buttons = screen.getAllByRole('button', { description: 'Open card details' });
+      expect(buttons.map(button => button.textContent)).toEqual(['First idea', 'Second idea']);
+      expect(screen.getByRole('button', { name: 'First idea' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Second idea' })).toBeInTheDocument();
     });
   });
 });

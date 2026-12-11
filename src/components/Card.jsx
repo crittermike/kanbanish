@@ -1,4 +1,4 @@
-import { memo, useRef } from 'react';
+import { memo, useId, useRef } from 'react';
 import { useDrag, useDrop } from 'react-dnd';
 import { MessageSquare } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
@@ -108,6 +108,7 @@ const CardContent = ({
   // During Add, each person sees only their own cards
   const isCreator = cardData.createdBy && userId && cardData.createdBy === userId;
   const showObfuscatedText = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator;
+  const openHintId = useId();
 
   // Nested interactive elements (e.g. Markdown links) keep their own key behavior
   const handleKeyDown = e => {
@@ -135,12 +136,15 @@ const CardContent = ({
           {...(onOpen && {
             tabIndex: 0,
             role: 'button',
-            'aria-label': 'Open card details',
+            'aria-describedby': openHintId,
             onKeyDown: handleKeyDown
           })}
         >
           <MarkdownContent content={cardData.content} />
         </div>
+      )}
+      {onOpen && !showObfuscatedText && (
+        <span id={openHintId} className="visually-hidden">Open card details</span>
       )}
       {children}
     </div>
