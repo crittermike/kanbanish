@@ -107,6 +107,60 @@ describe('BackgroundPicker', () => {
       expect(input).toHaveValue('');
     });
 
+    test('pressing Enter applies a trimmed URL and clears the input', () => {
+      const { onSetCustomBackground } = renderPicker();
+      openCustomTab();
+
+      const input = screen.getByPlaceholderText('Paste image URL...');
+      input.setAttribute('type', 'text');
+      fireEvent.change(input, { target: { value: '  https://x/y.png  ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(onSetCustomBackground).toHaveBeenCalledWith('url(https://x/y.png)');
+      expect(input).toHaveValue('');
+    });
+
+    test('pressing Enter in a blank input does nothing', () => {
+      const { onSetCustomBackground } = renderPicker();
+      openCustomTab();
+
+      const input = screen.getByPlaceholderText('Paste image URL...');
+      input.setAttribute('type', 'text');
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.change(input, { target: { value: '   ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(onSetCustomBackground).not.toHaveBeenCalled();
+    });
+
+    test.each([
+      ['isComposing', { isComposing: true }],
+      ['keyCode 229', { keyCode: 229 }]
+    ])('ignores Enter during IME composition (%s)', (_label, eventInit) => {
+      const { onSetCustomBackground } = renderPicker();
+      openCustomTab();
+
+      const input = screen.getByPlaceholderText('Paste image URL...');
+      fireEvent.change(input, { target: { value: 'https://x/y.png' } });
+      fireEvent.keyDown(input, { key: 'Enter', ...eventInit });
+
+      expect(onSetCustomBackground).not.toHaveBeenCalled();
+      expect(input).toHaveValue('https://x/y.png');
+    });
+
+    test('marks only the current size option as pressed', () => {
+      renderPicker({
+        currentBackgroundId: 'custom',
+        customBackgroundCss: 'url(https://x/y.png)',
+        customBackgroundSize: 'stretch'
+      });
+      openCustomTab();
+
+      expect(screen.getByRole('button', { name: 'Stretch' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'Tile' })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: 'Cover' })).toHaveAttribute('aria-pressed', 'false');
+    });
+
     test('shows sizing controls and preview for an active custom background', () => {
       const { onSetCustomBackgroundSize, container } = renderPicker({
         currentBackgroundId: 'custom',
