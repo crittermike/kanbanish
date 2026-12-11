@@ -78,7 +78,7 @@
   background: linear-gradient(var(--danger-transparent), var(--danger-transparent)), var(--card-bg);
   border: 1px solid var(--danger-transparent-border);
   border-radius: var(--radius-sm);
-  color: var(--danger);
+  color: var(--text-color);
   font-size: var(--font-size-sm);
   white-space: nowrap;
 }
