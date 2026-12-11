@@ -444,7 +444,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
               column.title,
               group.name,
               '',
-              String(group.votes),
+              Number(group.votes),
               '',
               group.comments.join('; '),
               group.reactions.map(r => `${r.emoji} (${r.count})`).join(', ')
@@ -457,7 +457,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
               column.title,
               group.name,
               card.content,
-              String(card.votes),
+              Number(card.votes),
               (card.tags || []).join(', '),
               card.comments.join('; '),
               card.reactions.map(r => `${r.emoji} (${r.count})`).join(', ')
@@ -472,7 +472,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           column.title,
           '',
           card.content,
-          String(card.votes),
+          Number(card.votes),
           (card.tags || []).join(', '),
           card.comments.join('; '),
           card.reactions.map(r => `${r.emoji} (${r.count})`).join(', ')
@@ -628,24 +628,35 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
 // Includes full-width variants, which some locales also treat as formula starts
 const FORMULA_PREFIX = /^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/;
-const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+
+// Spreadsheets importing with `;` as the separator start a new cell after `;`
+// and a new row after a line break, so each of these segments is checked
+const SEGMENT_SEPARATOR = /([;\r\n])/;
 
 function neutralizeFormula(segment) {
-  return FORMULA_PREFIX.test(segment) && !PLAIN_NUMBER.test(segment) ? `'${segment}` : segment;
+  // Leading quotes open a quoted cell under `;` parsing; the formula follows them
+  const [, quotes, rest] = segment.match(/^("*)([\s\S]*)$/);
+  return FORMULA_PREFIX.test(rest) ? `${quotes}'${rest}` : segment;
 }
 
 /**
  * Escape a CSV field value, wrapping in quotes if it contains
  * commas, quotes, or line breaks. Values that a spreadsheet would run as a
  * formula get a leading apostrophe so they show as text (OWASP CSV Injection).
- * Text after each `;` is checked too, since spreadsheets in locales that use
- * `;` as the CSV separator split the field there.
+ * Text after each `;` and line break is checked too, since spreadsheets in
+ * locales that use `;` as the CSV separator split the field there.
  */
 function escapeCsvField(value) {
   if (value == null) {
     return '';
   }
-  const str = String(value).split(';').map(neutralizeFormula).join(';');
+  // Numbers such as negative vote counts are ours, not user text
+  if (typeof value === 'number') {
+    return String(value);
+  }
+  const str = String(value).split(SEGMENT_SEPARATOR)
+    .map((part, i) => (i % 2 ? part : neutralizeFormula(part)))
+    .join('');
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
