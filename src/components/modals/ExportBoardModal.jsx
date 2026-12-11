@@ -634,9 +634,10 @@ const FORMULA_PREFIX = /^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/;
 const SEGMENT_SEPARATOR = /([;\r\n])/;
 
 function neutralizeFormula(segment) {
-  // Leading quotes open a quoted cell under `;` parsing; the formula follows them
-  const [, quotes, rest] = segment.match(/^("*)([\s\S]*)$/);
-  return FORMULA_PREFIX.test(rest) ? `${quotes}'${rest}` : segment;
+  // Leading quotes open a quoted cell under `;` parsing and leading spaces are
+  // trimmed by some imports; the formula follows them
+  const [, lead, rest] = segment.match(/^([" ]*)([\s\S]*)$/);
+  return FORMULA_PREFIX.test(rest) ? `${lead}'${rest}` : segment;
 }
 
 /**

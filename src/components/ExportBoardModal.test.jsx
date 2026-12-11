@@ -353,7 +353,7 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
       'Col,,\'＝1+1,0,,,',
       'Col,,\'＋1+1,0,,,',
       'Col,,note;\'=1+1;end,0,,,',
-      'Col,,a; -b;\'-5,0,,,'
+      'Col,,a; \'-b;\'-5,0,,,'
     ]);
   });
 
@@ -389,7 +389,7 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
   };
 
   // Minimal RFC 4180 parser: quotes only open a quoted cell at the start of a cell
-  const parseCsv = (text, delimiter) => {
+  const parseCsv = (text, delimiter, trim = false) => {
     const cells = [];
     let cell = '';
     let atCellStart = true;
@@ -418,11 +418,11 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
       }
     }
     cells.push(cell);
-    return cells;
+    return trim ? cells.map(c => c.trim()) : cells;
   };
 
   test('leaves no formula cell when the export is parsed with , or ;', async () => {
-    const contents = ['note;"=1+1;end', 'note\n=1+1;end', 'a\r\n@x', 'b;""+cmd', 'ok;-5'];
+    const contents = ['note;"=1+1;end', 'note\n=1+1;end', 'a\r\n@x', 'b;""+cmd', 'ok;-5', 'note; =1+1;end', 'x; " @y'];
     boardContext.columns = {
       a_col: {
         title: 'Col',
@@ -432,8 +432,8 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
 
     const csv = await downloadCsv();
 
-    for (const delimiter of [',', ';']) {
-      const formulas = parseCsv(csv, delimiter)
+    for (const [delimiter, trim] of [[',', false], [';', false], [',', true], [';', true]]) {
+      const formulas = parseCsv(csv, delimiter, trim)
         .filter(cell => /^[=+\-@]/.test(cell) && !/^-?\d+$/.test(cell));
       expect(formulas).toEqual([]);
     }
@@ -441,6 +441,7 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
     expect(csv).toContain('note\n\'=1+1;end');
     expect(csv).toContain('a\r\n\'@x');
     expect(csv).toContain('ok;\'-5');
+    expect(csv).toContain('note; \'=1+1;end');
   });
 
   test('neutralizes after a leading carriage return and quotes fields containing one', async () => {
