@@ -7,7 +7,8 @@ const CardTagPicker = React.memo(({
   onTagRemove,
   currentTags = [],
   boardTags = [],
-  onClose
+  onClose,
+  anchorRef
 }) => {
   const [inputValue, setInputValue] = useState('');
   const pickerRef = useRef(null);
@@ -16,14 +17,15 @@ const CardTagPicker = React.memo(({
 
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target) && !e.target.closest('.tag-action')) {
+      // The opener toggles the picker itself, so a mousedown on it must not close it first
+      if (pickerRef.current && !pickerRef.current.contains(e.target) && !anchorRef?.current?.contains(e.target)) {
         onClose();
       }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [onClose]);
+  }, [onClose, anchorRef]);
 
   const handleAddTag = (e) => {
     e.preventDefault();

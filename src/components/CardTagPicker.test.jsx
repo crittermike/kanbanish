@@ -1,4 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
+import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import CardTagPicker from './CardTagPicker';
 
@@ -118,18 +119,51 @@ describe('CardTagPicker', () => {
     expect(screen.getByText('No existing tags. Type to create one!')).toBeInTheDocument();
   });
 
-  it('closes on mousedown outside, but not inside or on a .tag-action', () => {
-    const { onClose, input } = renderPicker();
-    const tagAction = document.createElement('button');
-    tagAction.className = 'tag-action';
-    document.body.appendChild(tagAction);
+  it('closes on mousedown outside, but not inside the picker or its opener', () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    const { onClose, input } = renderPicker({ anchorRef: { current: opener } });
 
     fireEvent.mouseDown(input);
-    fireEvent.mouseDown(tagAction);
+    fireEvent.mouseDown(opener);
     expect(onClose).not.toHaveBeenCalled();
 
     fireEvent.mouseDown(document.body);
     expect(onClose).toHaveBeenCalledTimes(1);
-    tagAction.remove();
+    opener.remove();
+  });
+
+  it('opens then closes when its opener is clicked twice', () => {
+    const Harness = () => {
+      const [open, setOpen] = React.useState(false);
+      const openerRef = React.useRef(null);
+      const close = React.useCallback(() => setOpen(false), []);
+      return (
+        <>
+          <button ref={openerRef} onClick={() => setOpen(!open)}>Labels</button>
+          {open && (
+            <CardTagPicker
+              position={{ top: 0, left: 0 }}
+              onTagAdd={() => {}}
+              onTagRemove={() => {}}
+              onClose={close}
+              anchorRef={openerRef}
+            />
+          )}
+        </>
+      );
+    };
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Labels' });
+    const clickOpener = () => {
+      fireEvent.mouseDown(opener);
+      fireEvent.click(opener);
+    };
+
+    clickOpener();
+    expect(screen.getByPlaceholderText('Add a tag...')).toBeInTheDocument();
+
+    clickOpener();
+    expect(screen.queryByPlaceholderText('Add a tag...')).not.toBeInTheDocument();
   });
 });

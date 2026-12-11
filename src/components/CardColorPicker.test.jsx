@@ -1,4 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
+import React from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import CardColorPicker from './CardColorPicker';
 
@@ -97,18 +98,50 @@ describe('CardColorPicker', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('does not close on a mousedown on an element inside .color-action', () => {
-    const { onClose } = renderPicker();
-    const action = document.createElement('div');
-    action.className = 'color-action';
+  it('does not close on a mousedown inside its opener', () => {
+    const opener = document.createElement('button');
     const icon = document.createElement('span');
-    action.appendChild(icon);
-    document.body.appendChild(action);
+    opener.appendChild(icon);
+    document.body.appendChild(opener);
+    const { onClose } = renderPicker({ anchorRef: { current: opener } });
 
     fireEvent.mouseDown(icon);
 
     expect(onClose).not.toHaveBeenCalled();
-    action.remove();
+    opener.remove();
+  });
+
+  it('opens then closes when its opener is clicked twice', () => {
+    const Harness = () => {
+      const [open, setOpen] = React.useState(false);
+      const openerRef = React.useRef(null);
+      const close = React.useCallback(() => setOpen(false), []);
+      return (
+        <>
+          <button ref={openerRef} onClick={() => setOpen(!open)}>Color</button>
+          {open && (
+            <CardColorPicker
+              position={{ top: 0, left: 0 }}
+              onColorSelect={() => {}}
+              onClose={close}
+              anchorRef={openerRef}
+            />
+          )}
+        </>
+      );
+    };
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Color' });
+    const clickOpener = () => {
+      fireEvent.mouseDown(opener);
+      fireEvent.click(opener);
+    };
+
+    clickOpener();
+    expect(screen.getByRole('button', { name: 'No color' })).toBeInTheDocument();
+
+    clickOpener();
+    expect(screen.queryByRole('button', { name: 'No color' })).not.toBeInTheDocument();
   });
 
   it('closes on Escape from the focused opener without letting the card modal see it', () => {
