@@ -1,4 +1,5 @@
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import '@testing-library/jest-dom';
 import { vi, describe, test, beforeEach, expect } from 'vitest';
 import SettingsPanel from './SettingsPanel';
@@ -294,9 +295,10 @@ describe('SettingsPanel', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
-    test('Escape key closes the dialog', () => {
+    test('Escape key closes the dialog once', () => {
       render(<SettingsPanel {...defaultProps} />);
-      fireEvent.keyDown(window, { key: 'Escape' });
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(defaultProps.setSortDropdownOpen).toHaveBeenCalledTimes(1);
       expect(defaultProps.setSortDropdownOpen).toHaveBeenCalledWith(false);
     });
 
@@ -304,6 +306,57 @@ describe('SettingsPanel', () => {
       render(<SettingsPanel {...defaultProps} />);
       fireEvent.click(document.querySelector('.modal-overlay'));
       expect(defaultProps.setSortDropdownOpen).toHaveBeenCalledWith(false);
+    });
+
+    const StatefulPanel = () => {
+      const [open, setOpen] = useState(false);
+      return <SettingsPanel {...defaultProps} sortDropdownOpen={open} setSortDropdownOpen={setOpen} />;
+    };
+
+    const openSettingsWithKeyboard = async () => {
+      const gear = screen.getByRole('button', { name: 'Board settings' });
+      gear.focus();
+      fireEvent.click(gear);
+      const dialog = screen.getByRole('dialog', { name: 'Board Settings' });
+      await waitFor(() => expect(dialog).toContainElement(document.activeElement));
+      return { gear, dialog };
+    };
+
+    test('moves focus into the dialog when it opens', async () => {
+      render(<StatefulPanel />);
+      const { dialog } = await openSettingsWithKeyboard();
+      expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus();
+    });
+
+    test('Tab and Shift+Tab wrap within the dialog', async () => {
+      render(<StatefulPanel />);
+      const { dialog } = await openSettingsWithKeyboard();
+      const focusable = dialog.querySelectorAll('button:not([disabled]), input:not([disabled])');
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+
+      last.focus();
+      fireEvent.keyDown(document, { key: 'Tab' });
+      expect(first).toHaveFocus();
+
+      fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+      expect(last).toHaveFocus();
+    });
+
+    test('returns focus to the Board settings button after Escape', async () => {
+      render(<StatefulPanel />);
+      const { gear } = await openSettingsWithKeyboard();
+      fireEvent.keyDown(document, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(gear).toHaveFocus();
+    });
+
+    test('returns focus to the Board settings button after the close button', async () => {
+      render(<StatefulPanel />);
+      const { gear, dialog } = await openSettingsWithKeyboard();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(gear).toHaveFocus();
     });
 
     test('clicking inside the modal does not close it', () => {
