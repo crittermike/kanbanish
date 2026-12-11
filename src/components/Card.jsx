@@ -1,4 +1,4 @@
-import { memo, useRef } from 'react';
+import { memo, useId, useRef } from 'react';
 import { useDrag, useDrop } from 'react-dnd';
 import { MessageSquare } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
@@ -102,11 +102,24 @@ const CardContent = ({
   userId,
   retrospectiveMode,
   workflowPhase = 'CREATION',
+  onOpen = null,
   children
 }) => {
   // During Add, each person sees only their own cards
   const isCreator = cardData.createdBy && userId && cardData.createdBy === userId;
   const showObfuscatedText = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator;
+  const openHintId = useId();
+
+  // Nested interactive elements (e.g. Markdown links) keep their own key behavior
+  const handleKeyDown = e => {
+    if (e.target !== e.currentTarget) {
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onOpen();
+    }
+  };
 
   return (
     <div className="card-header">
@@ -117,9 +130,21 @@ const CardContent = ({
           ))}
         </div>
       ) : (
-        <div className="card-content" data-testid="card-content">
+        <div
+          className="card-content"
+          data-testid="card-content"
+          {...(onOpen && {
+            tabIndex: 0,
+            role: 'button',
+            'aria-describedby': openHintId,
+            onKeyDown: handleKeyDown
+          })}
+        >
           <MarkdownContent content={cardData.content} />
         </div>
+      )}
+      {onOpen && !showObfuscatedText && (
+        <span id={openHintId} className="visually-hidden">Open card details</span>
       )}
       {children}
     </div>
@@ -287,8 +312,9 @@ function Card({
   }), [canDropOnCard, onCardDropOnCard, cardId]);
 
   // Handle card click - open detail modal when appropriate
+  const canOpenDetails = !isEditing && !canDropOnCard && !!onExpandCard;
   const handleCardClick = () => {
-    if (!isEditing && !canDropOnCard && onExpandCard) {
+    if (canOpenDetails) {
       onExpandCard(cardId, columnId);
     }
   };
@@ -394,6 +420,7 @@ function Card({
                 userId={user?.uid}
                 retrospectiveMode={retrospectiveMode}
                 workflowPhase={workflowPhase}
+                onOpen={canOpenDetails ? handleCardClick : null}
               >
                 {reviewToolsVisible && (
                   <CardHoverActions
