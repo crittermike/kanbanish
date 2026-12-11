@@ -491,7 +491,7 @@ describe('ColumnTimer Component', () => {
       expect(screen.getByRole('timer')).toBeInTheDocument();
     });
 
-    test('timer has aria-live="polite"', () => {
+    test('countdown is not a live region, so ticks are not announced', () => {
       render(
         <ColumnTimer
           columnId="col1"
@@ -505,7 +505,26 @@ describe('ColumnTimer Component', () => {
         />
       );
       const timer = screen.getByRole('timer');
-      expect(timer).toHaveAttribute('aria-live', 'polite');
+      expect(timer).not.toHaveAttribute('aria-live');
+      expect(timer.getAttribute('aria-label')).toMatch(/^\d+:\d{2} remaining$/);
+    });
+
+    test('announces "Time\'s up" exactly once when the timer reaches 0', async () => {
+      render(
+        <ColumnTimer
+          columnId="col1"
+          timerData={{
+            duration: 60,
+            startedAt: Date.now() - 120 * 1000,
+            isRunning: true,
+            pausedRemaining: null,
+            phase: 'CREATION'
+          }}
+        />
+      );
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(mockShowNotification).toHaveBeenCalledTimes(1);
+      expect(mockShowNotification).toHaveBeenCalledWith('⏰ Time\'s up!', 'info');
     });
 
     test('SVG is hidden from assistive technology', () => {
