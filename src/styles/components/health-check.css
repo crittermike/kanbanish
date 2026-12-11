@@ -71,7 +71,8 @@
     box-shadow: 0 0 0 2px var(--accent);
 }
 
-.rating-button:hover::after {
+.rating-button:hover::after,
+.rating-button:focus-visible::after {
     content: attr(data-tooltip);
     position: absolute;
     bottom: calc(100% + 6px);
