@@ -168,7 +168,12 @@ function CardGroup({
   };
 
   const saveGroupName = () => {
-    if (boardId && editedName.trim()) {
+    if (!editedName.trim()) {
+      setEditedName(groupData.name || 'Unnamed Group');
+      setIsEditingName(false);
+      return;
+    }
+    if (boardId) {
       updateGroupName(columnId, groupId, editedName.trim());
       setIsEditingName(false);
     }
