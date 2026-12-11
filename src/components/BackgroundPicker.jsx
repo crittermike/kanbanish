@@ -24,6 +24,22 @@ const BackgroundPicker = ({
   // The "Custom background" toggle in Settings replaces the Default swatch
   const backgrounds = BOARD_BACKGROUNDS.filter(bg => bg.category === activeCategory && bg.id !== 'none');
 
+  const applyCustomUrl = () => {
+    const url = customUrl.trim();
+    if (url) {
+      onSetCustomBackground(`url(${url})`);
+      setCustomUrl('');
+    }
+  };
+
+  const handleCustomUrlKeyDown = (e) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) {
+      return;
+    }
+    e.preventDefault();
+    applyCustomUrl();
+  };
+
   return (
     <div className="background-picker">
       {/* Category tabs */}
@@ -51,16 +67,12 @@ const BackgroundPicker = ({
               placeholder="Paste image URL..."
               value={customUrl}
               onChange={(e) => setCustomUrl(e.target.value)}
+              onKeyDown={handleCustomUrlKeyDown}
             />
             <button
               className="bg-picker-custom-apply btn"
               disabled={!customUrl.trim()}
-              onClick={() => {
-                if (customUrl.trim()) {
-                  onSetCustomBackground(`url(${customUrl.trim()})`);
-                  setCustomUrl('');
-                }
-              }}
+              onClick={applyCustomUrl}
             >
               Apply
             </button>
@@ -72,6 +84,7 @@ const BackgroundPicker = ({
               <div className="bg-picker-size-toggle">
                 <button
                   className={`bg-picker-size-option ${customBackgroundSize === 'tile' ? 'selected' : ''}`}
+                  aria-pressed={customBackgroundSize === 'tile'}
                   onClick={() => onSetCustomBackgroundSize('tile')}
                   title="Repeat pattern"
                 >
@@ -79,6 +92,7 @@ const BackgroundPicker = ({
                 </button>
                 <button
                   className={`bg-picker-size-option ${customBackgroundSize === 'cover' ? 'selected' : ''}`}
+                  aria-pressed={customBackgroundSize === 'cover'}
                   onClick={() => onSetCustomBackgroundSize('cover')}
                   title="Fill, may crop"
                 >
@@ -86,6 +100,7 @@ const BackgroundPicker = ({
                 </button>
                 <button
                   className={`bg-picker-size-option ${customBackgroundSize === 'stretch' ? 'selected' : ''}`}
+                  aria-pressed={customBackgroundSize === 'stretch'}
                   onClick={() => onSetCustomBackgroundSize('stretch')}
                   title="Fill, may warp"
                 >
