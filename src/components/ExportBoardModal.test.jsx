@@ -421,8 +421,8 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
     return trim ? cells.map(c => c.trim()) : cells;
   };
 
-  test('leaves no formula cell when the export is parsed with , or ;', async () => {
-    const contents = ['note;"=1+1;end', 'note\n=1+1;end', 'a\r\n@x', 'b;""+cmd', 'ok;-5', 'note; =1+1;end', 'x; " @y'];
+  test('leaves no formula cell when the export is parsed with , ; or Tab', async () => {
+    const contents = ['note;"=1+1;end', 'note\n=1+1;end', 'a\r\n@x', 'b;""+cmd', 'ok;-5', 'note; =1+1;end', 'x; " @y', 'note\t=1+1\tend', 't\t "@z', '\t-cmd'];
     boardContext.columns = {
       a_col: {
         title: 'Col',
@@ -432,7 +432,7 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
 
     const csv = await downloadCsv();
 
-    for (const [delimiter, trim] of [[',', false], [';', false], [',', true], [';', true]]) {
+    for (const [delimiter, trim] of [[',', false], [';', false], ['\t', false], [',', true], [';', true], ['\t', true]]) {
       const formulas = parseCsv(csv, delimiter, trim)
         .filter(cell => /^[=+\-@]/.test(cell) && !/^-?\d+$/.test(cell));
       expect(formulas).toEqual([]);
@@ -442,6 +442,8 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
     expect(csv).toContain('a\r\n\'@x');
     expect(csv).toContain('ok;\'-5');
     expect(csv).toContain('note; \'=1+1;end');
+    expect(csv).toContain('note\t\'=1+1\tend');
+    expect(csv).toContain(',\'\t\'-cmd,');
   });
 
   test('neutralizes after a leading carriage return and quotes fields containing one', async () => {

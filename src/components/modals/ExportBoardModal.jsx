@@ -629,9 +629,9 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 // Includes full-width variants, which some locales also treat as formula starts
 const FORMULA_PREFIX = /^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/;
 
-// Spreadsheets importing with `;` as the separator start a new cell after `;`
-// and a new row after a line break, so each of these segments is checked
-const SEGMENT_SEPARATOR = /([;\r\n])/;
+// Spreadsheets importing with `;` or Tab as the separator start a new cell
+// after it and a new row after a line break, so each of these segments is checked
+const SEGMENT_SEPARATOR = /([;\t\r\n])/;
 
 function neutralizeFormula(segment) {
   // Leading quotes open a quoted cell under `;` parsing and leading spaces are
@@ -644,8 +644,8 @@ function neutralizeFormula(segment) {
  * Escape a CSV field value, wrapping in quotes if it contains
  * commas, quotes, or line breaks. Values that a spreadsheet would run as a
  * formula get a leading apostrophe so they show as text (OWASP CSV Injection).
- * Text after each `;` and line break is checked too, since spreadsheets in
- * locales that use `;` as the CSV separator split the field there.
+ * Text after each `;`, Tab and line break is checked too, since spreadsheets
+ * importing with `;` or Tab as the separator split the field there.
  */
 function escapeCsvField(value) {
   if (value == null) {
@@ -655,8 +655,18 @@ function escapeCsvField(value) {
   if (typeof value === 'number') {
     return String(value);
   }
-  const str = String(value).split(SEGMENT_SEPARATOR)
-    .map((part, i) => (i % 2 ? part : neutralizeFormula(part)))
+  const parts = String(value).split(SEGMENT_SEPARATOR);
+  const str = parts
+    .map((part, i) => {
+      if (i % 2) {
+        return part;
+      }
+      // A leading Tab is itself a formula prefix for a comma-separated import
+      if (i === 0 && part === '' && parts[1] === '\t') {
+        return "'";
+      }
+      return neutralizeFormula(part);
+    })
     .join('');
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
