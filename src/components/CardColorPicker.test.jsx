@@ -110,4 +110,44 @@ describe('CardColorPicker', () => {
     expect(onClose).not.toHaveBeenCalled();
     action.remove();
   });
+
+  it('closes on Escape from the focused opener without letting the card modal see it', () => {
+    const modalKeyDown = vi.fn();
+    const documentKeyDown = vi.fn();
+    document.addEventListener('keydown', documentKeyDown);
+    try {
+      const onClose = vi.fn();
+      render(
+        <div onKeyDown={modalKeyDown}>
+          <button className="color-action">Color</button>
+          <CardColorPicker position={{ top: 0, left: 0 }} onColorSelect={vi.fn()} onClose={onClose} />
+        </div>
+      );
+      const opener = screen.getByRole('button', { name: 'Color' });
+      opener.focus();
+
+      fireEvent.keyDown(opener, { key: 'Escape' });
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(modalKeyDown).not.toHaveBeenCalled();
+      expect(documentKeyDown).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', documentKeyDown);
+    }
+  });
+
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('ignores Escape during IME composition (%s)', (_label, composition) => {
+    const { onClose } = renderPicker();
+    fireEvent.keyDown(document.body, { key: 'Escape', ...composition });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('ignores other keys', () => {
+    const { onClose } = renderPicker();
+    fireEvent.keyDown(document.body, { key: 'a' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });

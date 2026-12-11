@@ -75,10 +75,23 @@ describe('CardTagPicker', () => {
     expect(input).toHaveValue('かんじ');
   });
 
-  it('calls onClose on Escape', () => {
-    const { onClose, input } = renderPicker();
-    fireEvent.keyDown(input, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(1);
+  it('calls onClose on Escape without letting it reach the card modal, and refocuses the opener', () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    opener.focus();
+    const documentKeyDown = vi.fn();
+    document.addEventListener('keydown', documentKeyDown);
+    try {
+      const { onClose, input } = renderPicker();
+      expect(input).toHaveFocus();
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(documentKeyDown).not.toHaveBeenCalled();
+      expect(opener).toHaveFocus();
+    } finally {
+      document.removeEventListener('keydown', documentKeyDown);
+      opener.remove();
+    }
   });
 
   it('toggles board tags based on whether the card has them', () => {
