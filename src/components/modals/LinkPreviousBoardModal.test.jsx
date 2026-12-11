@@ -107,4 +107,42 @@ describe('LinkPreviousBoardModal', () => {
     fireEvent.change(input(), { target: { value: 'x' } });
     expect(recent).toHaveAttribute('aria-pressed', 'false');
   });
+
+  test('pressing Enter in the input links the pasted board', async () => {
+    onLink.mockResolvedValue(true);
+    renderModal();
+    fireEvent.change(input(), { target: { value: 'https://www.kanbanish.com/?board=abc' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(onLink).toHaveBeenCalledTimes(1);
+    expect(onLink).toHaveBeenCalledWith('abc');
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  test('Enter during IME composition does not link', () => {
+    renderModal();
+    fireEvent.change(input(), { target: { value: 'abc' } });
+    fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(input(), { key: 'Enter', keyCode: 229 });
+    expect(onLink).not.toHaveBeenCalled();
+  });
+
+  test('Enter with nothing entered or selected shows the validation notification', () => {
+    renderModal();
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(showNotification).toHaveBeenCalledWith('Enter a board link or pick a recent board');
+    expect(onLink).not.toHaveBeenCalled();
+  });
+
+  test('Enter does nothing while a link is already being submitted', async () => {
+    let resolveLink;
+    onLink.mockReturnValue(new Promise(resolve => { resolveLink = resolve; }));
+    renderModal();
+    fireEvent.change(input(), { target: { value: 'abc' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Link board/ })).toBeDisabled());
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(onLink).toHaveBeenCalledTimes(1);
+    resolveLink(true);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
 });
