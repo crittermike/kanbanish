@@ -172,6 +172,30 @@ describe('Timer Component', () => {
       expect(screen.getByTitle('Set timer')).toBeInTheDocument();
       expect(screen.queryByText('1m')).not.toBeInTheDocument();
     });
+
+    test('returns focus to the Set timer button when Escape closes setup', () => {
+      render(<Timer />);
+      fireEvent.click(screen.getByTitle('Set timer'));
+      const preset = screen.getByText('1m');
+      preset.focus();
+      expect(preset).toHaveFocus();
+
+      fireEvent.keyDown(preset, { key: 'Escape' });
+
+      expect(screen.queryByText('1m')).not.toBeInTheDocument();
+      expect(screen.getByTitle('Set timer')).toHaveFocus();
+    });
+
+    test('keeps setup open on Escape during IME composition', () => {
+      render(<Timer />);
+      fireEvent.click(screen.getByTitle('Set timer'));
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+
+      fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+
+      expect(screen.getByLabelText('Custom timer duration in minutes')).toBeInTheDocument();
+      expect(screen.getByTitle('Set timer')).toHaveAttribute('aria-expanded', 'true');
+    });
   });
 
   describe('when timer is running (owner view)', () => {

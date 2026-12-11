@@ -269,6 +269,33 @@ describe('ColumnTimer Component', () => {
       expect(document.querySelectorAll('.column-timer-preset-btn')).toHaveLength(0);
     });
 
+    test('returns focus to the Set column timer button when Escape closes setup', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} />);
+      const btn = screen.getByTitle('Set column timer');
+      fireEvent.click(btn);
+      const preset = document.querySelector('.column-timer-preset-btn');
+      preset.focus();
+      expect(preset).toHaveFocus();
+
+      fireEvent.keyDown(preset, { key: 'Escape' });
+
+      expect(document.querySelectorAll('.column-timer-preset-btn')).toHaveLength(0);
+      expect(btn).toHaveFocus();
+    });
+
+    test('returns focus to the duration chevron when Escape closes the default-timer popover', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} defaultTimerSeconds={300} />);
+      const expand = screen.getByLabelText('Choose a different timer duration');
+      fireEvent.click(expand);
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+      input.focus();
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(screen.queryByLabelText('Custom timer duration in minutes')).not.toBeInTheDocument();
+      expect(expand).toHaveFocus();
+    });
+
     test('hides setup popover after starting a timer', () => {
       render(<ColumnTimer columnId="col1" timerData={null} />);
       fireEvent.click(screen.getByTitle('Set column timer'));

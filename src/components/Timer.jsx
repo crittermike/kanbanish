@@ -49,6 +49,7 @@ const Timer = () => {
   const hasNotifiedRef = useRef(false);
   const animationRef = useRef(null);
   const setupRef = useRef(null);
+  const openerRef = useRef(null);
   const lastStartedAtRef = useRef(null);
 
   const handleClickOutside = useCallback(() => {
@@ -60,7 +61,10 @@ const Timer = () => {
   useEffect(() => {
     if (!showSetup) return undefined;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setShowSetup(false);
+      if (e.key === 'Escape' && !e.isComposing) {
+        setShowSetup(false);
+        openerRef.current?.focus();
+      }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -164,6 +168,7 @@ const Timer = () => {
     return (
       <div className="timer-setup-container" ref={setupRef}>
         <button
+          ref={openerRef}
           className="btn icon-btn timer-start-btn"
           onClick={() => setShowSetup(!showSetup)}
           title="Set timer"
