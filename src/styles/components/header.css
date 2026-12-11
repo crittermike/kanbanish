@@ -614,20 +614,33 @@ html.light-mode .settings-toggle-switch[aria-checked="true"] {
 .user-counter {
     display: flex;
     align-items: center;
+}
+
+.user-counter-toggle {
+    display: flex;
+    align-items: center;
     gap: 6px;
     padding: 4px 10px;
+    margin: 0;
     background: transparent;
     border: 1px solid transparent;
     border-radius: var(--radius-round);
     color: var(--text-muted);
+    font-family: inherit;
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
-    cursor: default;
+    line-height: inherit;
+    cursor: pointer;
     transition: all var(--transition-speed) var(--transition-ease);
 }
 
-.user-counter:hover {
+.user-counter-toggle:hover {
     background: var(--accent-subtle);
+}
+
+.user-counter-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
 }
 
 .user-count {
@@ -650,7 +663,7 @@ html.light-mode .settings-toggle-switch[aria-checked="true"] {
 
 /* Responsive adjustments for user counter */
 @media (max-width: 767px) {
-    .user-counter {
+    .user-counter-toggle {
         padding: 8px 12px;
         font-size: var(--font-size-xs);
     }
@@ -672,5 +685,8 @@ html.light-mode .settings-toggle-switch[aria-checked="true"] {
 
 .board-title-container .user-counter {
     flex-shrink: 0;
+}
+
+.board-title-container .user-counter-toggle {
     padding: 4px 6px;
 }
