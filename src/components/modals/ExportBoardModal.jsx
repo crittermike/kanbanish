@@ -626,22 +626,26 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
   );
 };
 
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+// Includes full-width variants, which some locales also treat as formula starts
+const FORMULA_PREFIX = /^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/;
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+
+function neutralizeFormula(segment) {
+  return FORMULA_PREFIX.test(segment) && !PLAIN_NUMBER.test(segment) ? `'${segment}` : segment;
+}
 
 /**
  * Escape a CSV field value, wrapping in quotes if it contains
  * commas, quotes, or line breaks. Values that a spreadsheet would run as a
  * formula get a leading apostrophe so they show as text (OWASP CSV Injection).
+ * Text after each `;` is checked too, since spreadsheets in locales that use
+ * `;` as the CSV separator split the field there.
  */
 function escapeCsvField(value) {
   if (value == null) {
     return '';
   }
-  let str = String(value);
-  if (FORMULA_PREFIX.test(str) && !PLAIN_NUMBER.test(str)) {
-    str = `'${str}`;
-  }
+  const str = String(value).split(';').map(neutralizeFormula).join(';');
   if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }

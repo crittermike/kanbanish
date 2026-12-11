@@ -340,6 +340,23 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
     ]);
   });
 
+  test('neutralizes full-width formula prefixes and formulas after a semicolon', () => {
+    const contents = ['＝1+1', '＋1+1', 'note;=1+1;end', 'a; -b;-5'];
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: Object.fromEntries(contents.map((content, i) => [`c${i}`, { content, votes: 0 }]))
+      }
+    };
+
+    expect(renderCsv().split('\n').slice(1)).toEqual([
+      'Col,,\'＝1+1,0,,,',
+      'Col,,\'＋1+1,0,,,',
+      'Col,,note;\'=1+1;end,0,,,',
+      'Col,,a; -b;-5,0,,,'
+    ]);
+  });
+
   test('leaves ordinary text and negative vote counts unchanged', () => {
     boardContext.columns = {
       a_col: {
