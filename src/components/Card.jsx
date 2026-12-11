@@ -102,11 +102,23 @@ const CardContent = ({
   userId,
   retrospectiveMode,
   workflowPhase = 'CREATION',
+  onOpen = null,
   children
 }) => {
   // During Add, each person sees only their own cards
   const isCreator = cardData.createdBy && userId && cardData.createdBy === userId;
   const showObfuscatedText = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator;
+
+  // Nested interactive elements (e.g. Markdown links) keep their own key behavior
+  const handleKeyDown = e => {
+    if (e.target !== e.currentTarget) {
+      return;
+    }
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onOpen();
+    }
+  };
 
   return (
     <div className="card-header">
@@ -117,7 +129,16 @@ const CardContent = ({
           ))}
         </div>
       ) : (
-        <div className="card-content" data-testid="card-content">
+        <div
+          className="card-content"
+          data-testid="card-content"
+          {...(onOpen && {
+            tabIndex: 0,
+            role: 'button',
+            'aria-label': 'Open card details',
+            onKeyDown: handleKeyDown
+          })}
+        >
           <MarkdownContent content={cardData.content} />
         </div>
       )}
@@ -287,8 +308,9 @@ function Card({
   }), [canDropOnCard, onCardDropOnCard, cardId]);
 
   // Handle card click - open detail modal when appropriate
+  const canOpenDetails = !isEditing && !canDropOnCard && !!onExpandCard;
   const handleCardClick = () => {
-    if (!isEditing && !canDropOnCard && onExpandCard) {
+    if (canOpenDetails) {
       onExpandCard(cardId, columnId);
     }
   };
@@ -394,6 +416,7 @@ function Card({
                 userId={user?.uid}
                 retrospectiveMode={retrospectiveMode}
                 workflowPhase={workflowPhase}
+                onOpen={canOpenDetails ? handleCardClick : null}
               >
                 {reviewToolsVisible && (
                   <CardHoverActions

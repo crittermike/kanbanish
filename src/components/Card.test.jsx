@@ -783,12 +783,12 @@ describe('Card Component', () => {
   });
   test('hover bar has only edit, reaction and comment actions, and clicking the card opens details', () => {
     const onExpandCard = vi.fn();
-    render(<Card {...mockProps} onExpandCard={onExpandCard} />);
+    const { container } = render(<Card {...mockProps} onExpandCard={onExpandCard} />);
 
     expect(screen.getByRole('button', { name: 'Edit card' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add reaction' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Toggle comments' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Open card details' })).not.toBeInTheDocument();
+    expect(container.querySelector('.card-hover-actions [aria-label="Open card details"]')).toBeNull();
 
     fireEvent.click(screen.getByTestId('card-content'));
     expect(onExpandCard).toHaveBeenCalledWith('card123', 'column1');
@@ -799,5 +799,54 @@ describe('Card Component', () => {
     const { container } = render(<Card {...mockProps} onExpandCard={vi.fn()} />);
 
     expect(container.querySelector('.card-hover-actions')).toBeNull();
+  });
+
+  describe('opening details from the keyboard', () => {
+    test.each(['Enter', ' '])('pressing %j on the focused card content opens details', key => {
+      const onExpandCard = vi.fn();
+      render(<Card {...mockProps} onExpandCard={onExpandCard} />);
+
+      const content = screen.getByRole('button', { name: 'Open card details' });
+      expect(content).toHaveAttribute('tabindex', '0');
+      content.focus();
+      fireEvent.keyDown(content, { key });
+
+      expect(onExpandCard).toHaveBeenCalledTimes(1);
+      expect(onExpandCard).toHaveBeenCalledWith('card123', 'column1');
+    });
+
+    test('ignores other keys and keys from nested elements', () => {
+      const onExpandCard = vi.fn();
+      render(<Card {...mockProps} cardData={{ ...mockCardData, content: 'See https://example.com' }} onExpandCard={onExpandCard} />);
+
+      const content = screen.getByRole('button', { name: 'Open card details' });
+      fireEvent.keyDown(content, { key: 'a' });
+      fireEvent.keyDown(screen.getByRole('link'), { key: 'Enter' });
+
+      expect(onExpandCard).not.toHaveBeenCalled();
+    });
+
+    test('neither a click nor a key opens details during the Group step', () => {
+      useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'GROUPING' });
+      const onExpandCard = vi.fn();
+      render(<Card {...mockProps} onExpandCard={onExpandCard} />);
+
+      const content = screen.getByTestId('card-content');
+      expect(content).not.toHaveAttribute('tabindex');
+      expect(screen.queryByRole('button', { name: 'Open card details' })).not.toBeInTheDocument();
+      fireEvent.keyDown(content, { key: 'Enter' });
+      fireEvent.click(content);
+
+      expect(onExpandCard).not.toHaveBeenCalled();
+    });
+
+    test('hidden cards during Add are not focusable', () => {
+      useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'CREATION' });
+      render(<Card {...mockProps} cardData={{ ...mockCardData, createdBy: 'someone-else' }} onExpandCard={vi.fn()} />);
+
+      const content = screen.getByRole('img', { name: 'Hidden card' });
+      expect(content).not.toHaveAttribute('tabindex');
+      expect(screen.queryByRole('button', { name: 'Open card details' })).not.toBeInTheDocument();
+    });
   });
 });
