@@ -217,7 +217,6 @@ const Timer = () => {
     <div
       className={`timer-container timer-active ${urgency} ${timerExpired ? 'expired' : ''}`}
       role="timer"
-      aria-live="polite"
       aria-label={`${formatTime(remaining)} remaining`}
     >
       <div className="timer-ring-container">

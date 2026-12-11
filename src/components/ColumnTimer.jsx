@@ -272,7 +272,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
   }
 
   return (
-    <div className={`column-timer-active ${urgency} ${timerExpired ? 'expired' : ''}`} role="timer" aria-live="polite" aria-label={`${formatTime(remaining)} remaining`}>
+    <div className={`column-timer-active ${urgency} ${timerExpired ? 'expired' : ''}`} role="timer" aria-label={`${formatTime(remaining)} remaining`}>
       <div className="column-timer-ring">
         <svg className="column-timer-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle className="column-timer-ring-bg" cx="50" cy="50" r={RING_RADIUS} />
