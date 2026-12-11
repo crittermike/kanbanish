@@ -707,6 +707,7 @@ const CardDetailModal = ({
               onClick={openTagPicker}
               ref={tagButtonRef}
               disabled={!metadataEditingAllowed}
+              aria-expanded={showTagPicker}
             >
               <Tag size={18} /> Labels
             </button>
@@ -715,6 +716,7 @@ const CardDetailModal = ({
               onClick={openColorPicker}
               ref={colorButtonRef}
               disabled={!metadataEditingAllowed}
+              aria-expanded={showColorPicker}
             >
               <Sliders size={18} /> Color
             </button>

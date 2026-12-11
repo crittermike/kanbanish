@@ -2,16 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import CardColorPicker from './CardColorPicker';
 
-const COLORS = [
-  '#f85149',
-  '#db6d28',
-  '#d29922',
-  '#2ea043',
-  '#58a6ff',
-  '#8b5cf6',
-  '#f472b6',
-  '#6b7280'
-];
+const COLOR_NAMES = ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Pink', 'Gray'];
 
 const renderPicker = (props = {}) => {
   const onColorSelect = vi.fn();
@@ -38,8 +29,8 @@ describe('CardColorPicker', () => {
     expect(picker.parentElement).toBe(document.body);
     expect(picker).toHaveStyle({ top: '10px', left: '20px' });
     expect(screen.getByRole('button', { name: 'No color' })).toBeInTheDocument();
-    COLORS.forEach(color => {
-      expect(screen.getByRole('button', { name: `Select color ${color}` })).toBeInTheDocument();
+    COLOR_NAMES.forEach(name => {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
     });
     expect(screen.getAllByRole('button')).toHaveLength(9);
   });
@@ -47,7 +38,7 @@ describe('CardColorPicker', () => {
   it('selects a color and then closes', () => {
     const { onColorSelect, onClose } = renderPicker();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Select color #58a6ff' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Blue' }));
 
     expect(onColorSelect).toHaveBeenCalledWith('#58a6ff');
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -67,18 +58,80 @@ describe('CardColorPicker', () => {
   it('marks the current color as selected', () => {
     renderPicker({ currentColor: '#2ea043' });
 
-    expect(screen.getByRole('button', { name: 'Select color #2ea043' })).toHaveClass('selected');
+    expect(screen.getByRole('button', { name: 'Green' })).toHaveClass('selected');
     expect(screen.getByRole('button', { name: 'No color' })).not.toHaveClass('selected');
-    expect(screen.getByRole('button', { name: 'Select color #f85149' })).not.toHaveClass('selected');
+    expect(screen.getByRole('button', { name: 'Red' })).not.toHaveClass('selected');
   });
 
   it('marks "No color" as selected when there is no current color', () => {
     renderPicker({ currentColor: '' });
 
     expect(screen.getByRole('button', { name: 'No color' })).toHaveClass('selected');
-    COLORS.forEach(color => {
-      expect(screen.getByRole('button', { name: `Select color ${color}` })).not.toHaveClass('selected');
+    COLOR_NAMES.forEach(name => {
+      expect(screen.getByRole('button', { name })).not.toHaveClass('selected');
     });
+  });
+
+  it('exposes the current color with aria-pressed', () => {
+    renderPicker({ currentColor: '#2ea043' });
+
+    expect(screen.getByRole('button', { name: 'Green' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Red' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'No color' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('moves focus to the selected swatch when it opens', () => {
+    renderPicker({ currentColor: '#58a6ff' });
+    expect(screen.getByRole('button', { name: 'Blue' })).toHaveFocus();
+  });
+
+  it('moves focus to "No color" when it opens without a color', () => {
+    renderPicker();
+    expect(screen.getByRole('button', { name: 'No color' })).toHaveFocus();
+  });
+
+  it('keeps Tab and Shift+Tab cycling through the swatches', () => {
+    const modalKeyDown = vi.fn();
+    render(
+      <div onKeyDown={modalKeyDown}>
+        <CardColorPicker position={{ top: 0, left: 0 }} onColorSelect={vi.fn()} onClose={vi.fn()} currentColor="#6b7280" />
+      </div>
+    );
+    const gray = screen.getByRole('button', { name: 'Gray' });
+    expect(gray).toHaveFocus();
+
+    fireEvent.keyDown(gray, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'No color' })).toHaveFocus();
+
+    fireEvent.keyDown(document.activeElement, { key: 'Tab', shiftKey: true });
+    expect(gray).toHaveFocus();
+    fireEvent.keyDown(gray, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Pink' })).toHaveFocus();
+
+    fireEvent.keyDown(document.activeElement, { key: 'ArrowLeft' });
+    expect(screen.getByRole('button', { name: 'Purple' })).toHaveFocus();
+    expect(modalKeyDown).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['selecting a color', () => fireEvent.click(screen.getByRole('button', { name: 'Blue' }))],
+    ['pressing Escape', () => fireEvent.keyDown(document.activeElement, { key: 'Escape' })]
+  ])('returns focus to the opener after %s', (_label, act) => {
+    const opener = document.createElement('button');
+    opener.textContent = 'Color';
+    document.body.appendChild(opener);
+    try {
+      opener.focus();
+      const { onClose } = renderPicker();
+      expect(opener).not.toHaveFocus();
+
+      act();
+
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(opener).toHaveFocus();
+    } finally {
+      opener.remove();
+    }
   });
 
   it('closes on a mousedown outside the picker', () => {
@@ -92,7 +145,7 @@ describe('CardColorPicker', () => {
   it('does not close on a mousedown inside the picker', () => {
     const { onClose } = renderPicker();
 
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Select color #58a6ff' }));
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Blue' }));
 
     expect(onClose).not.toHaveBeenCalled();
   });

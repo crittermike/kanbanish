@@ -1,18 +1,5 @@
 import { Search, X, Sliders, Tag, User, ThumbsUp, Droplet, MessageCircle, Smile, Layers } from 'react-feather';
-
-/**
- * Card color palette — matches CardColorPicker.jsx CARD_COLORS.
- */
-const CARD_COLORS = [
-  { value: '#f85149', label: 'Red' },
-  { value: '#db6d28', label: 'Orange' },
-  { value: '#d29922', label: 'Yellow' },
-  { value: '#2ea043', label: 'Green' },
-  { value: '#58a6ff', label: 'Blue' },
-  { value: '#8b5cf6', label: 'Purple' },
-  { value: '#f472b6', label: 'Pink' },
-  { value: '#6b7280', label: 'Gray' },
-];
+import { CARD_COLORS } from '../utils/cardColors';
 
 /**
  * Vote preset options.
