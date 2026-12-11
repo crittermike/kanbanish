@@ -63,8 +63,24 @@
 
 /* Join — compact joined input + button in the header */
 .dashboard-join-section {
+  position: relative;
   display: flex;
   min-width: 0;
+}
+
+.dashboard-join-error {
+  position: absolute;
+  top: calc(100% + var(--space-xs));
+  left: 0;
+  z-index: 1;
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  background: linear-gradient(var(--danger-transparent), var(--danger-transparent)), var(--card-bg);
+  border: 1px solid var(--danger-transparent-border);
+  border-radius: var(--radius-sm);
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
 }
 
 .dashboard-join-input {
