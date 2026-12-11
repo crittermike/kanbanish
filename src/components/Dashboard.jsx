@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { ArrowRight, Star, Trash2, Sun, Moon } from 'react-feather';
 import BOARD_TEMPLATES from '../data/boardTemplates';
 import { useRecentBoards } from '../hooks/useRecentBoards';
+import { extractBoardId } from '../utils/boardLink';
 import { createBoardFromTemplate } from '../utils/boardUtils';
 import { database, auth, signInAnonymously, get, ref } from '../utils/firebase';
 import { getLastTemplateId, getTemplateBoardOptions, setLastTemplateId } from '../utils/templateUtils';
@@ -106,6 +107,7 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
   const [isCreating, setIsCreating] = useState(false);
   const quickTemplates = useMemo(() => getQuickTemplates(getLastTemplateId()), []);
   const [joinBoardId, setJoinBoardId] = useState('');
+  const [joinError, setJoinError] = useState('');
   const [loadingMeta, setLoadingMeta] = useState(new Set());
   const [user, setUser] = useState(null);
 
@@ -187,25 +189,17 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
 
   // Join a board by pasting its ID or full URL
   const handleJoinBoard = () => {
-    const input = joinBoardId.trim();
-    if (!input) return;
+    if (!joinBoardId.trim()) return;
 
-    // Try to extract board ID from a full URL
-    let extractedId = input;
-    try {
-      const url = new URL(input);
-      const boardParam = url.searchParams.get('board');
-      if (boardParam) {
-        extractedId = boardParam;
-      }
-    } catch {
-      // Not a URL, use as-is (it's a raw board ID)
+    const extractedId = extractBoardId(joinBoardId);
+    if (!extractedId) {
+      setJoinError("That isn't a board link or ID");
+      return;
     }
 
-    if (extractedId) {
-      setJoinBoardId('');
-      onOpenBoard(extractedId);
-    }
+    setJoinBoardId('');
+    setJoinError('');
+    onOpenBoard(extractedId);
   };
 
   const pinnedBoards = recentBoards.filter(b => b.pinned);
@@ -225,8 +219,10 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
               className="dashboard-join-input"
               placeholder="Board link or ID"
               value={joinBoardId}
-              onChange={e => setJoinBoardId(e.target.value)}
+              onChange={e => { setJoinBoardId(e.target.value); setJoinError(''); }}
               aria-label="Board ID or URL"
+              aria-invalid={joinError ? true : undefined}
+              aria-describedby={joinError ? 'dashboard-join-error' : undefined}
             />
             <button
               type="submit"
@@ -235,6 +231,11 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
             >
               Join
             </button>
+            {joinError && (
+              <p id="dashboard-join-error" className="dashboard-join-error" role="alert">
+                {joinError}
+              </p>
+            )}
           </form>
           <button
             className="dashboard-theme-toggle"
