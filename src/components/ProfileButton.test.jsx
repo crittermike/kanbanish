@@ -142,6 +142,21 @@ describe('ProfileButton', () => {
 
     expect(updateDisplayName).toHaveBeenCalledWith('Bold Wolf');
     expect(screen.queryByRole('dialog', { name: 'Edit profile' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit your profile' })).toHaveFocus();
+  });
+
+  it.each([
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }]
+  ])('keeps the popover open on an IME composition Escape (%s)', (_label, composition) => {
+    const { updateDisplayName } = renderButton();
+    const input = openPopover();
+
+    fireEvent.change(input, { target: { value: 'かんじ' } });
+    fireEvent.keyDown(window, { key: 'Escape', ...composition });
+
+    expect(updateDisplayName).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: 'Edit profile' })).toBeInTheDocument();
   });
 
   it('randomizes the name', () => {
@@ -160,6 +175,8 @@ describe('ProfileButton', () => {
 
     expect(screen.getByRole('button', { name: 'Select color #60a5fa' })).toHaveClass('selected');
     expect(screen.getByRole('button', { name: 'Select color #f87171' })).not.toHaveClass('selected');
+    expect(screen.getByRole('button', { name: 'Select color #60a5fa' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Select color #f87171' })).toHaveAttribute('aria-pressed', 'false');
 
     fireEvent.click(screen.getByRole('button', { name: 'Select color #f87171' }));
 

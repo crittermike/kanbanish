@@ -66,9 +66,11 @@ const ProfileButton = ({
     };
 
     const handleEscape = (e) => {
-      if (e.key === 'Escape') {
+      // Escape that cancels an IME composition must not close the popover
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
         savePendingName();
         setIsOpen(false);
+        buttonRef.current?.focus();
       }
     };
 
@@ -141,6 +143,7 @@ const ProfileButton = ({
                   style={{ backgroundColor: color }}
                   onClick={() => updateUserColor(color)}
                   aria-label={`Select color ${color}`}
+                  aria-pressed={userColor === color}
                 />
               ))}
             </div>
