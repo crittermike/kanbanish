@@ -11,7 +11,9 @@ const CardTagPicker = React.memo(({
 }) => {
   const [inputValue, setInputValue] = useState('');
   const pickerRef = useRef(null);
-  
+  // The element that opened the picker (the Tags button), captured before the input takes focus
+  const openerRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
+
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (pickerRef.current && !pickerRef.current.contains(e.target) && !e.target.closest('.tag-action')) {
@@ -40,7 +42,14 @@ const CardTagPicker = React.memo(({
     if (e.key === 'Enter') {
       handleAddTag(e);
     } else if (e.key === 'Escape') {
+      // Keep Escape from also closing the enclosing card modal
+      e.preventDefault();
+      e.stopPropagation();
+      const opener = openerRef.current;
       onClose();
+      if (opener && opener !== document.body && opener.isConnected && typeof opener.focus === 'function') {
+        opener.focus();
+      }
     }
   };
 

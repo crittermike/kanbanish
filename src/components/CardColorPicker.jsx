@@ -33,6 +33,22 @@ const CardColorPicker = React.memo(({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [onClose]);
 
+  useEffect(() => {
+    // Focus usually stays on the opener inside the card modal, so listen in the capture
+    // phase to close only the picker before the modal's Escape handlers see the event
+    const handleEscape = (e) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+    };
+
+    document.addEventListener('keydown', handleEscape, true);
+    return () => document.removeEventListener('keydown', handleEscape, true);
+  }, [onClose]);
+
   return ReactDOM.createPortal(
     <div
       className="card-color-picker"
