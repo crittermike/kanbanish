@@ -302,6 +302,163 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
 
     expect(renderCsv()).toBe(`${HEADER}\nCol,,"Hello, ""world""\nnext line",0,,,`);
   });
+
+  test('neutralizes card text that spreadsheets would run as a formula', () => {
+    const contents = ['=1+1', '+1+1', '-1+1', '@SUM(1+1)', '\tcmd'];
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: Object.fromEntries(contents.map((content, i) => [`c${i}`, { content, votes: 0 }]))
+      }
+    };
+
+    expect(renderCsv().split('\n').slice(1)).toEqual([
+      'Col,,\'=1+1,0,,,',
+      'Col,,\'+1+1,0,,,',
+      'Col,,\'-1+1,0,,,',
+      'Col,,\'@SUM(1+1),0,,,',
+      'Col,,\'\tcmd,0,,,'
+    ]);
+  });
+
+  test('neutralizes formulas in group names and comments', () => {
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: {
+          c1: { content: 'Card', votes: 0, groupId: 'g1', comments: { k1: { content: '@evil' } } }
+        },
+        groups: {
+          g1: { name: '=HYPERLINK("x")', cardIds: ['c1'], comments: { k2: { content: '-bad' } } }
+        }
+      }
+    };
+
+    expect(renderCsv().split('\n').slice(1)).toEqual([
+      'Col,"\'=HYPERLINK(""x"")",,0,,\'-bad,',
+      'Col,"\'=HYPERLINK(""x"")",Card,0,,\'@evil,'
+    ]);
+  });
+
+  test('neutralizes full-width formula prefixes and formulas after a semicolon', () => {
+    const contents = ['＝1+1', '＋1+1', 'note;=1+1;end', 'a; -b;-5'];
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: Object.fromEntries(contents.map((content, i) => [`c${i}`, { content, votes: 0 }]))
+      }
+    };
+
+    expect(renderCsv().split('\n').slice(1)).toEqual([
+      'Col,,\'＝1+1,0,,,',
+      'Col,,\'＋1+1,0,,,',
+      'Col,,note;\'=1+1;end,0,,,',
+      'Col,,a; \'-b;\'-5,0,,,'
+    ]);
+  });
+
+  test('leaves ordinary text and negative vote counts unchanged', () => {
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: {
+          c1: { content: 'well-known issue', votes: -2 }
+        }
+      }
+    };
+
+    expect(renderCsv()).toBe(`${HEADER}\nCol,,well-known issue,-2,,,`);
+  });
+
+  // The preview textarea normalizes line breaks, so read the downloaded file instead
+  const downloadCsv = async () => {
+    const createObjectURL = vi.fn().mockReturnValue('blob:test');
+    global.URL.createObjectURL = createObjectURL;
+    global.URL.revokeObjectURL = vi.fn();
+    vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    renderCsv();
+    fireEvent.click(screen.getByText('Download File'));
+    const blob = createObjectURL.mock.calls[0][0];
+    const csv = await new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(blob);
+    });
+    vi.restoreAllMocks();
+    return csv;
+  };
+
+  // Minimal RFC 4180 parser: quotes only open a quoted cell at the start of a cell
+  const parseCsv = (text, delimiter, trim = false) => {
+    const cells = [];
+    let cell = '';
+    let atCellStart = true;
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"' && text[i + 1] === '"') {
+          cell += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          cell += ch;
+        }
+      } else if (ch === '"' && atCellStart) {
+        inQuotes = true;
+        atCellStart = false;
+      } else if (ch === delimiter || ch === '\r' || ch === '\n') {
+        cells.push(cell);
+        cell = '';
+        atCellStart = true;
+      } else {
+        cell += ch;
+        atCellStart = false;
+      }
+    }
+    cells.push(cell);
+    return trim ? cells.map(c => c.trim()) : cells;
+  };
+
+  test('leaves no formula cell when the export is parsed with , ; or Tab', async () => {
+    const contents = ['note;"=1+1;end', 'note\n=1+1;end', 'a\r\n@x', 'b;""+cmd', 'ok;-5', 'note; =1+1;end', 'x; " @y', 'note\t=1+1\tend', 't\t "@z', '\t-cmd'];
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: Object.fromEntries(contents.map((content, i) => [`c${i}`, { content, votes: 0 }]))
+      }
+    };
+
+    const csv = await downloadCsv();
+
+    for (const [delimiter, trim] of [[',', false], [';', false], ['\t', false], [',', true], [';', true], ['\t', true]]) {
+      const formulas = parseCsv(csv, delimiter, trim)
+        .filter(cell => /^[=+\-@]/.test(cell) && !/^-?\d+$/.test(cell));
+      expect(formulas).toEqual([]);
+    }
+    expect(csv).toContain('note;""\'=1+1;end');
+    expect(csv).toContain('note\n\'=1+1;end');
+    expect(csv).toContain('a\r\n\'@x');
+    expect(csv).toContain('ok;\'-5');
+    expect(csv).toContain('note; \'=1+1;end');
+    expect(csv).toContain('note\t\'=1+1\tend');
+    expect(csv).toContain(',\'\t\'-cmd,');
+  });
+
+  test('neutralizes after a leading carriage return and quotes fields containing one', async () => {
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: {
+          c1: { content: '\r=1+1', votes: 0 },
+          c2: { content: 'first\rsecond', votes: 0 }
+        }
+      }
+    };
+
+    expect(await downloadCsv()).toBe(`${HEADER}\nCol,,"\r'=1+1",0,,,\nCol,,"first\rsecond",0,,,`);
+  });
 });
 
 describe('ExportBoardModal - JSON format', () => {
