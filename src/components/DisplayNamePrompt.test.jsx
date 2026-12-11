@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import DisplayNamePrompt from './DisplayNamePrompt';
@@ -117,6 +117,67 @@ describe('DisplayNamePrompt', () => {
     expect(updateDisplayName).toHaveBeenCalledWith('Carol');
     expect(updateUserColor).toHaveBeenCalledWith('#f87171');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a color swatch', () => screen.getByRole('button', { name: 'Select color #34d399' })],
+    ['the randomize button', () => screen.getByRole('button', { name: 'Generate random name' })]
+  ])('submits the current values once when Escape is pressed on %s', (_label, getControl) => {
+    renderPrompt();
+
+    fireEvent.change(nameInput(), { target: { value: 'Dana' } });
+    const control = getControl();
+    control.focus();
+    fireEvent.keyDown(control, { key: 'Escape' });
+
+    expect(updateDisplayName).toHaveBeenCalledTimes(1);
+    expect(updateDisplayName).toHaveBeenCalledWith('Dana');
+    expect(updateUserColor).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('submits only once when Escape is pressed in the name input', () => {
+    renderPrompt();
+
+    fireEvent.keyDown(nameInput(), { key: 'Escape' });
+
+    expect(updateDisplayName).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores Escape during IME composition', () => {
+    renderPrompt();
+
+    fireEvent.keyDown(nameInput(), { key: 'Escape', isComposing: true });
+
+    expect(updateDisplayName).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('keeps initial focus on the name input', () => {
+    vi.useFakeTimers();
+    try {
+      renderPrompt();
+      act(() => {
+        vi.runAllTimers();
+      });
+
+      expect(nameInput()).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('wraps Tab and Shift+Tab within the dialog', () => {
+    renderPrompt();
+
+    const closeButton = screen.getByRole('button', { name: 'Close' });
+
+    joinButton().focus();
+    fireEvent.keyDown(joinButton(), { key: 'Tab' });
+    expect(closeButton).toHaveFocus();
+
+    fireEvent.keyDown(closeButton, { key: 'Tab', shiftKey: true });
+    expect(joinButton()).toHaveFocus();
   });
 
   it('submits the current values when the overlay is clicked', () => {
