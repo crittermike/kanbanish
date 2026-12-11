@@ -69,6 +69,14 @@ const LinkPreviousBoardModal = ({ isOpen, onClose, currentBoardId, onLink }) => 
     }
   };
 
+  const handleInputKeyDown = (e) => {
+    if (e.key !== 'Enter' || e.nativeEvent?.isComposing || e.keyCode === 229 || submitting) {
+      return;
+    }
+    e.preventDefault();
+    handleLink();
+  };
+
   return (
     <div className="modal-overlay" onClick={onClose} role="presentation">
       <div
@@ -102,6 +110,7 @@ const LinkPreviousBoardModal = ({ isOpen, onClose, currentBoardId, onLink }) => 
             placeholder="https://www.kanbanish.com/?board=…"
             value={inputValue}
             onChange={handleInputChange}
+            onKeyDown={handleInputKeyDown}
           />
 
           {candidates.length > 0 && (
