@@ -626,16 +626,23 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
   );
 };
 
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+
 /**
  * Escape a CSV field value, wrapping in quotes if it contains
- * commas, quotes, or newlines.
+ * commas, quotes, or line breaks. Values that a spreadsheet would run as a
+ * formula get a leading apostrophe so they show as text (OWASP CSV Injection).
  */
 function escapeCsvField(value) {
   if (value == null) {
     return '';
   }
-  const str = String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+  let str = String(value);
+  if (FORMULA_PREFIX.test(str) && !PLAIN_NUMBER.test(str)) {
+    str = `'${str}`;
+  }
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;

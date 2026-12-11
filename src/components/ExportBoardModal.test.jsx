@@ -302,6 +302,85 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
 
     expect(renderCsv()).toBe(`${HEADER}\nCol,,"Hello, ""world""\nnext line",0,,,`);
   });
+
+  test('neutralizes card text that spreadsheets would run as a formula', () => {
+    const contents = ['=1+1', '+1+1', '-1+1', '@SUM(1+1)', '\tcmd'];
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: Object.fromEntries(contents.map((content, i) => [`c${i}`, { content, votes: 0 }]))
+      }
+    };
+
+    expect(renderCsv().split('\n').slice(1)).toEqual([
+      'Col,,\'=1+1,0,,,',
+      'Col,,\'+1+1,0,,,',
+      'Col,,\'-1+1,0,,,',
+      'Col,,\'@SUM(1+1),0,,,',
+      'Col,,\'\tcmd,0,,,'
+    ]);
+  });
+
+  test('neutralizes formulas in group names and comments', () => {
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: {
+          c1: { content: 'Card', votes: 0, groupId: 'g1', comments: { k1: { content: '@evil' } } }
+        },
+        groups: {
+          g1: { name: '=HYPERLINK("x")', cardIds: ['c1'], comments: { k2: { content: '-bad' } } }
+        }
+      }
+    };
+
+    expect(renderCsv().split('\n').slice(1)).toEqual([
+      'Col,"\'=HYPERLINK(""x"")",,0,,\'-bad,',
+      'Col,"\'=HYPERLINK(""x"")",Card,0,,\'@evil,'
+    ]);
+  });
+
+  test('leaves ordinary text and negative vote counts unchanged', () => {
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: {
+          c1: { content: 'well-known issue', votes: -2 }
+        }
+      }
+    };
+
+    expect(renderCsv()).toBe(`${HEADER}\nCol,,well-known issue,-2,,,`);
+  });
+
+  test('neutralizes a leading carriage return and quotes fields containing one', async () => {
+    // The preview textarea normalizes line breaks, so check the downloaded file instead
+    const createObjectURL = vi.fn().mockReturnValue('blob:test');
+    global.URL.createObjectURL = createObjectURL;
+    global.URL.revokeObjectURL = vi.fn();
+    vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    boardContext.columns = {
+      a_col: {
+        title: 'Col',
+        cards: {
+          c1: { content: '\r=1+1', votes: 0 },
+          c2: { content: 'first\rsecond', votes: 0 }
+        }
+      }
+    };
+
+    renderCsv();
+    fireEvent.click(screen.getByText('Download File'));
+    const blob = createObjectURL.mock.calls[0][0];
+    const csv = await new Promise(resolve => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsText(blob);
+    });
+    vi.restoreAllMocks();
+
+    expect(csv).toBe(`${HEADER}\nCol,,"'\r=1+1",0,,,\nCol,,"first\rsecond",0,,,`);
+  });
 });
 
 describe('ExportBoardModal - JSON format', () => {
