@@ -17,8 +17,9 @@ const CardColorPicker = React.memo(({
   anchorRef
 }) => {
   const pickerRef = useRef(null);
-  // The element that opened the picker (the Color button), captured before a swatch takes focus
-  const openerRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
+  // Restore focus to the anchor (the Color button); Safari doesn't focus buttons on click,
+  // so the active element is only a fallback, captured before a swatch takes focus
+  const openerRef = useRef(anchorRef?.current || (typeof document !== 'undefined' ? document.activeElement : null));
 
   useEffect(() => {
     const handleClickOutside = (e) => {

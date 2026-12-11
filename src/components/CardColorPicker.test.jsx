@@ -135,6 +135,21 @@ describe('CardColorPicker', () => {
     }
   });
 
+  it('returns focus to the anchor even when it was not focused on open', () => {
+    const anchor = document.createElement('button');
+    document.body.appendChild(anchor);
+    try {
+      renderPicker({ anchorRef: { current: anchor } });
+      expect(anchor).not.toHaveFocus();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Blue' }));
+
+      expect(anchor).toHaveFocus();
+    } finally {
+      anchor.remove();
+    }
+  });
+
   it('closes on a mousedown outside the picker', () => {
     const { onClose } = renderPicker();
 
