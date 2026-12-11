@@ -374,6 +374,35 @@ describe('Dashboard Component', () => {
     expect(mockOnOpenBoard).toHaveBeenCalledWith('extracted-id');
   });
 
+  test('extracts board ID from a link pasted without https://', () => {
+    renderDashboard();
+
+    const input = screen.getByLabelText('Board ID or URL');
+    fireEvent.change(input, { target: { value: 'www.kanbanish.com/?board=abc123' } });
+    fireEvent.click(screen.getByText('Join'));
+
+    expect(mockOnOpenBoard).toHaveBeenCalledWith('abc123');
+  });
+
+  test.each([
+    'https://www.kanbanish.com/',
+    'not a/valid id'
+  ])('shows an error and does not open a board for %j', (value) => {
+    renderDashboard();
+
+    const input = screen.getByLabelText('Board ID or URL');
+    fireEvent.change(input, { target: { value } });
+    fireEvent.click(screen.getByText('Join'));
+
+    expect(mockOnOpenBoard).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent("That isn't a board link or ID");
+    expect(input).toHaveValue(value);
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.change(input, { target: { value: 'abc123' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   test('submits the join form', () => {
     renderDashboard();
 
