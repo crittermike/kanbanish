@@ -49,6 +49,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
   const hasNotifiedRef = useRef(false);
   const animationRef = useRef(null);
   const setupRef = useRef(null);
+  const openerRef = useRef(null);
   const lastStartedAtRef = useRef(null);
 
   useOnClickOutside(setupRef, () => setShowSetup(false));
@@ -56,7 +57,10 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
   useEffect(() => {
     if (!showSetup) return undefined;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && !e.isComposing) setShowSetup(false);
+      if (e.key === 'Escape' && !e.isComposing) {
+        setShowSetup(false);
+        openerRef.current?.focus();
+      }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -177,6 +181,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
             <span className="column-timer-default-label">{formatDurationLabel(defaultTimerSeconds)}</span>
           </button>
           <button
+            ref={openerRef}
             className="icon-button column-timer-expand-btn"
             onClick={() => setShowSetup(!showSetup)}
             title="Choose a different duration"
@@ -227,7 +232,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
 
     return (
       <div className="column-timer-setup" ref={setupRef}>
-        <button className="icon-button column-timer-btn" onClick={() => setShowSetup(!showSetup)} title="Set column timer" aria-expanded={showSetup}>
+        <button ref={openerRef} className="icon-button column-timer-btn" onClick={() => setShowSetup(!showSetup)} title="Set column timer" aria-expanded={showSetup}>
           <Clock />
         </button>
         {showSetup && (
