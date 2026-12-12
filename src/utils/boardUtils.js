@@ -50,14 +50,8 @@ export function addCard(boardId, columnId, content, user = null, displayName = '
     return Promise.reject(new Error('Card content is required'));
   }
 
-  const cardId = generateId();
-  const cardData = buildCardData(content, Date.now(), user, displayName, userColor);
-
-  // Create a direct reference to the card path
-  const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}`);
-
-  // Return the promise for the caller to handle notifications, and include the cardId
-  return set(cardRef, cardData).then(() => cardId);
+  return addCardsWithData(boardId, columnId, [content], user, displayName, userColor)
+    .then(([card]) => card.id);
 }
 
 /**
@@ -72,6 +66,17 @@ export function addCard(boardId, columnId, content, user = null, displayName = '
  * @returns {Promise<string[]>} - Resolves with the new card IDs, in the same order as contents
  */
 export function addCards(boardId, columnId, contents, user = null, displayName = '', userColor = '') {
+  return addCardsWithData(boardId, columnId, contents, user, displayName, userColor)
+    .then(cards => cards.map(card => card.id));
+}
+
+/**
+ * Same as addCards, but resolves with the written card data too, so callers
+ * can record undo/redo operations for the new cards.
+ *
+ * @returns {Promise<{id: string, data: object}[]>} - The new cards, in the same order as contents
+ */
+export function addCardsWithData(boardId, columnId, contents, user = null, displayName = '', userColor = '') {
   if (!boardId) {
     return Promise.reject(new Error('Board ID is required'));
   }
@@ -84,13 +89,16 @@ export function addCards(boardId, columnId, contents, user = null, displayName =
   }
 
   const now = Date.now();
-  const cardIds = items.map(() => generateId());
-  const writes = items.map((content, index) => set(
-    ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardIds[index]}`),
-    buildCardData(content, now - index, user, displayName, userColor)
+  const cards = items.map((content, index) => ({
+    id: generateId(),
+    data: buildCardData(content, now - index, user, displayName, userColor)
+  }));
+  const writes = cards.map(card => set(
+    ref(database, `boards/${boardId}/columns/${columnId}/cards/${card.id}`),
+    card.data
   ));
 
-  return Promise.all(writes).then(() => cardIds);
+  return Promise.all(writes).then(() => cards);
 }
 
 function buildCardData(content, created, user, displayName, userColor) {
