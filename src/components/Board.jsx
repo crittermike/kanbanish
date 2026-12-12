@@ -140,7 +140,7 @@ function Board({ onNavigateToBoard }) {
       cancelingBoardTitleEditRef.current = false;
       return;
     }
-    updateBoardTitle((boardTitle || '').trim());
+    updateBoardTitle((boardTitle || '').trim(), savedBoardTitleRef.current);
   };
 
   // Save on Enter, revert on Escape

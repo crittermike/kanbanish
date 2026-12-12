@@ -510,15 +510,33 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     };
 
     // Update board title
-    const updateBoardTitle = newTitle => {
+    // previousTitle is the last saved title; an unchanged title is not written
+    const updateBoardTitle = (newTitle, previousTitle) => {
       // Optimistically update the local state first for better UI responsiveness
       setBoardTitle(newTitle);
 
+      if (previousTitle !== undefined && newTitle === previousTitle) {
+        return;
+      }
+
       if (boardId && user) {
-        const titleRef = ref(database, `boards/${boardId}/title`);
-        set(titleRef, newTitle)
+        const titlePath = `boards/${boardId}/title`;
+        set(ref(database, titlePath), newTitle)
+          .then(() => {
+            if (previousTitle !== undefined) {
+              recordAction({
+                description: 'Board renamed',
+                undo: [{ type: 'set', path: titlePath, value: previousTitle }],
+                redo: [{ type: 'set', path: titlePath, value: newTitle }]
+              });
+            }
+          })
           .catch(error => {
             console.error('Error updating board title:', error);
+            if (previousTitle !== undefined) {
+              setBoardTitle(previousTitle);
+            }
+            showNotification('Error renaming board');
           });
       }
     };
@@ -642,7 +660,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     toggleGroupExpanded, upvoteGroup, downvoteGroup, usersAddingCards,
     startCardCreation, stopCardCreation, getUsersAddingCardsInColumn,
     getAllUsersAddingCards, startColumnTimer, pauseColumnTimer, resumeColumnTimer,
-    resetColumnTimer, restartColumnTimer, setColumnDefaultTimer, timerData, startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer, boardOwner, recordAction, undo, redo,
+    resetColumnTimer, restartColumnTimer, setColumnDefaultTimer, timerData, startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer, boardOwner, recordAction, undo, redo, showNotification,
     canUndo, canRedo, pastCount, futureCount,
     initialWorkflowPhase,
     previousBoardId, nextBoardId, startNextBoard, linkToPreviousBoard, unlinkFromSeries,
