@@ -605,6 +605,22 @@ describe('useVoting', () => {
       expect(set).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
+
+    it('should show an error when saving the vote fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const props = createMockProps({
+        columns: { col1: { groups: { group1: { votes: 0, voters: {} } } } }
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      await act(async () => {
+        result.current.upvoteGroup('col1', 'group1', 0);
+      });
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      console.error.mockRestore();
+    });
   });
 
   describe('downvoteGroup', () => {
@@ -704,6 +720,22 @@ describe('useVoting', () => {
 
       expect(set).toHaveBeenCalledTimes(2);
       expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('should show an error when saving the vote fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const props = createMockProps({
+        columns: { col1: { groups: { group1: { votes: 1, voters: {} } } } }
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      await act(async () => {
+        result.current.downvoteGroup('col1', 'group1', 1);
+      });
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      console.error.mockRestore();
     });
   });
 });

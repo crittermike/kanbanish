@@ -533,6 +533,19 @@ describe('useCardOperations', () => {
       expect(set).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
+
+    it('should show an error when saving the vote fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      console.error.mockRestore();
+    });
   });
 
   describe('Reactions', () => {
