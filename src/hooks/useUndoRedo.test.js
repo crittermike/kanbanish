@@ -105,6 +105,27 @@ describe('useUndoRedo', () => {
     expect(set).toHaveBeenCalledWith('mock-ref', 'old');
   });
 
+  test('undo captured before an action is recorded still undoes that action', async () => {
+    const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));
+    const earlierUndo = result.current.undo;
+
+    act(() => {
+      result.current.recordAction({
+        description: 'Column deleted',
+        undo: [{ type: 'set', path: 'boards/board-1/columns/c1', value: 'column' }],
+        redo: [{ type: 'remove', path: 'boards/board-1/columns/c1' }]
+      });
+    });
+
+    await act(async () => {
+      await earlierUndo();
+    });
+
+    expect(set).toHaveBeenCalledWith('mock-ref', 'column');
+    expect(result.current.pastCount).toBe(0);
+    expect(result.current.futureCount).toBe(1);
+  });
+
   test('undo shows notification "Undid: {description}"', async () => {
     const showNotification = vi.fn();
     const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
