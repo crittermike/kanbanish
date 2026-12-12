@@ -331,18 +331,30 @@ export function useCardOperations({
     const { userRef, countRef } = getReactionRefs(emoji);
     const hasUserReacted = hasUserReactedWithEmoji(emoji);
 
+    let markerWritten = false;
     try {
       if (hasUserReacted) {
         await remove(userRef);
+        markerWritten = true;
         const newCount = Math.max(0, getReactionCount(emoji) - 1);
         await set(countRef, newCount);
       } else {
         await set(userRef, true);
+        markerWritten = true;
         const newCount = getReactionCount(emoji) + 1;
         await set(countRef, newCount);
       }
     } catch (error) {
       console.error('Error managing reaction:', error);
+      showNotification('Error saving reaction');
+      if (markerWritten) {
+        // Count write failed after the marker changed: best-effort restore the marker so they agree
+        try {
+          await (hasUserReacted ? set(userRef, true) : remove(userRef));
+        } catch (rollbackError) {
+          console.error('Error reverting reaction:', rollbackError);
+        }
+      }
     }
   }, [boardId, user, getReactionRefs, hasUserReactedWithEmoji, getReactionCount, showNotification, isReactionAllowed]);
 

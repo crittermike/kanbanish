@@ -656,6 +656,50 @@ describe('useCardOperations', () => {
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
+    describe('when saving a reaction fails', () => {
+      const reactedProps = () => createMockProps({
+        cardData: {
+          ...createMockProps().cardData,
+          reactions: { '👍': { count: 1, users: { user1: true } } }
+        }
+      });
+      const react = async props => {
+        const { result } = renderHook(() => useCardOperations(props));
+        await act(async () => {
+          await result.current.addReaction({ stopPropagation: vi.fn() }, '👍');
+        });
+      };
+
+      it('shows an error when adding a reaction fails', async () => {
+        set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        await react(mockProps);
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+        expect(remove).not.toHaveBeenCalled();
+      });
+
+      it('shows an error when removing a reaction fails', async () => {
+        remove.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        await react(reactedProps());
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+        expect(set).not.toHaveBeenCalled();
+      });
+
+      it('reverts the user marker when the count write fails after adding', async () => {
+        set.mockResolvedValueOnce().mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        await react(mockProps);
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+        expect(remove).toHaveBeenCalledTimes(1);
+      });
+
+      it('restores the user marker when the count write fails after removing', async () => {
+        set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        await react(reactedProps());
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+        expect(set).toHaveBeenCalledTimes(2);
+        expect(set).toHaveBeenLastCalledWith('mock-ref', true);
+      });
+    });
+
     it('should not add reaction when user is null', async () => {
       const props = createMockProps({ user: null });
       const { result } = renderHook(() => useCardOperations(props));

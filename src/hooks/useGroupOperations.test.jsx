@@ -130,6 +130,44 @@ describe('useGroupOperations', () => {
     });
   });
 
+  describe('when saving a reaction fails', () => {
+    const react = async emoji => {
+      const { result } = renderHook(() => useGroupOperations(mockProps));
+      await act(async () => {
+        await result.current.addReaction({ stopPropagation: vi.fn() }, emoji);
+      });
+    };
+
+    it('shows an error when adding a reaction fails', async () => {
+      set.mockRejectedValueOnce(new Error('denied'));
+      await react('🎉');
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('shows an error when removing a reaction fails', async () => {
+      remove.mockRejectedValueOnce(new Error('denied'));
+      await react('👍');
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it('reverts the user marker when the count write fails after adding', async () => {
+      set.mockResolvedValueOnce().mockRejectedValueOnce(new Error('denied'));
+      await react('🎉');
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores the user marker when the count write fails after removing', async () => {
+      set.mockRejectedValueOnce(new Error('denied'));
+      await react('👍');
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(set).toHaveBeenCalledTimes(2);
+      expect(set.mock.calls[1][1]).toBe(true);
+    });
+  });
+
   describe('Comment Operations', () => {
     it('should identify comment authorship correctly', () => {
       const { result } = renderHook(() => useGroupOperations(mockProps));
