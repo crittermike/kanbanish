@@ -206,5 +206,51 @@ describe('BoardProvider board listener', () => {
       expect(screen.getByTestId('board-title')).toHaveTextContent('Sprint 12');
       expect(recordAction).not.toHaveBeenCalled();
     });
+
+    it('undoes to the last saved title when an earlier overlapping save failed', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await renderBoard();
+      const pending = deferTitleSaves();
+
+      act(() => {
+        contextValue.updateBoardTitle('B');
+        contextValue.updateBoardTitle('C');
+      });
+      await act(async () => {
+        pending[0].reject(new Error('denied'));
+        pending[1].resolve();
+      });
+
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      expect(recordAction).toHaveBeenCalledWith(expect.objectContaining({
+        undo: [{ type: 'set', path: 'boards/board-1/title', value: 'Sprint 12' }],
+        redo: [{ type: 'set', path: 'boards/board-1/title', value: 'C' }]
+      }));
+    });
+
+    it('restores a remote rename seen while a failed save was pending', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await renderBoard();
+      const pending = deferTitleSaves();
+
+      act(() => {
+        contextValue.updateBoardTitle('B');
+      });
+      // Firebase emits the rollback snapshot, holding another client's rename, before rejecting
+      emitBoard({ title: 'Renamed elsewhere' });
+      await act(async () => {
+        pending[0].reject(new Error('denied'));
+      });
+
+      expect(screen.getByTestId('board-title')).toHaveTextContent('Renamed elsewhere');
+
+      set.mockImplementation(() => Promise.resolve());
+      await act(async () => {
+        contextValue.updateBoardTitle('D');
+      });
+      expect(recordAction).toHaveBeenCalledWith(expect.objectContaining({
+        undo: [{ type: 'set', path: 'boards/board-1/title', value: 'Renamed elsewhere' }]
+      }));
+    });
   });
 });

@@ -37,12 +37,12 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const [user, setUser] = useState(null);
   const [boardId, setBoardId] = useState(initialBoardId);
   const [boardTitle, setBoardTitle] = useState(DEFAULT_BOARD_TITLE);
-  // Title saves: last title the database acknowledged, last title we asked it to save,
-  // and the in-flight saves, so a failed save only rolls back if no newer save followed
+  // Title saves: last title the database acknowledged (the undo baseline), last title we
+  // asked it to save, latest title seen in a snapshot, and the number of in-flight saves
   const ackedTitleRef = useRef(null);
   const requestedTitleRef = useRef(null);
+  const snapshotTitleRef = useRef(null);
   const pendingTitleSavesRef = useRef(0);
-  const titleSaveSeqRef = useRef(0);
   const [columns, setColumns] = useState({});
   const [sortByVotes, setSortByVotesState] = useState(false);
   const [votingEnabled, setVotingEnabled] = useState(false);
@@ -152,6 +152,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
         if (boardData) {
           if (typeof boardData.title === 'string') {
             setBoardTitle(boardData.title);
+            snapshotTitleRef.current = boardData.title;
             // Remote renames move the baseline, but our own in-flight saves own it
             if (pendingTitleSavesRef.current === 0) {
               ackedTitleRef.current = boardData.title;
@@ -532,17 +533,18 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
 
       if (boardId && user) {
         const titlePath = `boards/${boardId}/title`;
-        const seq = ++titleSaveSeqRef.current;
         requestedTitleRef.current = newTitle;
         pendingTitleSavesRef.current += 1;
         set(ref(database, titlePath), newTitle)
           .then(() => {
             pendingTitleSavesRef.current -= 1;
+            const undoTitle = ackedTitleRef.current;
             ackedTitleRef.current = newTitle;
-            if (previousTitle !== null) {
+            snapshotTitleRef.current = newTitle;
+            if (undoTitle !== null && undoTitle !== newTitle) {
               recordAction({
                 description: 'Board renamed',
-                undo: [{ type: 'set', path: titlePath, value: previousTitle }],
+                undo: [{ type: 'set', path: titlePath, value: undoTitle }],
                 redo: [{ type: 'set', path: titlePath, value: newTitle }]
               });
             }
@@ -550,10 +552,15 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
             pendingTitleSavesRef.current -= 1;
             console.error('Error updating board title:', error);
             showNotification('Error renaming board');
-            // A newer save owns the displayed title; only the latest failure rolls back
-            if (seq === titleSaveSeqRef.current && ackedTitleRef.current !== null) {
-              requestedTitleRef.current = ackedTitleRef.current;
-              setBoardTitle(ackedTitleRef.current);
+            // A newer save still owns the displayed title. Once none are pending, the latest
+            // snapshot is the database's view (Firebase emits the rollback before rejecting).
+            if (pendingTitleSavesRef.current === 0) {
+              const persistedTitle = snapshotTitleRef.current ?? ackedTitleRef.current;
+              if (persistedTitle !== null) {
+                ackedTitleRef.current = persistedTitle;
+                requestedTitleRef.current = persistedTitle;
+                setBoardTitle(persistedTitle);
+              }
             }
           });
       }
