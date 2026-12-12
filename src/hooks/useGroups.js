@@ -276,12 +276,29 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       return;
     }
 
-    const nameRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/name`);
+    const previousName = columns?.[columnId]?.groups?.[groupId]?.name;
+    if (newName === previousName) {
+      return;
+    }
+
+    const namePath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/name`;
+    const nameRef = ref(database, namePath);
     withRetry(() => set(nameRef, newName), { operationName: 'Update group name' })
+      .then(() => {
+        if (recordAction) {
+          recordAction({
+            description: 'Group renamed',
+            undo: [previousName === undefined
+              ? { type: 'remove', path: namePath }
+              : { type: 'set', path: namePath, value: previousName }],
+            redo: [{ type: 'set', path: namePath, value: newName }]
+          });
+        }
+      })
       .catch(error => {
         console.error('Error updating group name:', error);
       });
-  }, [boardId, user]);
+  }, [boardId, user, columns, recordAction]);
 
   // Toggle group expanded state
   const toggleGroupExpanded = useCallback((columnId, groupId, expanded) => {

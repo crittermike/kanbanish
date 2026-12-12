@@ -234,6 +234,50 @@ const mockProps = {
       expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
     });
 
+    test('records an undoable rename', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      render(<Column {...mockProps} />);
+
+      const input = startEditing('Renamed');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      const path = 'boards/board1/columns/col1/title';
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Column renamed',
+        undo: [{ type: 'set', path, value: 'Test Column' }],
+        redo: [{ type: 'set', path, value: 'Renamed' }]
+      });
+    });
+
+    test('saving an unchanged title writes nothing and records no undo', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      render(<Column {...mockProps} />);
+
+      const input = startEditing(' Test Column ');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      expect(set).not.toHaveBeenCalled();
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox', { name: 'Column title' })).not.toBeInTheDocument();
+    });
+
+    test('a failed save shows an error and records no undo', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      set.mockRejectedValueOnce(new Error('denied'));
+      render(<Column {...mockProps} />);
+
+      const input = startEditing('Renamed');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error renaming column');
+      expect(recordAction).not.toHaveBeenCalled();
+      console.error.mockRestore();
+    });
+
     describe.each([
       ['isComposing', { isComposing: true }],
       ['keyCode 229', { keyCode: 229 }]
