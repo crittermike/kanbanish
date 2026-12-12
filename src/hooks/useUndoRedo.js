@@ -93,6 +93,20 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
   }, [setPast, setFuture]);
 
   /**
+   * Drop a recorded action from history, e.g. when the write it recorded failed.
+   *
+   * @param {Object} action - The exact object passed to recordAction
+   */
+  const discardAction = useCallback((action) => {
+    if (pastRef.current.includes(action)) {
+      setPast(prev => prev.filter(a => a !== action));
+    }
+    if (futureRef.current.includes(action)) {
+      setFuture(prev => prev.filter(a => a !== action));
+    }
+  }, [setPast, setFuture]);
+
+  /**
    * Undo the last action.
    */
   const undo = useCallback(async () => {
@@ -193,6 +207,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   return {
     recordAction,
+    discardAction,
     undo,
     redo,
     canUndo: past.length > 0,
