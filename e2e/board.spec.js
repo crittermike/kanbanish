@@ -106,7 +106,7 @@ test.describe('Board', () => {
     await expect(page.locator('.results-view .card-group-name')).toHaveText('Pairing and builds');
     await expect(page.locator('.results-view .card-group-header .vote-count')).toHaveText('1');
     await expect(viewer.locator('.results-view .card-group-header .vote-count')).toHaveText('1');
-    await expect(page.locator('.results-counter')).toHaveText('1 / 2');
+    await expect(page.locator('.results-counter')).toHaveAccessibleName('Item 1 of 2, 1 of 2 discussed. Show all items');
     await goTo('Vote');
     await expectStep('Vote, 0 votes left', 'Vote, 1 vote left');
     await expect(groupHeader.locator('.vote-count')).toHaveText('1');
@@ -163,6 +163,43 @@ test.describe('Board', () => {
     await addCard(viewer, 'Viewer second card');
     await expect(page.getByRole('img', { name: 'Hidden card' })).toHaveCount(2);
     await expect(viewer.getByRole('img', { name: 'Hidden card' })).toHaveCount(2);
+  });
+
+  test('Discuss marks visited items as discussed for everyone until a new run starts', async ({ page, viewer }) => {
+    await createBoard(page, { template: 'Retrospective' });
+    const steps = page.getByRole('group', { name: 'Steps' });
+    for (const content of ['First topic', 'Second topic', 'Third topic']) {
+      await addCard(page, content);
+    }
+    await viewer.goto(page.url());
+    await expect(viewer.locator('.column').first()).toBeVisible();
+
+    await steps.getByRole('button', { name: 'Discuss', exact: true }).click();
+    const toggle = page.getByRole('button', { name: /^Item \d of 3/ });
+    await expect(toggle).toHaveAccessibleName('Item 1 of 3, 1 of 3 discussed. Show all items');
+    await toggle.click();
+    const list = page.getByRole('list', { name: 'Discussion items' });
+    const entries = list.getByRole('button');
+    await entries.nth(2).click();
+    await expect(toggle).toHaveAccessibleName('Item 3 of 3, 2 of 3 discussed. Show all items');
+
+    await toggle.click();
+    await expect(entries.nth(0)).toHaveAccessibleName(/, discussed$/);
+    await expect(entries.nth(1)).not.toHaveAccessibleName(/discussed/);
+    await expect(entries.nth(2)).toHaveAccessibleName(/, discussed$/);
+    await page.keyboard.press('Escape');
+
+    const remoteToggle = viewer.getByRole('button', { name: /^Item \d of 3/ });
+    await expect(remoteToggle).toHaveAccessibleName('Item 3 of 3, 2 of 3 discussed. Show all items');
+    await remoteToggle.click();
+    const remoteEntries = viewer.getByRole('list', { name: 'Discussion items' }).getByRole('button');
+    await expect(remoteEntries.nth(0)).toHaveAccessibleName(/, discussed$/);
+    await expect(remoteEntries.nth(1)).not.toHaveAccessibleName(/discussed/);
+
+    await steps.getByRole('button', { name: 'Board', exact: true }).click();
+    await steps.getByRole('button', { name: 'Discuss', exact: true }).click();
+    await expect(toggle).toHaveAccessibleName('Item 1 of 3, 1 of 3 discussed. Show all items');
+    await expect(remoteToggle).toHaveAccessibleName('Item 1 of 3, 1 of 3 discussed. Show all items');
   });
 
   test('Big Orca health answers sync between users and survive starting the steps', async ({ page, viewer }) => {

@@ -179,6 +179,23 @@
   color: var(--accent);
 }
 
+.results-jump-item.discussed .results-jump-label,
+.results-jump-item.discussed .results-jump-votes {
+  opacity: 0.6;
+}
+
+.results-jump-discussed-icon {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.results-discussed-count {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
 .results-jump-kind {
   color: var(--text-muted);
 }

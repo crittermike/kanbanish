@@ -20,7 +20,7 @@ const getItemLabel = item => {
   return String(text).replace(/\s+/g, ' ').trim();
 };
 
-const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
+const ResultsJumpList = ({ items, currentIndex, discussedItems = {}, onSelect }) => {
   const [isOpen, setIsOpen] = useState(false);
   const wrapperRef = useRef(null);
   const toggleRef = useRef(null);
@@ -108,6 +108,11 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
     }
   };
 
+  // The current item counts as discussed even before its shared mark arrives
+  const isDiscussed = (item, index) => index === currentIndex || !!discussedItems[item.id];
+  const discussedCount = items.filter(isDiscussed).length;
+  const progressText = `${discussedCount} of ${items.length} discussed`;
+
   const handleSelect = index => {
     onSelect(index);
     close();
@@ -126,13 +131,14 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
         className="results-counter results-counter-btn"
         aria-expanded={isOpen}
         aria-controls="results-jump-list"
-        aria-label={`Item ${currentIndex + 1} of ${items.length}. Show all items`}
+        aria-label={`Item ${currentIndex + 1} of ${items.length}, ${progressText}. Show all items`}
         title="Show all items (Home / End jump to first / last)"
         onClick={() => (isOpen ? close() : setIsOpen(true))}
       >
         <span className="current-position">{currentIndex + 1}</span>
         <span className="divider"> / </span>
         <span className="total-count">{items.length}</span>
+        <span className="results-discussed-count" aria-hidden="true">{progressText}</span>
       </button>
 
       {isOpen && (
@@ -144,12 +150,18 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
           {items.map((item, index) => {
             const label = getItemLabel(item);
             const isCurrent = index === currentIndex;
+            const discussed = isDiscussed(item, index);
+            const className = [
+              'results-jump-item',
+              isCurrent && 'current',
+              discussed && !isCurrent && 'discussed'
+            ].filter(Boolean).join(' ');
             return (
               <li key={`${item.type}-${item.id}`}>
                 <button
                   ref={el => { itemRefs.current[index] = el; }}
                   type="button"
-                  className={`results-jump-item${isCurrent ? ' current' : ''}`}
+                  className={className}
                   aria-current={isCurrent ? 'true' : undefined}
                   title={label}
                   onClick={() => handleSelect(index)}
@@ -161,10 +173,11 @@ const ResultsJumpList = ({ items, currentIndex, onSelect }) => {
                   <span className="results-jump-label">
                     {item.type === 'group' && <span className="results-jump-kind">Group: </span>}
                     {label}
+                    {discussed && <span className="visually-hidden">, discussed</span>}
                   </span>
-                  {isCurrent && (
+                  {discussed && (
                     <Check
-                      className="results-jump-current-icon"
+                      className={isCurrent ? 'results-jump-current-icon' : 'results-jump-discussed-icon'}
                       size={14}
                       aria-hidden="true"
                     />
@@ -186,8 +199,24 @@ const ResultsView = ({ onExpandCard = null }) => {
     navigateResults,
     goToResult,
     getSortedItemsForResults,
-    columns
+    columns,
+    discussedItems,
+    markItemDiscussed
   } = useBoardContext();
+
+  const isResults = workflowPhase === WORKFLOW_PHASES.RESULTS;
+  const resultItems = isResults ? getSortedItemsForResults() : [];
+  const currentItemId = resultItems.length
+    ? resultItems[Math.max(0, Math.min(resultsViewIndex, resultItems.length - 1))].id
+    : null;
+  const currentAlreadyDiscussed = !!(currentItemId && discussedItems?.[currentItemId]);
+
+  // Whoever sees an item as current records it, so the mark is shared with the whole board
+  useEffect(() => {
+    if (currentItemId && !currentAlreadyDiscussed) {
+      markItemDiscussed?.(currentItemId);
+    }
+  }, [currentItemId, currentAlreadyDiscussed, markItemDiscussed]);
 
   useEffect(() => {
     if (workflowPhase !== WORKFLOW_PHASES.RESULTS) {
@@ -224,7 +253,7 @@ const ResultsView = ({ onExpandCard = null }) => {
     return null;
   }
 
-  const sortedItems = getSortedItemsForResults();
+  const sortedItems = resultItems;
   const totalItems = sortedItems.length;
   // The shared index can outlive a shrinking item list; show the last item instead of getting stuck
   const currentIndex = Math.max(0, Math.min(resultsViewIndex, totalItems - 1));
@@ -288,6 +317,7 @@ const ResultsView = ({ onExpandCard = null }) => {
         <ResultsJumpList
           items={sortedItems}
           currentIndex={currentIndex}
+          discussedItems={discussedItems || {}}
           onSelect={goToResult}
         />
 

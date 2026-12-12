@@ -70,6 +70,7 @@ src/
 │   ├── useVoting.js                 # Vote operations (resetAllVotes, upvoteGroup, downvoteGroup, vote counting)
 │   ├── useGroups.js                 # Card grouping (moveCard, createCardGroup, ungroupCards, removeAllGrouping)
 │   ├── useWorkflow.js               # Start/end the steps and phase transitions
+│   ├── useDiscussedItems.js         # Shared "already discussed" marks for the Discuss jump list
 │   ├── useCardOperations.jsx        # Card CRUD, voting, reactions, comments
 │   ├── useGroupOperations.jsx       # Group-level reactions and comments
 │   ├── useVoteCounterVisibility.jsx # Whether "Vote · N" (votes left) shows in StepSwitcher
@@ -246,6 +247,7 @@ boards/{boardId}/
     columnId: string
     lastUpdated: timestamp
     uid: string
+  discussedItems/{itemId}: true (Discuss items that have been current this run; cleared when a run starts)
   poll/votes/{userId}: number (1-5)
   healthCheck/votes/{questionId}/{userId}: number (1-5)
 
@@ -275,6 +277,7 @@ HEALTH_CHECK → HEALTH_CHECK_RESULTS → CREATION → GROUPING → INTERACTIONS
 - Health and Poll are ordinary steps. A health check on its own is just Health, then Board.
 - Retro-tagged templates (and `?retro=true`) create boards already in the Add step.
 - The Big Orca template opens on Health without a run (`retrospectiveMode: false` + a health phase). The switcher still shows Health as current; picking another step starts a run and keeps the answers.
+- In Discuss, every item that has been current is marked discussed for everyone (`discussedItems`, outside `settings` because settings writes replace the whole node). The jump list dims those items and its toggle shows "N of M discussed". Starting a run clears the marks.
 - While answering, "See results" in `HealthCheckVoting` / `PollVoting` shows the live results.
 
 Defined in `workflowUtils.js` as the `WORKFLOW_PHASES` enum. Each phase restricts what actions are available (e.g., voting only in INTERACTIONS, card creation only in CREATION). Phase permission logic is in the `canPerformAction()` and related functions in `workflowUtils.js`.
