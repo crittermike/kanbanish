@@ -733,6 +733,45 @@ describe('useCardOperations', () => {
       expect(result.current.newComment).toBe('');
     });
 
+    it('records an undoable add that removes the new comment', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useCardOperations({ ...mockProps, recordAction }));
+
+      act(() => {
+        result.current.setNewComment('A test comment');
+      });
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      const action = recordAction.mock.calls[0][0];
+      const commentData = set.mock.calls[0][1];
+      expect(action.description).toBe('Comment added');
+      expect(action.undo).toEqual([{ type: 'remove', path: expect.stringMatching(/^boards\/board-123\/columns\/column-456\/cards\/card-789\/comments\/comment_\d+$/) }]);
+      expect(action.redo).toEqual([{ type: 'set', path: action.undo[0].path, value: commentData }]);
+      expect(commentData).toEqual(expect.objectContaining({ content: 'A test comment', createdBy: 'user1' }));
+    });
+
+    it('shows an error and keeps the draft when adding a comment fails', async () => {
+      const recordAction = vi.fn();
+      set.mockRejectedValueOnce(new Error('denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useCardOperations({ ...mockProps, recordAction }));
+
+      act(() => {
+        result.current.setNewComment('A test comment');
+      });
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error adding comment');
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(result.current.newComment).toBe('A test comment');
+      consoleSpy.mockRestore();
+    });
+
     it('stores a new comment trimmed so leading spaces do not render as code', async () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
 
