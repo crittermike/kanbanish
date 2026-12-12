@@ -4,6 +4,7 @@ import { useBoardContext, DEFAULT_BOARD_TITLE } from '../../context/BoardContext
 import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { copyText } from '../../utils/clipboard';
+import { sortColumnEntries } from '../../utils/columnOrder';
 import { filterVisibleInteractionData } from '../../utils/retrospectiveModeUtils';
 import { shouldObfuscateCards, WORKFLOW_PHASES } from '../../utils/workflowUtils';
 
@@ -23,7 +24,7 @@ const FORMAT_OPTIONS = [
 const ExportBoardModal = ({ isOpen, onClose }) => {
   const [format, setFormat] = useState('markdown');
   const [exportedContent, setExportedContent] = useState('');
-  const { boardTitle, columns, user, workflowPhase, retrospectiveMode } = useBoardContext();
+  const { boardTitle, columns, columnOrder, user, workflowPhase, retrospectiveMode } = useBoardContext();
   const { showNotification } = useNotification();
   const modalRef = useRef(null);
   useFocusTrap(modalRef, isOpen, { onClose });
@@ -42,10 +43,8 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       return boardData;
     }
 
-    // Sort columns by their ID to maintain the same order as displayed on board
-    const sortedColumns = Object.entries(columns).sort((a, b) => {
-      return a[0].localeCompare(b[0]);
-    });
+    // Sort columns in the same order as displayed on the board
+    const sortedColumns = sortColumnEntries(columns, columnOrder);
 
     // While cards are hidden (Add step), leave out cards the current user didn't create
     const hideOthersCards = shouldObfuscateCards(workflowPhase, retrospectiveMode);
@@ -219,7 +218,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     });
 
     return boardData;
-  }, [columns, boardTitle, user, workflowPhase, retrospectiveMode]);
+  }, [columns, columnOrder, boardTitle, user, workflowPhase, retrospectiveMode]);
 
   const generateMarkdownExport = useCallback(() => {
     const boardData = getBoardStructure();

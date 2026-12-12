@@ -89,6 +89,7 @@ src/
 │   ├── linkify.js               # linkifyText() — URL detection in text
 │   ├── platform.js              # isMacPlatform() — shared Mac detection for shortcut handling/labels
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
+│   ├── columnOrder.js           # sortColumnEntries(), getNextColumnOrder(), getMovedColumnOrders() — column display order
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── cardColors.js            # CARD_COLORS — named card color palette shared by CardColorPicker/SearchFilterBar
 │   ├── workflowUtils.js         # WORKFLOW_PHASES enum, phase permission checks
@@ -204,8 +205,10 @@ boards/{boardId}/
   owner: string (uid)
   previousBoardId?: string (board series: link to the predecessor board)
   nextBoardId?: string     (board series: link to the successor board)
+  columnOrder?/{columnId}: number (display rank; Move left/right writes the whole map in one set())
   columns/{columnId}/
     title: string
+    order?: number   (fallback position for columns not in columnOrder; set on new columns)
     cards/{cardId}/
       content: string
       votes: number
@@ -256,6 +259,7 @@ users/{userId}/preferences/
 ### Key Data Conventions
 
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
+- **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns in the board's `columnOrder` map come first by rank, then the rest by their optional `order`, with columns lacking both first in ID order (so older boards keep their layout). Moves write the whole `columnOrder` map with one `set()` so concurrent moves can't interleave and never touch column nodes (which would recreate a deleted column). Use it anywhere columns are listed in display order.
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
 - **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total
 - **Reactions** track both count and per-user state for toggling

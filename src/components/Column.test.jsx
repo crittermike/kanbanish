@@ -39,6 +39,8 @@ vi.mock('./CardCreationIndicator', () => ({
 vi.mock('react-feather', () => ({
   Trash2: () => <div>trash-icon</div>,
   Plus: () => <div>plus-icon</div>,
+  ArrowLeft: () => <div>arrow-left-icon</div>,
+  ArrowRight: () => <div>arrow-right-icon</div>,
   ChevronLeft: () => <div>chevron-left-icon</div>,
   ChevronRight: () => <div>chevron-right-icon</div>,
   Clock: () => <div>clock-icon</div>,
@@ -518,6 +520,34 @@ const mockProps = {
       useBoardContext.mockReturnValue({ ...mockBoardContext, boardId: 'board2' });
       render(<Column {...mockProps} />);
       expect(openForm()).toHaveValue('');
+    });
+  });
+
+  describe('move buttons', () => {
+    test('moves the column left or right', () => {
+      const onMoveColumn = vi.fn();
+      render(<Column {...mockProps} onMoveColumn={onMoveColumn} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Move Test Column column left' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Move Test Column column right' }));
+
+      expect(onMoveColumn).toHaveBeenNthCalledWith(1, 'col1', 'left');
+      expect(onMoveColumn).toHaveBeenNthCalledWith(2, 'col1', 'right');
+    });
+
+    test('disables Move left on the first column and Move right on the last', () => {
+      render(<Column {...mockProps} onMoveColumn={vi.fn()} isFirstColumn isLastColumn={false} />);
+
+      expect(screen.getByRole('button', { name: /column left/ })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /column right/ })).toBeEnabled();
+    });
+
+    test('are hidden without onMoveColumn and on collapsed columns', () => {
+      const { rerender } = render(<Column {...mockProps} />);
+      expect(screen.queryByRole('button', { name: /column left/ })).not.toBeInTheDocument();
+
+      rerender(<Column {...mockProps} collapsed onMoveColumn={vi.fn()} />);
+      expect(screen.queryByRole('button', { name: /column left/ })).not.toBeInTheDocument();
     });
   });
 

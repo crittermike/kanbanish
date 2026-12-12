@@ -290,6 +290,22 @@ describe('ExportBoardModal - CSV rows and escaping', () => {
     ]);
   });
 
+  test('exports columns in the board\'s reordered sequence', () => {
+    boardContext.columnOrder = { c_third: 0, b_second: 1, a_first: 2 };
+    boardContext.columns = {
+      a_first: { title: 'First', cards: { c1: { content: 'One', votes: 0 } } },
+      b_second: { title: 'Second', cards: { c2: { content: 'Two', votes: 0 } } },
+      c_third: { title: 'Third', cards: { c3: { content: 'Three', votes: 0 } } }
+    };
+
+    expect(renderCsv().split('\n')).toEqual([
+      HEADER,
+      'Third,,Three,0,,,',
+      'Second,,Two,0,,,',
+      'First,,One,0,,,'
+    ]);
+  });
+
   test('quotes and escapes fields containing commas, double quotes and newlines', () => {
     boardContext.columns = {
       a_col: {
