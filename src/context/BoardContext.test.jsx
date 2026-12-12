@@ -1,6 +1,6 @@
 import { render, screen, act } from '@testing-library/react';
 import { ref, onValue, set } from 'firebase/database';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { auth, get } from '../utils/firebase';
 import { BoardProvider, useBoardContext } from './BoardContext';
 
@@ -95,7 +95,7 @@ describe('BoardProvider board listener', () => {
     await renderBoard();
 
     await act(async () => {
-      contextValue.updateBoardTitle('Sprint 13', 'Sprint 12');
+      contextValue.updateBoardTitle('Sprint 13');
     });
 
     expect(set).toHaveBeenCalledWith('boards/board-1/title', 'Sprint 13');
@@ -111,7 +111,7 @@ describe('BoardProvider board listener', () => {
     await renderBoard();
 
     await act(async () => {
-      contextValue.updateBoardTitle('Sprint 12', 'Sprint 12');
+      contextValue.updateBoardTitle('Sprint 12');
     });
 
     expect(set).not.toHaveBeenCalledWith('boards/board-1/title', expect.anything());
@@ -126,7 +126,7 @@ describe('BoardProvider board listener', () => {
     ));
 
     await act(async () => {
-      contextValue.updateBoardTitle('Sprint 13', 'Sprint 12');
+      contextValue.updateBoardTitle('Sprint 13');
     });
 
     expect(showNotification).toHaveBeenCalledWith('Error renaming board');
@@ -134,5 +134,77 @@ describe('BoardProvider board listener', () => {
     expect(recordAction).not.toHaveBeenCalled();
     set.mockImplementation(() => Promise.resolve());
     console.error.mockRestore();
+  });
+
+  it('uses a remote rename as the baseline for the next save', async () => {
+    await renderBoard();
+    emitBoard({ title: 'Renamed elsewhere' });
+
+    await act(async () => {
+      contextValue.updateBoardTitle('Renamed elsewhere');
+    });
+    expect(set).not.toHaveBeenCalledWith('boards/board-1/title', expect.anything());
+    expect(recordAction).not.toHaveBeenCalled();
+
+    await act(async () => {
+      contextValue.updateBoardTitle('Sprint 13');
+    });
+    expect(recordAction).toHaveBeenCalledWith(expect.objectContaining({
+      undo: [{ type: 'set', path: 'boards/board-1/title', value: 'Renamed elsewhere' }]
+    }));
+  });
+
+  describe('overlapping title saves', () => {
+    const deferTitleSaves = () => {
+      const pending = [];
+      set.mockImplementation(path => {
+        if (path !== 'boards/board-1/title') {
+          return Promise.resolve();
+        }
+        return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+      });
+      return pending;
+    };
+
+    afterEach(() => {
+      set.mockImplementation(() => Promise.resolve());
+      vi.restoreAllMocks();
+    });
+
+    it('does not let an older failed save overwrite a newer title', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await renderBoard();
+      const pending = deferTitleSaves();
+
+      act(() => {
+        contextValue.updateBoardTitle('B');
+        contextValue.updateBoardTitle('C');
+      });
+      await act(async () => {
+        pending[0].reject(new Error('denied'));
+        pending[1].resolve();
+      });
+
+      expect(showNotification).toHaveBeenCalledWith('Error renaming board');
+      expect(screen.getByTestId('board-title')).toHaveTextContent('C');
+    });
+
+    it('restores the last saved title when every overlapping save fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await renderBoard();
+      const pending = deferTitleSaves();
+
+      act(() => {
+        contextValue.updateBoardTitle('B');
+        contextValue.updateBoardTitle('C');
+      });
+      await act(async () => {
+        pending[0].reject(new Error('denied'));
+        pending[1].reject(new Error('denied'));
+      });
+
+      expect(screen.getByTestId('board-title')).toHaveTextContent('Sprint 12');
+      expect(recordAction).not.toHaveBeenCalled();
+    });
   });
 });

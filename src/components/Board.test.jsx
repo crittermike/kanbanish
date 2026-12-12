@@ -191,7 +191,7 @@ describe('Board Component', () => {
     );
 
     fireEvent.blur(boardTitleInput);
-    expect(mockUpdateBoardTitle).toHaveBeenCalledWith('Updated Board Title', 'Test Board');
+    expect(mockUpdateBoardTitle).toHaveBeenCalledWith('Updated Board Title');
   });
 
   describe('board title keyboard editing', () => {
@@ -212,7 +212,7 @@ describe('Board Component', () => {
 
       fireEvent.keyDown(input, { key: 'Enter' });
 
-      expect(updateBoardTitle).toHaveBeenCalledWith('Sprint 5', 'Sprint 5');
+      expect(updateBoardTitle).toHaveBeenCalledWith('Sprint 5');
       expect(input).not.toHaveFocus();
     });
 
@@ -252,19 +252,7 @@ describe('Board Component', () => {
 
       fireEvent.blur(screen.getByLabelText('Board title'));
 
-      expect(updateBoardTitle).toHaveBeenCalledWith(saved, typed);
-    });
-
-    test('passes the title from before editing as the previous title', () => {
-      const updateBoardTitle = vi.fn();
-      const { rerender } = render(renderWithTitle('Original', { updateBoardTitle }));
-      const input = screen.getByLabelText('Board title');
-      input.focus();
-      rerender(renderWithTitle('Renamed', { updateBoardTitle }));
-
-      fireEvent.blur(input);
-
-      expect(updateBoardTitle).toHaveBeenCalledWith('Renamed', 'Original');
+      expect(updateBoardTitle).toHaveBeenCalledWith(saved);
     });
   });
 
