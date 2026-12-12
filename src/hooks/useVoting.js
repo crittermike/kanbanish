@@ -179,6 +179,7 @@ export const useVoting = ({
       set(groupVotersRef, newVoters)
     ]), { operationName: 'Upvote group' }).catch(error => {
       console.error('Error updating group votes:', error);
+      showNotification('Error saving vote');
     });
   }, [boardId, user, columns, multipleVotesAllowed, votesPerUser, getUserVoteCount, showNotification]);
 
@@ -212,8 +213,9 @@ export const useVoting = ({
       set(groupVotersRef, newVoters)
     ]), { operationName: 'Downvote group' }).catch(error => {
       console.error('Error updating group votes:', error);
+      showNotification('Error saving vote');
     });
-  }, [boardId, user, columns, multipleVotesAllowed]);
+  }, [boardId, user, columns, multipleVotesAllowed, showNotification]);
 
   return {
     resetAllVotes,
