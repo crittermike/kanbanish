@@ -37,12 +37,14 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const [user, setUser] = useState(null);
   const [boardId, setBoardId] = useState(initialBoardId);
   const [boardTitle, setBoardTitle] = useState(DEFAULT_BOARD_TITLE);
-  // Title saves: last title the database acknowledged (the undo baseline), last title we
-  // asked it to save, latest title seen in a snapshot, and the number of in-flight saves
-  const ackedTitleRef = useRef(null);
-  const requestedTitleRef = useRef(null);
-  const snapshotTitleRef = useRef(null);
-  const pendingTitleSavesRef = useRef(0);
+  // The board title as Firebase reports it (including our own pending writes, which Firebase
+  // applies locally right away): undefined until the first snapshot, null when absent
+  const dbTitleRef = useRef(undefined);
+  // A rename made before the first snapshot, saved once the baseline is known
+  const queuedTitleRef = useRef(null);
+  // Recent rename history entries, oldest first, so a failed save can be dropped from the chain
+  const titleActionsRef = useRef([]);
+  const saveBoardTitleRef = useRef(null);
   const [columns, setColumns] = useState({});
   const [sortByVotes, setSortByVotesState] = useState(false);
   const [votingEnabled, setVotingEnabled] = useState(false);
@@ -145,19 +147,22 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       // Reset initial workflow phase tracking for the new board
       initialWorkflowPhaseRef.current = null;
       setInitialWorkflowPhase(null);
+      dbTitleRef.current = undefined;
+      queuedTitleRef.current = null;
+      titleActionsRef.current = [];
 
       // Listen for changes to the board
       onValue(newBoardRef, snapshot => {
         const boardData = snapshot.val();
         if (boardData) {
-          if (typeof boardData.title === 'string') {
-            setBoardTitle(boardData.title);
-            snapshotTitleRef.current = boardData.title;
-            // Remote renames move the baseline, but our own in-flight saves own it
-            if (pendingTitleSavesRef.current === 0) {
-              ackedTitleRef.current = boardData.title;
-              requestedTitleRef.current = boardData.title;
-            }
+          const title = typeof boardData.title === 'string' ? boardData.title : null;
+          dbTitleRef.current = title;
+          const queuedTitle = queuedTitleRef.current;
+          if (queuedTitle !== null) {
+            queuedTitleRef.current = null;
+            saveBoardTitleRef.current?.(queuedTitle);
+          } else if (title !== null) {
+            setBoardTitle(title);
           }
           setColumns(boardData.columns || {});
 
@@ -337,7 +342,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
 
   // Undo/redo system
   const {
-    recordAction, undo, redo,
+    recordAction, discardAction, undo, redo,
     canUndo, canRedo, pastCount, futureCount
   } = useUndoRedo({ boardId, showNotification });
 
@@ -521,49 +526,55 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       setBoardId(boardIdToOpen);
     };
 
+    // Save a board title. The undo entry is recorded right away so it keeps its place in
+    // history, and is dropped again if the save fails.
+    const saveBoardTitle = newTitle => {
+      const previousTitle = dbTitleRef.current;
+      if (newTitle === previousTitle) {
+        return;
+      }
+
+      const titlePath = `boards/${boardId}/title`;
+      const action = {
+        description: 'Board renamed',
+        // A title-less board shows the default title, so undo restores that
+        undo: [{ type: 'set', path: titlePath, value: previousTitle ?? DEFAULT_BOARD_TITLE }],
+        redo: [{ type: 'set', path: titlePath, value: newTitle }]
+      };
+      recordAction(action);
+      titleActionsRef.current = [...titleActionsRef.current.slice(-49), action];
+      dbTitleRef.current = newTitle;
+
+      set(ref(database, titlePath), newTitle).catch(error => {
+        console.error('Error updating board title:', error);
+        showNotification('Error renaming board');
+        // The next rename was recorded on top of this one; it now undoes to this one's baseline
+        const actions = titleActionsRef.current;
+        const index = actions.indexOf(action);
+        if (index !== -1 && index + 1 < actions.length) {
+          actions[index + 1].undo = action.undo;
+        }
+        titleActionsRef.current = actions.filter(a => a !== action);
+        discardAction(action);
+        // Firebase has already rolled back its local copy, so show what it holds now
+        setBoardTitle(dbTitleRef.current ?? DEFAULT_BOARD_TITLE);
+      });
+    };
+    saveBoardTitleRef.current = saveBoardTitle;
+
     // Update board title
     const updateBoardTitle = newTitle => {
       // Optimistically update the local state first for better UI responsiveness
       setBoardTitle(newTitle);
 
-      const previousTitle = requestedTitleRef.current;
-      if (previousTitle !== null && newTitle === previousTitle) {
+      if (!boardId || !user) {
         return;
       }
-
-      if (boardId && user) {
-        const titlePath = `boards/${boardId}/title`;
-        requestedTitleRef.current = newTitle;
-        pendingTitleSavesRef.current += 1;
-        set(ref(database, titlePath), newTitle)
-          .then(() => {
-            pendingTitleSavesRef.current -= 1;
-            const undoTitle = ackedTitleRef.current;
-            ackedTitleRef.current = newTitle;
-            snapshotTitleRef.current = newTitle;
-            if (undoTitle !== null && undoTitle !== newTitle) {
-              recordAction({
-                description: 'Board renamed',
-                undo: [{ type: 'set', path: titlePath, value: undoTitle }],
-                redo: [{ type: 'set', path: titlePath, value: newTitle }]
-              });
-            }
-          }, error => {
-            pendingTitleSavesRef.current -= 1;
-            console.error('Error updating board title:', error);
-            showNotification('Error renaming board');
-            // A newer save still owns the displayed title. Once none are pending, the latest
-            // snapshot is the database's view (Firebase emits the rollback before rejecting).
-            if (pendingTitleSavesRef.current === 0) {
-              const persistedTitle = snapshotTitleRef.current ?? ackedTitleRef.current;
-              if (persistedTitle !== null) {
-                ackedTitleRef.current = persistedTitle;
-                requestedTitleRef.current = persistedTitle;
-                setBoardTitle(persistedTitle);
-              }
-            }
-          });
+      if (dbTitleRef.current === undefined) {
+        queuedTitleRef.current = newTitle;
+        return;
       }
+      saveBoardTitle(newTitle);
     };
 
     // Update dark mode preference
@@ -685,7 +696,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     toggleGroupExpanded, upvoteGroup, downvoteGroup, usersAddingCards,
     startCardCreation, stopCardCreation, getUsersAddingCardsInColumn,
     getAllUsersAddingCards, startColumnTimer, pauseColumnTimer, resumeColumnTimer,
-    resetColumnTimer, restartColumnTimer, setColumnDefaultTimer, timerData, startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer, boardOwner, recordAction, undo, redo, showNotification,
+    resetColumnTimer, restartColumnTimer, setColumnDefaultTimer, timerData, startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer, boardOwner, recordAction, discardAction, undo, redo, showNotification,
     canUndo, canRedo, pastCount, futureCount,
     initialWorkflowPhase,
     previousBoardId, nextBoardId, startNextBoard, linkToPreviousBoard, unlinkFromSeries,

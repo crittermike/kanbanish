@@ -653,6 +653,27 @@ describe('useUndoRedo', () => {
     expect(set).toHaveBeenCalledTimes(2);
   });
 
+  test('discardAction removes only that action, leaving newer ones undoable', async () => {
+    const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));
+    const older = { description: 'older', undo: [{ type: 'set', path: 'a', value: 1 }], redo: [] };
+    const newer = { description: 'newer', undo: [{ type: 'set', path: 'b', value: 2 }], redo: [] };
+
+    act(() => {
+      result.current.recordAction(older);
+      result.current.recordAction(newer);
+    });
+    act(() => {
+      result.current.discardAction(older);
+    });
+
+    expect(result.current.pastCount).toBe(1);
+    await act(async () => {
+      await result.current.undo();
+    });
+    expect(set).toHaveBeenCalledWith('mock-ref', 2);
+    expect(result.current.canUndo).toBe(false);
+  });
+
   describe('Ctrl+Y redo', () => {
     const setupWithRedo = async () => {
       const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));
