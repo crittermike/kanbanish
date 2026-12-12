@@ -18,6 +18,7 @@ const createMockProps = (overrides = {}) => ({
   user: { uid: 'user1' },
   pollVotes: {},
   setUserPollVote: vi.fn(),
+  showNotification: vi.fn(),
   ...overrides
 });
 
@@ -49,6 +50,21 @@ describe('usePoll', () => {
       });
 
       expect(mockProps.setUserPollVote).toHaveBeenCalledWith(3);
+      expect(mockProps.showNotification).not.toHaveBeenCalled();
+    });
+
+    it('should show an error and keep the previous rating when the save fails', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockImplementationOnce(() => Promise.reject(new Error('permission denied')));
+      const { result } = renderHook(() => usePoll(mockProps));
+
+      await act(async () => {
+        result.current.submitPollVote(2);
+      });
+
+      expect(mockProps.showNotification).toHaveBeenCalledWith('Error saving your rating');
+      expect(mockProps.setUserPollVote).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
     });
 
     it('should accept rating of 1 (minimum valid)', async () => {

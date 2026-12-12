@@ -54,9 +54,10 @@ export const computeHealthCheckStats = (votes) => {
  * @param {Object|null} params.user - Current Firebase user
  * @param {Object} params.healthCheckVotes - All health check votes
  * @param {Function} params.setUserHealthCheckVotes - Setter for current user's health check votes
+ * @param {Function} [params.showNotification] - Shows a toast when a rating fails to save
  * @returns {Object} Health check operations and constants
  */
-export const useHealthCheck = ({ boardId, user, healthCheckVotes, setUserHealthCheckVotes }) => {
+export const useHealthCheck = ({ boardId, user, healthCheckVotes, setUserHealthCheckVotes, showNotification }) => {
   const submitHealthCheckVote = useCallback((questionId, rating) => {
     if (!boardId || !user || rating < 1 || rating > 5) {
       return;
@@ -67,8 +68,9 @@ export const useHealthCheck = ({ boardId, user, healthCheckVotes, setUserHealthC
       setUserHealthCheckVotes(prev => ({ ...prev, [questionId]: rating }));
     }).catch(error => {
       console.error('Error submitting health check vote:', error);
+      showNotification?.('Error saving your rating');
     });
-  }, [boardId, user, setUserHealthCheckVotes]);
+  }, [boardId, user, setUserHealthCheckVotes, showNotification]);
 
   const getHealthCheckStats = useCallback(
     () => computeHealthCheckStats(healthCheckVotes),
