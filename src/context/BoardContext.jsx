@@ -403,7 +403,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const {
     moveCard, createCardGroup, ungroupCards,
     removeAllGrouping, updateGroupName, toggleGroupExpanded
-  } = useGroups({ boardId, user, columns, recordAction });
+  } = useGroups({ boardId, user, columns, recordAction, showNotification });
 
   // Workflow phase transitions and results navigation
   const {
