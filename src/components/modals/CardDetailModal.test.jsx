@@ -281,6 +281,45 @@ describe('CardDetailModal', () => {
     });
   });
 
+  describe('previous/next order across reordered columns', () => {
+    // Ranks reverse ID order: col-c, col-b, col-a
+    const reorderedContext = {
+      ...baseContext,
+      columns: {
+        'col-a': { title: 'A', cards: { 'card-a': { content: 'A card', createdBy: 'user-1' } } },
+        'col-b': { title: 'B', cards: { 'card-b': { content: 'B card', createdBy: 'user-1' } } },
+        'col-c': { title: 'C', cards: { 'card-c': { content: 'C card', createdBy: 'user-1' } } }
+      },
+      columnOrder: { 'col-c': 0, 'col-b': 1, 'col-a': 2 }
+    };
+
+    it('pages to the neighbouring columns in board order', () => {
+      const onNavigateCard = vi.fn();
+      useBoardContext.mockReturnValue(reorderedContext);
+      render(
+        <CardDetailModal isOpen={true} onClose={vi.fn()} cardId="card-b" columnId="col-b" onNavigateCard={onNavigateCard} />
+      );
+
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' });
+      expect(onNavigateCard).toHaveBeenLastCalledWith('card-c', 'col-c');
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+      expect(onNavigateCard).toHaveBeenLastCalledWith('card-a', 'col-a');
+    });
+
+    it('has no previous card in the first reordered column', () => {
+      const onNavigateCard = vi.fn();
+      useBoardContext.mockReturnValue(reorderedContext);
+      render(
+        <CardDetailModal isOpen={true} onClose={vi.fn()} cardId="card-c" columnId="col-c" onNavigateCard={onNavigateCard} />
+      );
+
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowLeft' });
+      expect(onNavigateCard).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'ArrowRight' });
+      expect(onNavigateCard).toHaveBeenCalledWith('card-b', 'col-b');
+    });
+  });
+
   describe('Move to', () => {
     const getMoveButton = () => screen.getByRole('button', { name: /move to/i });
     const openMoveMenu = () => {
@@ -297,6 +336,19 @@ describe('CardDetailModal', () => {
         .map(item => item.textContent);
       expect(items).toEqual(['Started', 'To improve']);
       expect(getMoveButton()).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('lists columns in the board\'s reordered sequence', () => {
+      useBoardContext.mockReturnValue({
+        ...baseContext,
+        workflowPhase: 'GROUPING',
+        columnOrder: { 'col-2': 0, 'col-1': 1, 'col-0': 2 }
+      });
+      renderModal();
+
+      const items = Array.from(openMoveMenu().querySelectorAll('button'))
+        .map(item => item.textContent);
+      expect(items).toEqual(['To improve', 'Started']);
     });
 
     it('closes the modal immediately and moves the card with moveCard', () => {
