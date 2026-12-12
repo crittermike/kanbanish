@@ -285,6 +285,7 @@ export function useCardOperations({
 
     } catch (error) {
       console.error('Error updating votes:', error);
+      showNotification('Error saving vote');
     }
   }, [boardId, columnId, cardId, cardData.votes, cardData.voters, showNotification, multipleVotesAllowed, user, isInteractionDisabled, workflowPhase, retrospectiveMode, votesPerUser, getUserVoteCount]);
 
