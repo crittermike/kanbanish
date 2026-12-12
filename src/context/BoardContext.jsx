@@ -383,11 +383,11 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
 
   // Poll and health check hooks
   const { submitPollVote, getPollStats, resetPoll } = usePoll({
-    boardId, user, pollVotes, setUserPollVote
+    boardId, user, pollVotes, setUserPollVote, showNotification
   });
 
   const { submitHealthCheckVote, getHealthCheckStats, resetHealthCheck } = useHealthCheck({
-    boardId, user, healthCheckVotes, setUserHealthCheckVotes
+    boardId, user, healthCheckVotes, setUserHealthCheckVotes, showNotification
   });
 
   // Voting operations
