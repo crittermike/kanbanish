@@ -962,6 +962,106 @@ describe('useCardOperations', () => {
     });
   });
 
+  describe('Metadata undo recording', () => {
+    const colorPath = 'boards/board-123/columns/column-456/cards/card-789/color';
+    const tagsPath = 'boards/board-123/columns/column-456/cards/card-789/tags';
+
+    const renderWithCard = cardOverrides => {
+      const recordAction = vi.fn();
+      const props = createMockProps({ recordAction });
+      props.cardData = { ...props.cardData, ...cardOverrides };
+      const { result } = renderHook(() => useCardOperations(props));
+      return { result, recordAction };
+    };
+
+    it('records color undo/redo from no color to a color', async () => {
+      const { result, recordAction } = renderWithCard({});
+      await act(async () => {
+        await result.current.setCardColor('#58a6ff');
+      });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card color changed',
+        undo: [{ type: 'remove', path: colorPath }],
+        redo: [{ type: 'set', path: colorPath, value: '#58a6ff' }]
+      });
+    });
+
+    it('records color undo/redo from a color to no color', async () => {
+      const { result, recordAction } = renderWithCard({ color: '#58a6ff' });
+      await act(async () => {
+        await result.current.setCardColor(null);
+      });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card color changed',
+        undo: [{ type: 'set', path: colorPath, value: '#58a6ff' }],
+        redo: [{ type: 'remove', path: colorPath }]
+      });
+    });
+
+    it('records nothing when the color is unchanged', async () => {
+      const { result, recordAction } = renderWithCard({ color: '#58a6ff' });
+      await act(async () => {
+        await result.current.setCardColor('#58a6ff');
+      });
+      expect(recordAction).not.toHaveBeenCalled();
+    });
+
+    it('records nothing when the color write fails', async () => {
+      set.mockImplementationOnce(() => Promise.reject(new Error('fail')));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result, recordAction } = renderWithCard({});
+      await act(async () => {
+        await result.current.setCardColor('#58a6ff');
+      });
+      expect(recordAction).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
+    });
+
+    it('records label undo/redo from no labels to labels', async () => {
+      const { result, recordAction } = renderWithCard({});
+      await act(async () => {
+        await result.current.setCardTags(['bug']);
+      });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card labels changed',
+        undo: [{ type: 'remove', path: tagsPath }],
+        redo: [{ type: 'set', path: tagsPath, value: ['bug'] }]
+      });
+    });
+
+    it('records label undo/redo from labels to no labels', async () => {
+      const { result, recordAction } = renderWithCard({ tags: ['bug'] });
+      await act(async () => {
+        await result.current.setCardTags([]);
+      });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card labels changed',
+        undo: [{ type: 'set', path: tagsPath, value: ['bug'] }],
+        redo: [{ type: 'remove', path: tagsPath }]
+      });
+    });
+
+    it('records label undo/redo when labels change', async () => {
+      const { result, recordAction } = renderWithCard({ tags: ['bug'] });
+      await act(async () => {
+        await result.current.setCardTags(['bug', 'retro']);
+      });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card labels changed',
+        undo: [{ type: 'set', path: tagsPath, value: ['bug'] }],
+        redo: [{ type: 'set', path: tagsPath, value: ['bug', 'retro'] }]
+      });
+    });
+
+    it('records nothing when labels are unchanged', async () => {
+      const { result, recordAction } = renderWithCard({ tags: ['bug'] });
+      await act(async () => {
+        await result.current.setCardTags(['bug']);
+      });
+      expect(recordAction).not.toHaveBeenCalled();
+    });
+  });
+
   describe('Error Handling', () => {
     it('should handle null user gracefully for reactions', () => {
       const props = createMockProps({ user: null });

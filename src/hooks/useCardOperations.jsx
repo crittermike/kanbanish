@@ -498,16 +498,26 @@ export function useCardOperations({
       return;
     }
     try {
-      const colorRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/color`);
-      if (color) {
-        await set(colorRef, color);
+      const colorPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/color`;
+      const colorRef = ref(database, colorPath);
+      const previousColor = cardData.color || null;
+      const nextColor = color || null;
+      if (nextColor) {
+        await set(colorRef, nextColor);
       } else {
         await remove(colorRef);
+      }
+      if (recordAction && previousColor !== nextColor) {
+        recordAction({
+          description: 'Card color changed',
+          undo: [previousColor ? { type: 'set', path: colorPath, value: previousColor } : { type: 'remove', path: colorPath }],
+          redo: [nextColor ? { type: 'set', path: colorPath, value: nextColor } : { type: 'remove', path: colorPath }]
+        });
       }
     } catch (error) {
       console.error('Error setting card color:', error);
     }
-  }, [boardId, columnId, cardId, isMetadataEditingAllowed, showNotification]);
+  }, [boardId, columnId, cardId, cardData.color, isMetadataEditingAllowed, showNotification, recordAction]);
 
   const setCardTags = useCallback(async tags => {
     if (!boardId) return;
@@ -516,16 +526,26 @@ export function useCardOperations({
       return;
     }
     try {
-      const tagsRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/tags`);
-      if (tags && tags.length > 0) {
-        await set(tagsRef, tags);
+      const tagsPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/tags`;
+      const tagsRef = ref(database, tagsPath);
+      const previousTags = Array.isArray(cardData.tags) && cardData.tags.length > 0 ? cardData.tags : null;
+      const nextTags = tags && tags.length > 0 ? tags : null;
+      if (nextTags) {
+        await set(tagsRef, nextTags);
       } else {
         await remove(tagsRef);
+      }
+      if (recordAction && JSON.stringify(previousTags) !== JSON.stringify(nextTags)) {
+        recordAction({
+          description: 'Card labels changed',
+          undo: [previousTags ? { type: 'set', path: tagsPath, value: previousTags } : { type: 'remove', path: tagsPath }],
+          redo: [nextTags ? { type: 'set', path: tagsPath, value: nextTags } : { type: 'remove', path: tagsPath }]
+        });
       }
     } catch (error) {
       console.error('Error setting card tags:', error);
     }
-  }, [boardId, columnId, cardId, isMetadataEditingAllowed, showNotification]);
+  }, [boardId, columnId, cardId, cardData.tags, isMetadataEditingAllowed, showNotification, recordAction]);
 
   return {
     // State
