@@ -421,12 +421,12 @@ const mockProps = {
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
 
-      expect(recordAction).toHaveBeenCalledWith({
+      expect(remove).toHaveBeenCalledWith({ path: columnPath });
+      await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
         description: 'Column deleted',
         undo: [{ type: 'set', path: columnPath, value: mockProps.columnData }],
         redo: [{ type: 'remove', path: columnPath }]
-      });
-      expect(remove).toHaveBeenCalledWith({ path: columnPath });
+      }));
       await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Column deleted', {
         actionLabel: 'Undo',
         onAction: undo,
@@ -444,6 +444,7 @@ const mockProps = {
 
       await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Error deleting column'));
       expect(mockShowNotification).not.toHaveBeenCalledWith('Column deleted', expect.anything());
+      expect(recordAction).not.toHaveBeenCalled();
     });
 
     test('does nothing when the confirm is cancelled', () => {

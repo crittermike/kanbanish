@@ -185,15 +185,15 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   const deleteColumn = () => {
     if (boardId && window.confirm('Are you sure you want to delete this column and all its cards?')) {
       const columnPath = `boards/${boardId}/columns/${columnId}`;
-      if (recordAction) {
-        recordAction({
-          description: 'Column deleted',
-          undo: [{ type: 'set', path: columnPath, value: columnData }],
-          redo: [{ type: 'remove', path: columnPath }]
-        });
-      }
       remove(ref(database, columnPath))
         .then(() => {
+          if (recordAction) {
+            recordAction({
+              description: 'Column deleted',
+              undo: [{ type: 'set', path: columnPath, value: columnData }],
+              redo: [{ type: 'remove', path: columnPath }]
+            });
+          }
           showNotification('Column deleted', undo ? {
             actionLabel: 'Undo',
             onAction: undo,
