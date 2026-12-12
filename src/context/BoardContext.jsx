@@ -4,7 +4,7 @@ import { useBoardBackground } from '../hooks/useBoardBackground';
 import { useBoardSeries } from '../hooks/useBoardSeries';
 import { useBoardSettings } from '../hooks/useBoardSettings';
 import { useColumnTimer } from '../hooks/useColumnTimer';
-import { useDiscussedItems } from '../hooks/useDiscussedItems';
+import { filterCurrentRunMarks, useDiscussedItems } from '../hooks/useDiscussedItems';
 import { useGroups } from '../hooks/useGroups';
 import { useHealthCheck, HEALTH_CHECK_QUESTIONS } from '../hooks/useHealthCheck';
 import { usePoll } from '../hooks/usePoll';
@@ -53,7 +53,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   // New workflow phase system
   const [workflowPhase, setWorkflowPhase] = useState(WORKFLOW_PHASES.CREATION);
   const [resultsViewIndex, setResultsViewIndex] = useState(0); // For navigating results
-  const [discussedItems, setDiscussedItems] = useState({}); // { itemId: true } shared Discuss progress
+  const [discussedMarks, setDiscussedMarks] = useState({}); // { itemId: run's flowStartedAt } shared Discuss progress
 
   // Closing poll state
   const [pollVotes, setPollVotes] = useState({}); // { userId: rating }
@@ -150,7 +150,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
             setBoardTitle(boardData.title);
           }
           setColumns(boardData.columns || {});
-          setDiscussedItems(boardData.discussedItems || {});
+          setDiscussedMarks(boardData.discussedItems || {});
 
           // Set board owner
           if (boardData.owner) {
@@ -391,7 +391,11 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     removeAllGrouping, updateGroupName, toggleGroupExpanded
   } = useGroups({ boardId, user, columns, recordAction });
 
-  const { markItemDiscussed, resetDiscussedItems } = useDiscussedItems({ boardId, user });
+  const { markItemDiscussed, resetDiscussedItems } = useDiscussedItems({ boardId, user, flowStartedAt });
+  const discussedItems = useMemo(
+    () => filterCurrentRunMarks(discussedMarks, flowStartedAt),
+    [discussedMarks, flowStartedAt]
+  );
 
   // Workflow phase transitions and results navigation
   const {

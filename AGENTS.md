@@ -247,7 +247,7 @@ boards/{boardId}/
     columnId: string
     lastUpdated: timestamp
     uid: string
-  discussedItems/{itemId}: true (Discuss items that have been current this run; cleared when a run starts)
+  discussedItems/{itemId}: number|true (run's flowStartedAt, or true without one; Discuss items that have been current this run; cleared when a run starts, marks from other runs ignored)
   poll/votes/{userId}: number (1-5)
   healthCheck/votes/{questionId}/{userId}: number (1-5)
 

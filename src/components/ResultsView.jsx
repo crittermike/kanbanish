@@ -201,8 +201,11 @@ const ResultsView = ({ onExpandCard = null }) => {
     getSortedItemsForResults,
     columns,
     discussedItems,
-    markItemDiscussed
+    markItemDiscussed,
+    flowStartedAt
   } = useBoardContext();
+  // Marks this client already tried to write, so a rejected write is not retried in a loop
+  const attemptedMarksRef = useRef(new Set());
 
   const isResults = workflowPhase === WORKFLOW_PHASES.RESULTS;
   const resultItems = isResults ? getSortedItemsForResults() : [];
@@ -213,10 +216,16 @@ const ResultsView = ({ onExpandCard = null }) => {
 
   // Whoever sees an item as current records it, so the mark is shared with the whole board
   useEffect(() => {
-    if (currentItemId && !currentAlreadyDiscussed) {
-      markItemDiscussed?.(currentItemId);
+    if (!currentItemId || currentAlreadyDiscussed || !markItemDiscussed) {
+      return;
     }
-  }, [currentItemId, currentAlreadyDiscussed, markItemDiscussed]);
+    const attemptKey = `${flowStartedAt ?? ''}:${currentItemId}`;
+    if (attemptedMarksRef.current.has(attemptKey)) {
+      return;
+    }
+    attemptedMarksRef.current.add(attemptKey);
+    markItemDiscussed(currentItemId);
+  }, [currentItemId, currentAlreadyDiscussed, markItemDiscussed, flowStartedAt]);
 
   useEffect(() => {
     if (workflowPhase !== WORKFLOW_PHASES.RESULTS) {

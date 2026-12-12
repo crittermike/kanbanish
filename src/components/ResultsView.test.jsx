@@ -255,6 +255,21 @@ describe('ResultsView', () => {
         expect(screen.getByRole('button', { name: /1 of 2 discussed/ })).toBeInTheDocument();
         expect(markItemDiscussed).not.toHaveBeenCalled();
       });
+
+      it('does not retry a mark after a rejected write rolls it back', () => {
+        const markItemDiscussed = vi.fn();
+        const context = { ...baseContext, discussedItems: {}, markItemDiscussed, flowStartedAt: 1, goToResult: vi.fn() };
+        useBoardContext.mockReturnValue(context);
+        const { rerender } = render(<ResultsView onExpandCard={vi.fn()} />);
+        expect(markItemDiscussed).toHaveBeenCalledTimes(1);
+
+        useBoardContext.mockReturnValue({ ...context, discussedItems: { 'card-1': true } });
+        rerender(<ResultsView onExpandCard={vi.fn()} />);
+        useBoardContext.mockReturnValue({ ...context, discussedItems: {} });
+        rerender(<ResultsView onExpandCard={vi.fn()} />);
+
+        expect(markItemDiscussed).toHaveBeenCalledTimes(1);
+      });
     });
 
     it('jumps to the chosen item, closes, and returns focus to the counter', () => {

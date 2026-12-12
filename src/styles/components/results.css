@@ -181,7 +181,7 @@
 
 .results-jump-item.discussed .results-jump-label,
 .results-jump-item.discussed .results-jump-votes {
-  opacity: 0.6;
+  color: var(--text-muted);
 }
 
 .results-jump-discussed-icon {
