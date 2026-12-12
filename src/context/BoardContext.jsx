@@ -37,6 +37,12 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const [user, setUser] = useState(null);
   const [boardId, setBoardId] = useState(initialBoardId);
   const [boardTitle, setBoardTitle] = useState(DEFAULT_BOARD_TITLE);
+  // Title saves: last title the database acknowledged, last title we asked it to save,
+  // and the in-flight saves, so a failed save only rolls back if no newer save followed
+  const ackedTitleRef = useRef(null);
+  const requestedTitleRef = useRef(null);
+  const pendingTitleSavesRef = useRef(0);
+  const titleSaveSeqRef = useRef(0);
   const [columns, setColumns] = useState({});
   const [sortByVotes, setSortByVotesState] = useState(false);
   const [votingEnabled, setVotingEnabled] = useState(false);
@@ -146,6 +152,11 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
         if (boardData) {
           if (typeof boardData.title === 'string') {
             setBoardTitle(boardData.title);
+            // Remote renames move the baseline, but our own in-flight saves own it
+            if (pendingTitleSavesRef.current === 0) {
+              ackedTitleRef.current = boardData.title;
+              requestedTitleRef.current = boardData.title;
+            }
           }
           setColumns(boardData.columns || {});
 
@@ -514,11 +525,36 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       // Optimistically update the local state first for better UI responsiveness
       setBoardTitle(newTitle);
 
+      const previousTitle = requestedTitleRef.current;
+      if (previousTitle !== null && newTitle === previousTitle) {
+        return;
+      }
+
       if (boardId && user) {
-        const titleRef = ref(database, `boards/${boardId}/title`);
-        set(titleRef, newTitle)
-          .catch(error => {
+        const titlePath = `boards/${boardId}/title`;
+        const seq = ++titleSaveSeqRef.current;
+        requestedTitleRef.current = newTitle;
+        pendingTitleSavesRef.current += 1;
+        set(ref(database, titlePath), newTitle)
+          .then(() => {
+            pendingTitleSavesRef.current -= 1;
+            ackedTitleRef.current = newTitle;
+            if (previousTitle !== null) {
+              recordAction({
+                description: 'Board renamed',
+                undo: [{ type: 'set', path: titlePath, value: previousTitle }],
+                redo: [{ type: 'set', path: titlePath, value: newTitle }]
+              });
+            }
+          }, error => {
+            pendingTitleSavesRef.current -= 1;
             console.error('Error updating board title:', error);
+            showNotification('Error renaming board');
+            // A newer save owns the displayed title; only the latest failure rolls back
+            if (seq === titleSaveSeqRef.current && ackedTitleRef.current !== null) {
+              requestedTitleRef.current = ackedTitleRef.current;
+              setBoardTitle(ackedTitleRef.current);
+            }
           });
       }
     };
@@ -642,7 +678,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     toggleGroupExpanded, upvoteGroup, downvoteGroup, usersAddingCards,
     startCardCreation, stopCardCreation, getUsersAddingCardsInColumn,
     getAllUsersAddingCards, startColumnTimer, pauseColumnTimer, resumeColumnTimer,
-    resetColumnTimer, restartColumnTimer, setColumnDefaultTimer, timerData, startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer, boardOwner, recordAction, undo, redo,
+    resetColumnTimer, restartColumnTimer, setColumnDefaultTimer, timerData, startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer, boardOwner, recordAction, undo, redo, showNotification,
     canUndo, canRedo, pastCount, futureCount,
     initialWorkflowPhase,
     previousBoardId, nextBoardId, startNextBoard, linkToPreviousBoard, unlinkFromSeries,
