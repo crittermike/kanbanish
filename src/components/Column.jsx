@@ -30,7 +30,9 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
     startCardCreation,
     stopCardCreation,
     displayName,
-    userColor
+    userColor,
+    recordAction,
+    undo
   } = useBoardContext();
   const { showNotification } = useNotification();
 
@@ -182,10 +184,25 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   // Delete column
   const deleteColumn = () => {
     if (boardId && window.confirm('Are you sure you want to delete this column and all its cards?')) {
-      const columnRef = ref(database, `boards/${boardId}/columns/${columnId}`);
-      remove(columnRef)
-        .catch(() => {
-          // Error deleting column - silent fallback
+      const columnPath = `boards/${boardId}/columns/${columnId}`;
+      if (recordAction) {
+        recordAction({
+          description: 'Column deleted',
+          undo: [{ type: 'set', path: columnPath, value: columnData }],
+          redo: [{ type: 'remove', path: columnPath }]
+        });
+      }
+      remove(ref(database, columnPath))
+        .then(() => {
+          showNotification('Column deleted', undo ? {
+            actionLabel: 'Undo',
+            onAction: undo,
+            timeoutMs: 6000
+          } : undefined);
+        })
+        .catch(error => {
+          console.error('Error deleting column:', error);
+          showNotification('Error deleting column');
         });
     }
   };

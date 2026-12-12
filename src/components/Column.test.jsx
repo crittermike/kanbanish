@@ -1,6 +1,6 @@
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
+import { render, screen, fireEvent, act, within, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { set } from 'firebase/database';
+import { remove, set } from 'firebase/database';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import { setAddCardShortcutOn, useAddCardShortcut } from '../hooks/useAddCardShortcut';
@@ -403,6 +403,57 @@ const mockProps = {
       useBoardContext.mockReturnValue({ ...mockBoardContext, boardId: 'board2' });
       render(<Column {...mockProps} />);
       expect(openForm()).toHaveValue('');
+    });
+  });
+
+  describe('deleting the column', () => {
+    const recordAction = vi.fn();
+    const undo = vi.fn();
+    const columnPath = 'boards/board1/columns/col1';
+
+    beforeEach(() => {
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction, undo });
+    });
+
+    test('records an undo step with the full column and shows an Undo toast', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      render(<Column {...mockProps} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Column deleted',
+        undo: [{ type: 'set', path: columnPath, value: mockProps.columnData }],
+        redo: [{ type: 'remove', path: columnPath }]
+      });
+      expect(remove).toHaveBeenCalledWith({ path: columnPath });
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Column deleted', {
+        actionLabel: 'Undo',
+        onAction: undo,
+        timeoutMs: 6000
+      }));
+    });
+
+    test('shows an error when the delete fails', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      remove.mockRejectedValueOnce(new Error('denied'));
+      render(<Column {...mockProps} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Error deleting column'));
+      expect(mockShowNotification).not.toHaveBeenCalledWith('Column deleted', expect.anything());
+    });
+
+    test('does nothing when the confirm is cancelled', () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(false);
+      render(<Column {...mockProps} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
     });
   });
 
