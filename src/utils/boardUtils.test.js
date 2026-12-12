@@ -1,6 +1,6 @@
 import { ref, set } from 'firebase/database';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { addColumn, addCard, addCards, createBoardFromTemplate, moveColumn } from './boardUtils';
+import { addColumn, addCard, addCards, addCardsWithData, createBoardFromTemplate, moveColumn } from './boardUtils';
 import { parseUrlSettings } from './urlSettings';
 // Mock Firebase
 vi.mock('./firebase', () => ({ database: {} }));
@@ -138,6 +138,20 @@ describe('addCards', () => {
     expect(cards.every(card => card.createdBy === 'u1')).toBe(true);
     expect(cards[0].created).toBeGreaterThan(cards[1].created);
     expect(cards[1].created).toBeGreaterThan(cards[2].created);
+  });
+});
+
+describe('addCardsWithData', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('resolves with each new card ID and the exact data written', async () => {
+    const cards = await addCardsWithData('board-1', 'col-1', ['  One ', 'Two'], { uid: 'u1' }, 'Ann', '#fff');
+
+    expect(cards).toHaveLength(2);
+    expect(cards.map(card => card.data)).toEqual(set.mock.calls.map(([, data]) => data));
+    expect(cards[0]).toEqual({ id: expect.any(String), data: expect.objectContaining({ content: 'One', createdBy: 'u1', displayName: 'Ann' }) });
   });
 });
 

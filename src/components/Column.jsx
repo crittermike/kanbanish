@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Trash2, Plus } from '
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
-import { addCard, addCards } from '../utils/boardUtils';
+import { addCardsWithData } from '../utils/boardUtils';
 import { database } from '../utils/firebase';
 import { getDefaultGroupName } from '../utils/groupName';
 import { parsePastedCards } from '../utils/pasteCards';
@@ -148,17 +148,30 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
       }
       setTitle(trimmedTitle);
 
-      // Create a direct reference to the title path
-      const titlePath = `boards/${boardId}/columns/${columnId}/title`;
-      const titleRef = ref(database, titlePath);
+      const previousTitle = columnData.title;
+      if (trimmedTitle === previousTitle) {
+        setIsEditing(false);
+        return;
+      }
 
-      set(titleRef, trimmedTitle)
+      const titlePath = `boards/${boardId}/columns/${columnId}/title`;
+
+      set(ref(database, titlePath), trimmedTitle)
         .then(() => {
-          // Column title updated successfully
           setIsEditing(false);
+          if (recordAction) {
+            recordAction({
+              description: 'Column renamed',
+              undo: [previousTitle === undefined
+                ? { type: 'remove', path: titlePath }
+                : { type: 'set', path: titlePath, value: previousTitle }],
+              redo: [{ type: 'set', path: titlePath, value: trimmedTitle }]
+            });
+          }
         })
-        .catch(() => {
-          // Error updating column title - silent fallback
+        .catch(error => {
+          console.error('Error updating column title:', error);
+          showNotification('Error renaming column');
         });
     }
   };
@@ -274,19 +287,27 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   // Add a new card inline, or one card per line for a pasted list
   const saveNewCard = ({ split = isSplitting } = {}) => {
     if (boardId && newCardContent.trim()) {
-      const save = split
-        ? addCards(boardId, columnId, pastedCards, user, displayName, userColor)
-        : addCard(boardId, columnId, newCardContent, user, displayName, userColor).then(cardId => [cardId]);
-      save
-        .then((cardIds) => {
+      const contents = split ? pastedCards : [newCardContent];
+      addCardsWithData(boardId, columnId, contents, user, displayName, userColor)
+        .then((cards) => {
           clearDraftAndHideForm();
-          highlightNewCards(cardIds);
+          highlightNewCards(cards.map(card => card.id));
+          if (recordAction) {
+            const paths = cards.map(card => `boards/${boardId}/columns/${columnId}/cards/${card.id}`);
+            recordAction({
+              description: cards.length === 1 ? 'Card added' : `${cards.length} cards added`,
+              undo: paths.map(path => ({ type: 'remove', path })),
+              redo: cards.map((card, index) => ({ type: 'set', path: paths[index], value: card.data }))
+            });
+          }
         })
         .catch(error => {
-          // Error adding card - handle user feedback
-          if (error.message === 'Card content is required') {
+          if (error?.message === 'Card content is required') {
             clearDraftAndHideForm();
             showNotification('Empty cards are not allowed');
+          } else {
+            console.error('Error adding card:', error);
+            showNotification('Error adding card');
           }
         });
     } else {

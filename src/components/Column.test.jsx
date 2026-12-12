@@ -4,7 +4,7 @@ import { remove, set } from 'firebase/database';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import { setAddCardShortcutOn, useAddCardShortcut } from '../hooks/useAddCardShortcut';
-import { addCard, addCards } from '../utils/boardUtils';
+import { addCardsWithData } from '../utils/boardUtils';
 import Column from './Column';
 
 // Mock react-dnd
@@ -58,8 +58,12 @@ vi.mock('../hooks/useOnClickOutside', () => ({
 
 // Mock utils
 vi.mock('../utils/boardUtils', () => ({
-  addCard: vi.fn().mockResolvedValue('new-card'),
-  addCards: vi.fn().mockResolvedValue(['new-1', 'new-2', 'new-3'])
+  addCardsWithData: vi.fn((_boardId, _columnId, contents, user) => Promise.resolve(
+    contents.map((content, index) => ({
+      id: `new-${index + 1}`,
+      data: { content: content.trim(), votes: 0, created: 5000 - index, createdBy: user.uid }
+    }))
+  ))
 }));
 
 vi.mock('firebase/database', () => ({
@@ -236,6 +240,50 @@ const mockProps = {
       expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
     });
 
+    test('records an undoable rename', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      render(<Column {...mockProps} />);
+
+      const input = startEditing('Renamed');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      const path = 'boards/board1/columns/col1/title';
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Column renamed',
+        undo: [{ type: 'set', path, value: 'Test Column' }],
+        redo: [{ type: 'set', path, value: 'Renamed' }]
+      });
+    });
+
+    test('saving an unchanged title writes nothing and records no undo', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      render(<Column {...mockProps} />);
+
+      const input = startEditing(' Test Column ');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      expect(set).not.toHaveBeenCalled();
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox', { name: 'Column title' })).not.toBeInTheDocument();
+    });
+
+    test('a failed save shows an error and records no undo', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      set.mockRejectedValueOnce(new Error('denied'));
+      render(<Column {...mockProps} />);
+
+      const input = startEditing('Renamed');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error renaming column');
+      expect(recordAction).not.toHaveBeenCalled();
+      console.error.mockRestore();
+    });
+
     describe.each([
       ['isComposing', { isComposing: true }],
       ['keyCode 229', { keyCode: 229 }]
@@ -271,8 +319,8 @@ const mockProps = {
 
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add 3 cards' })));
 
-      expect(addCards).toHaveBeenCalledWith('board1', 'col1', ['One', 'Two', 'Three'], { uid: 'user1' }, undefined, undefined);
-      expect(addCard).not.toHaveBeenCalled();
+      expect(addCardsWithData).toHaveBeenCalledTimes(1);
+      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['One', 'Two', 'Three'], { uid: 'user1' }, undefined, undefined);
     });
 
     test('"Add as 1" keeps a multi-line paste as a single card', async () => {
@@ -281,8 +329,8 @@ const mockProps = {
 
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add as 1' })));
 
-      expect(addCard).toHaveBeenCalledWith('board1', 'col1', 'One\nTwo', { uid: 'user1' }, undefined, undefined);
-      expect(addCards).not.toHaveBeenCalled();
+      expect(addCardsWithData).toHaveBeenCalledTimes(1);
+      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['One\nTwo'], { uid: 'user1' }, undefined, undefined);
     });
 
     test.each([
@@ -294,7 +342,7 @@ const mockProps = {
 
       await act(async () => fireEvent.keyDown(textarea, { key: 'Enter', ...composition }));
 
-      expect(addCard).not.toHaveBeenCalled();
+      expect(addCardsWithData).not.toHaveBeenCalled();
       expect(textarea).toHaveValue('かんじ');
     });
 
@@ -317,7 +365,74 @@ const mockProps = {
       expect(screen.queryByRole('button', { name: 'Add as 1' })).not.toBeInTheDocument();
       await act(async () => fireEvent.keyDown(textarea, { key: 'Enter' }));
 
-      expect(addCard).toHaveBeenCalledWith('board1', 'col1', 'Just one', { uid: 'user1' }, undefined, undefined);
+      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['Just one'], { uid: 'user1' }, undefined, undefined);
+    });
+  });
+
+  describe('undoing an add', () => {
+    const cardPath = (id) => `boards/board1/columns/col1/cards/${id}`;
+    const typeAndSave = async (text, { paste = false, button } = {}) => {
+      fireEvent.click(screen.getByRole('button', { name: /add card/i }));
+      const textarea = screen.getByPlaceholderText('Enter card content...');
+      if (paste) {
+        fireEvent.paste(textarea, { clipboardData: { getData: () => text } });
+      }
+      fireEvent.change(textarea, { target: { value: text } });
+      await act(async () => (button
+        ? fireEvent.click(screen.getByRole('button', { name: button }))
+        : fireEvent.keyDown(textarea, { key: 'Enter' })));
+    };
+
+    test('records one undoable action for a single card', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      render(<Column {...mockProps} />);
+
+      await typeAndSave('New idea');
+
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card added',
+        undo: [{ type: 'remove', path: cardPath('new-1') }],
+        redo: [{
+          type: 'set',
+          path: cardPath('new-1'),
+          value: { content: 'New idea', votes: 0, created: 5000, createdBy: 'user1' }
+        }]
+      });
+    });
+
+    test('records one action covering every card of a split paste', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      render(<Column {...mockProps} />);
+
+      await typeAndSave('One\nTwo\nThree', { paste: true, button: 'Add 3 cards' });
+
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      const action = recordAction.mock.calls[0][0];
+      expect(action.description).toBe('3 cards added');
+      expect(action.undo).toEqual(['new-1', 'new-2', 'new-3'].map(id => ({ type: 'remove', path: cardPath(id) })));
+      expect(action.redo.map(op => [op.type, op.path, op.value.content])).toEqual([
+        ['set', cardPath('new-1'), 'One'],
+        ['set', cardPath('new-2'), 'Two'],
+        ['set', cardPath('new-3'), 'Three']
+      ]);
+    });
+
+    test('a failed add shows an error toast and records nothing', async () => {
+      const recordAction = vi.fn();
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      addCardsWithData.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      render(<Column {...mockProps} />);
+
+      await typeAndSave('Will fail');
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error adding card');
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(screen.getByPlaceholderText('Enter card content...')).toHaveValue('Will fail');
+      consoleError.mockRestore();
     });
   });
 
@@ -367,7 +482,7 @@ const mockProps = {
       const textarea = typeDraft('Saved card');
       await act(async () => fireEvent.keyDown(textarea, { key: 'Enter' }));
 
-      expect(addCard).toHaveBeenCalled();
+      expect(addCardsWithData).toHaveBeenCalled();
       expect(openForm()).toHaveValue('');
     });
 
@@ -378,7 +493,7 @@ const mockProps = {
       fireEvent.change(textarea, { target: { value: 'One\nTwo' } });
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add 2 cards' })));
 
-      expect(addCards).toHaveBeenCalled();
+      expect(addCardsWithData).toHaveBeenCalled();
       expect(openForm()).toHaveValue('');
     });
 
