@@ -2,21 +2,24 @@ import { ref, remove, set } from 'firebase/database';
 import { useCallback } from 'react';
 import { database } from '../utils/firebase';
 
-// Boards whose run predates flowStartedAt fall back to plain `true` marks
-export const getDiscussedRunKey = flowStartedAt => flowStartedAt ?? true;
+// Boards whose run predates flowStartedAt share one `none` run
+export const getDiscussedRunKey = flowStartedAt => (flowStartedAt == null ? 'none' : String(flowStartedAt));
 
 /**
  * Keeps only marks written during the current run.
  *
- * @param {Object|null} marks - Raw `discussedItems` node
+ * @param {Object|null} marks - Raw `discussedItems` node, keyed by run
  * @param {number|null} flowStartedAt - When the current run started
  * @returns {Object} `{ itemId: true }` for items discussed this run
  */
 export const filterCurrentRunMarks = (marks, flowStartedAt) => {
-  const runKey = getDiscussedRunKey(flowStartedAt);
+  const runMarks = marks?.[getDiscussedRunKey(flowStartedAt)];
+  if (!runMarks || typeof runMarks !== 'object') {
+    return {};
+  }
   return Object.fromEntries(
-    Object.entries(marks || {})
-      .filter(([, value]) => value === runKey)
+    Object.entries(runMarks)
+      .filter(([, value]) => value === true)
       .map(([itemId]) => [itemId, true])
   );
 };
@@ -24,10 +27,10 @@ export const filterCurrentRunMarks = (marks, flowStartedAt) => {
 /**
  * Hook for the shared "already discussed" marks in the Discuss step.
  *
- * Marks live at `boards/{boardId}/discussedItems/{itemId}`, outside `settings`,
- * because settings updates rewrite the whole settings node. Each mark holds the
- * run's `flowStartedAt`, so a write queued offline during an earlier run cannot
- * count as discussed in a later one.
+ * Marks live at `boards/{boardId}/discussedItems/{runKey}/{itemId}`, outside
+ * `settings`, because settings updates rewrite the whole settings node. Keying
+ * by the run's `flowStartedAt` means a write queued offline during an earlier
+ * run lands under that run and can never overwrite a later run's marks.
  *
  * @param {Object} params
  * @param {string|null} params.boardId - Current board ID
@@ -40,7 +43,7 @@ export const useDiscussedItems = ({ boardId, user, flowStartedAt = null }) => {
     if (!boardId || !user || !itemId) {
       return Promise.resolve();
     }
-    return set(ref(database, `boards/${boardId}/discussedItems/${itemId}`), getDiscussedRunKey(flowStartedAt))
+    return set(ref(database, `boards/${boardId}/discussedItems/${getDiscussedRunKey(flowStartedAt)}/${itemId}`), true)
       .catch(error => {
         console.error('Error marking item discussed:', error);
       });

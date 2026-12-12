@@ -53,7 +53,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   // New workflow phase system
   const [workflowPhase, setWorkflowPhase] = useState(WORKFLOW_PHASES.CREATION);
   const [resultsViewIndex, setResultsViewIndex] = useState(0); // For navigating results
-  const [discussedMarks, setDiscussedMarks] = useState({}); // { itemId: run's flowStartedAt } shared Discuss progress
+  const [discussedMarks, setDiscussedMarks] = useState({}); // { runKey: { itemId: true } } shared Discuss progress
 
   // Closing poll state
   const [pollVotes, setPollVotes] = useState({}); // { userId: rating }
