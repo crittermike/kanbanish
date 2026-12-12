@@ -7,21 +7,25 @@ const CardTagPicker = React.memo(({
   onTagRemove,
   currentTags = [],
   boardTags = [],
-  onClose
+  onClose,
+  anchorRef
 }) => {
   const [inputValue, setInputValue] = useState('');
   const pickerRef = useRef(null);
-  
+  // The element that opened the picker (the Tags button), captured before the input takes focus
+  const openerRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
+
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (pickerRef.current && !pickerRef.current.contains(e.target) && !e.target.closest('.tag-action')) {
+      // The opener toggles the picker itself, so a mousedown on it must not close it first
+      if (pickerRef.current && !pickerRef.current.contains(e.target) && !anchorRef?.current?.contains(e.target)) {
         onClose();
       }
     };
 
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [onClose]);
+  }, [onClose, anchorRef]);
 
   const handleAddTag = (e) => {
     e.preventDefault();
@@ -40,7 +44,14 @@ const CardTagPicker = React.memo(({
     if (e.key === 'Enter') {
       handleAddTag(e);
     } else if (e.key === 'Escape') {
+      // Keep Escape from also closing the enclosing card modal
+      e.preventDefault();
+      e.stopPropagation();
+      const opener = openerRef.current;
       onClose();
+      if (opener && opener !== document.body && opener.isConnected && typeof opener.focus === 'function') {
+        opener.focus();
+      }
     }
   };
 

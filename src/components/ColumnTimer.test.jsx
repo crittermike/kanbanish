@@ -233,6 +233,69 @@ describe('ColumnTimer Component', () => {
       expect(btn).toHaveAttribute('aria-expanded', 'false');
     });
 
+    test('closes setup when Escape is pressed', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} />);
+      const btn = screen.getByTitle('Set column timer');
+      fireEvent.click(btn);
+      expect(document.querySelectorAll('.column-timer-preset-btn').length).toBeGreaterThan(0);
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(document.querySelectorAll('.column-timer-preset-btn')).toHaveLength(0);
+      expect(btn).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    test('closes setup on Escape in the custom input unless composing', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} />);
+      fireEvent.click(screen.getByTitle('Set column timer'));
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+
+      fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+      expect(screen.getByLabelText('Custom timer duration in minutes')).toBeInTheDocument();
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByLabelText('Custom timer duration in minutes')).not.toBeInTheDocument();
+    });
+
+    test('closes the duration popover (with a column default) on Escape', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} defaultTimerSeconds={300} />);
+      const expand = screen.getByLabelText('Choose a different timer duration');
+      fireEvent.click(expand);
+      expect(expand).toHaveAttribute('aria-expanded', 'true');
+
+      fireEvent.keyDown(document, { key: 'Escape' });
+
+      expect(expand).toHaveAttribute('aria-expanded', 'false');
+      expect(document.querySelectorAll('.column-timer-preset-btn')).toHaveLength(0);
+    });
+
+    test('returns focus to the Set column timer button when Escape closes setup', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} />);
+      const btn = screen.getByTitle('Set column timer');
+      fireEvent.click(btn);
+      const preset = document.querySelector('.column-timer-preset-btn');
+      preset.focus();
+      expect(preset).toHaveFocus();
+
+      fireEvent.keyDown(preset, { key: 'Escape' });
+
+      expect(document.querySelectorAll('.column-timer-preset-btn')).toHaveLength(0);
+      expect(btn).toHaveFocus();
+    });
+
+    test('returns focus to the duration chevron when Escape closes the default-timer popover', () => {
+      render(<ColumnTimer columnId="col1" timerData={null} defaultTimerSeconds={300} />);
+      const expand = screen.getByLabelText('Choose a different timer duration');
+      fireEvent.click(expand);
+      const input = screen.getByLabelText('Custom timer duration in minutes');
+      input.focus();
+
+      fireEvent.keyDown(input, { key: 'Escape' });
+
+      expect(screen.queryByLabelText('Custom timer duration in minutes')).not.toBeInTheDocument();
+      expect(expand).toHaveFocus();
+    });
+
     test('hides setup popover after starting a timer', () => {
       render(<ColumnTimer columnId="col1" timerData={null} />);
       fireEvent.click(screen.getByTitle('Set column timer'));
@@ -455,7 +518,7 @@ describe('ColumnTimer Component', () => {
       expect(screen.getByRole('timer')).toBeInTheDocument();
     });
 
-    test('timer has aria-live="polite"', () => {
+    test('countdown is not a live region, so ticks are not announced', () => {
       render(
         <ColumnTimer
           columnId="col1"
@@ -469,7 +532,26 @@ describe('ColumnTimer Component', () => {
         />
       );
       const timer = screen.getByRole('timer');
-      expect(timer).toHaveAttribute('aria-live', 'polite');
+      expect(timer).not.toHaveAttribute('aria-live');
+      expect(timer.getAttribute('aria-label')).toMatch(/^\d+:\d{2} remaining$/);
+    });
+
+    test('announces "Time\'s up" exactly once when the timer reaches 0', async () => {
+      render(
+        <ColumnTimer
+          columnId="col1"
+          timerData={{
+            duration: 60,
+            startedAt: Date.now() - 120 * 1000,
+            isRunning: true,
+            pausedRemaining: null,
+            phase: 'CREATION'
+          }}
+        />
+      );
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(mockShowNotification).toHaveBeenCalledTimes(1);
+      expect(mockShowNotification).toHaveBeenCalledWith('⏰ Time\'s up!', 'info');
     });
 
     test('SVG is hidden from assistive technology', () => {

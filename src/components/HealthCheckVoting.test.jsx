@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import HealthCheckVoting from './HealthCheckVoting';
@@ -50,6 +50,20 @@ describe('HealthCheckVoting Component', () => {
     fireEvent.click(ratingButtons[3]);
 
     expect(mockSubmitHealthCheckVote).toHaveBeenCalledWith('teamwork', 4);
+  });
+
+  test('gives each rating button an accessible name with its meaning', () => {
+    render(<HealthCheckVoting />);
+
+    const teamworkGroup = screen.getByRole('group', { name: 'Teamwork' });
+    const terrible = within(teamworkGroup).getByRole('button', { name: '1 out of 5: Terrible' });
+    const great = within(teamworkGroup).getByRole('button', { name: '5 out of 5: Great' });
+    expect(within(screen.getByRole('group', { name: 'Fun' })).getByRole('button', { name: '3 out of 5: Okay' })).toBeInTheDocument();
+
+    fireEvent.click(terrible);
+    expect(mockSubmitHealthCheckVote).toHaveBeenCalledWith('teamwork', 1);
+    fireEvent.click(great);
+    expect(mockSubmitHealthCheckVote).toHaveBeenCalledWith('teamwork', 5);
   });
 
   test('shows how many people have voted', () => {

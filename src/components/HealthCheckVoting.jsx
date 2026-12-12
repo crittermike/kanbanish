@@ -67,6 +67,7 @@ const HealthCheckVoting = () => {
                     onMouseEnter={() => setHoveredRatings(prev => ({ ...prev, [question.id]: rating }))}
                     onMouseLeave={() => setHoveredRatings(prev => ({ ...prev, [question.id]: 0 }))}
                     aria-pressed={userHealthCheckVotes[question.id] === rating}
+                    aria-label={`${rating} out of 5: ${RATING_LABELS[rating]}`}
                     data-rating={rating}
                     data-tooltip={RATING_LABELS[rating]}
                   >

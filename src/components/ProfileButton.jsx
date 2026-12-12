@@ -17,6 +17,7 @@ const ProfileButton = ({
   const [localName, setLocalName] = useState(displayName || '');
   const popoverRef = useRef(null);
   const buttonRef = useRef(null);
+  const nameInputRef = useRef(null);
   const localNameRef = useRef(localName);
 
   useEffect(() => {
@@ -66,9 +67,14 @@ const ProfileButton = ({
     };
 
     const handleEscape = (e) => {
-      if (e.key === 'Escape') {
-        savePendingName();
+      // Escape that cancels an IME composition must not close the popover
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
+        // Moving focus off the name input blurs it, which already saves
+        if (document.activeElement !== nameInputRef.current) {
+          savePendingName();
+        }
         setIsOpen(false);
+        buttonRef.current?.focus();
       }
     };
 
@@ -109,6 +115,7 @@ const ProfileButton = ({
             </div>
             <div className="profile-popover-name-row">
               <input
+                ref={nameInputRef}
                 type="text"
                 className="profile-popover-input"
                 value={localName}
@@ -141,6 +148,7 @@ const ProfileButton = ({
                   style={{ backgroundColor: color }}
                   onClick={() => updateUserColor(color)}
                   aria-label={`Select color ${color}`}
+                  aria-pressed={userColor === color}
                 />
               ))}
             </div>

@@ -31,52 +31,59 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       return;
     }
 
-    const promises = [];
+    const base = `boards/${boardId}/columns`;
+    const forward = [];
+    const undo = [];
 
-    // Handle moving within the same column (grouping/ungrouping)
+    // Queue a cardIds update for a group, remembering its original list for undo
+    const updateGroupCardIds = (columnId, groupId, group, newCardIds) => {
+      const path = `${base}/${columnId}/groups/${groupId}/cardIds`;
+      forward.push({ type: 'set', path, value: newCardIds });
+      undo.push(group.cardIds
+        ? { type: 'set', path, value: group.cardIds }
+        : { type: 'remove', path });
+    };
+
+    const addToTargetGroup = () => {
+      const targetGroup = columns[targetColumnId]?.groups?.[targetGroupId];
+      if (targetGroup) {
+        const currentCardIds = targetGroup.cardIds || [];
+        if (!currentCardIds.includes(cardId)) {
+          updateGroupCardIds(targetColumnId, targetGroupId, targetGroup, [...currentCardIds, cardId]);
+        }
+      }
+    };
+
+    const removeFromSourceGroup = () => {
+      const sourceGroupId = cardData.groupId;
+      const sourceGroup = sourceGroupId && columns[sourceColumnId]?.groups?.[sourceGroupId];
+      if (sourceGroup && sourceGroup.cardIds && sourceGroup.cardIds.includes(cardId)) {
+        updateGroupCardIds(sourceColumnId, sourceGroupId, sourceGroup, sourceGroup.cardIds.filter(id => id !== cardId));
+      }
+    };
+
     if (sourceColumnId === targetColumnId) {
-      const currentGroupId = cardData.groupId;
-
-      // If moving to the same group state, do nothing
-      if (currentGroupId === targetGroupId) {
+      // Moving within the same column (grouping/ungrouping)
+      if ((cardData.groupId || null) === (targetGroupId || null)) {
         return;
       }
 
-      // Update the card's groupId
-      const cardGroupRef = ref(database, `boards/${boardId}/columns/${sourceColumnId}/cards/${cardId}/groupId`);
+      const groupIdPath = `${base}/${sourceColumnId}/cards/${cardId}/groupId`;
+      forward.push(targetGroupId
+        ? { type: 'set', path: groupIdPath, value: targetGroupId }
+        : { type: 'remove', path: groupIdPath });
+      undo.push(cardData.groupId
+        ? { type: 'set', path: groupIdPath, value: cardData.groupId }
+        : { type: 'remove', path: groupIdPath });
 
       if (targetGroupId) {
-        // Adding to a group
-        promises.push(set(cardGroupRef, targetGroupId));
-
-        // Add card ID to the target group's cardIds array (only if not already there)
-        const targetGroup = columns[targetColumnId]?.groups?.[targetGroupId];
-        if (targetGroup) {
-          const currentCardIds = targetGroup.cardIds || [];
-          if (!currentCardIds.includes(cardId)) {
-            const newCardIds = [...currentCardIds, cardId];
-            const groupCardIdsRef = ref(database, `boards/${boardId}/columns/${targetColumnId}/groups/${targetGroupId}/cardIds`);
-            promises.push(set(groupCardIdsRef, newCardIds));
-          }
-        }
-      } else {
-        // Removing from group
-        promises.push(remove(cardGroupRef));
+        addToTargetGroup();
       }
-
-      // Remove card ID from source group if it was in one
-      if (currentGroupId) {
-        const sourceGroup = columns[sourceColumnId]?.groups?.[currentGroupId];
-        if (sourceGroup && sourceGroup.cardIds && sourceGroup.cardIds.includes(cardId)) {
-          const newCardIds = sourceGroup.cardIds.filter(id => id !== cardId);
-          const groupCardIdsRef = ref(database, `boards/${boardId}/columns/${sourceColumnId}/groups/${currentGroupId}/cardIds`);
-          promises.push(set(groupCardIdsRef, newCardIds));
-        }
-      }
+      removeFromSourceGroup();
     } else {
       // Moving between different columns
-      const sourceCardRef = ref(database, `boards/${boardId}/columns/${sourceColumnId}/cards/${cardId}`);
-      const targetCardRef = ref(database, `boards/${boardId}/columns/${targetColumnId}/cards/${cardId}`);
+      const sourceCardPath = `${base}/${sourceColumnId}/cards/${cardId}`;
+      const targetCardPath = `${base}/${targetColumnId}/cards/${cardId}`;
 
       // Create new card data, setting groupId if moving into a group
       const { groupId: _groupId, ...cardDataWithoutGroup } = cardData;
@@ -84,40 +91,33 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
         ? { ...cardDataWithoutGroup, groupId: targetGroupId }
         : cardDataWithoutGroup;
 
-      promises.push(remove(sourceCardRef));
-      promises.push(set(targetCardRef, newCardData));
+      forward.push({ type: 'remove', path: sourceCardPath });
+      forward.push({ type: 'set', path: targetCardPath, value: newCardData });
+      undo.push({ type: 'remove', path: targetCardPath });
+      undo.push({ type: 'set', path: sourceCardPath, value: cardData });
 
-      // Add card to target group if specified
       if (targetGroupId) {
-        const targetGroup = columns[targetColumnId]?.groups?.[targetGroupId];
-        if (targetGroup) {
-          const currentCardIds = targetGroup.cardIds || [];
-          if (!currentCardIds.includes(cardId)) {
-            const newCardIds = [...currentCardIds, cardId];
-            const groupCardIdsRef = ref(database, `boards/${boardId}/columns/${targetColumnId}/groups/${targetGroupId}/cardIds`);
-            promises.push(set(groupCardIdsRef, newCardIds));
-          }
-        }
+        addToTargetGroup();
       }
-
-      // Remove card from source group if it was in one
-      if (cardData.groupId) {
-        const sourceGroup = columns[sourceColumnId]?.groups?.[cardData.groupId];
-        if (sourceGroup && sourceGroup.cardIds) {
-          const newCardIds = sourceGroup.cardIds.filter(id => id !== cardId);
-          const groupCardIdsRef = ref(database, `boards/${boardId}/columns/${sourceColumnId}/groups/${cardData.groupId}/cardIds`);
-          promises.push(set(groupCardIdsRef, newCardIds));
-        }
-      }
+      removeFromSourceGroup();
     }
+
+    const promises = forward.map(op => (op.type === 'set'
+      ? set(ref(database, op.path), op.value)
+      : remove(ref(database, op.path))));
 
     // Execute all operations atomically
     return withRetry(() => Promise.all(promises), { operationName: 'Move card' })
+      .then(() => {
+        if (recordAction) {
+          recordAction({ description: 'Card moved', undo, redo: forward });
+        }
+      })
       .catch(error => {
         console.error('Error moving card:', error);
         throw error; // Re-throw so caller can handle it
       });
-  }, [boardId, user, columns]);
+  }, [boardId, user, columns, recordAction]);
 
   // Create a new group with selected cards
   const createCardGroup = useCallback((columnId, cardIds, groupName = 'New Group', targetCreatedTime = null) => {

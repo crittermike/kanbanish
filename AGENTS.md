@@ -91,6 +91,7 @@ src/
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
 │   ├── columnOrder.js           # sortColumnEntries(), getNextColumnOrder(), getMovedColumnOrders() — column display order
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
+│   ├── cardColors.js            # CARD_COLORS — named card color palette shared by CardColorPicker/SearchFilterBar
 │   ├── workflowUtils.js         # WORKFLOW_PHASES enum, phase permission checks
 │   └── retrospectiveModeUtils.js # Reveal phase logic
 │

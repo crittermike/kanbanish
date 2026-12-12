@@ -279,6 +279,133 @@ describe('useGroups', () => {
       // Should set groupId on card but NOT update cardIds (already includes card1)
       expect(set).toHaveBeenCalledTimes(1);
     });
+
+    describe('undo recording', () => {
+      const P = 'boards/board-123/columns';
+
+      it('records a cross-column move out of a group into another group', async () => {
+        const recordAction = vi.fn();
+        const card = { content: 'test', votes: 2, groupId: 'g1' };
+        const props = createMockProps({
+          recordAction,
+          columns: {
+            col1: { cards: { card1: card }, groups: { g1: { cardIds: ['card1', 'card2'] } } },
+            col2: { cards: {}, groups: { g2: { cardIds: ['card3'] } } }
+          }
+        });
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await result.current.moveCard('card1', 'col1', 'col2', 'g2');
+        });
+
+        expect(recordAction).toHaveBeenCalledTimes(1);
+        const action = recordAction.mock.calls[0][0];
+        expect(action.description).toBe('Card moved');
+        expect(action.undo).toEqual(expect.arrayContaining([
+          { type: 'remove', path: `${P}/col2/cards/card1` },
+          { type: 'set', path: `${P}/col1/cards/card1`, value: card },
+          { type: 'set', path: `${P}/col2/groups/g2/cardIds`, value: ['card3'] },
+          { type: 'set', path: `${P}/col1/groups/g1/cardIds`, value: ['card1', 'card2'] }
+        ]));
+        expect(action.undo).toHaveLength(4);
+        expect(action.redo).toEqual(expect.arrayContaining([
+          { type: 'remove', path: `${P}/col1/cards/card1` },
+          { type: 'set', path: `${P}/col2/cards/card1`, value: { content: 'test', votes: 2, groupId: 'g2' } },
+          { type: 'set', path: `${P}/col2/groups/g2/cardIds`, value: ['card3', 'card1'] },
+          { type: 'set', path: `${P}/col1/groups/g1/cardIds`, value: ['card2'] }
+        ]));
+        expect(action.redo).toHaveLength(4);
+      });
+
+      it('records a same-column move into a group', async () => {
+        const recordAction = vi.fn();
+        const props = createMockProps({
+          recordAction,
+          columns: {
+            col1: { cards: { card1: { content: 'test' } }, groups: { g1: { cardIds: ['card2'] } } }
+          }
+        });
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await result.current.moveCard('card1', 'col1', 'col1', 'g1');
+        });
+
+        expect(recordAction).toHaveBeenCalledWith({
+          description: 'Card moved',
+          undo: [
+            { type: 'remove', path: `${P}/col1/cards/card1/groupId` },
+            { type: 'set', path: `${P}/col1/groups/g1/cardIds`, value: ['card2'] }
+          ],
+          redo: [
+            { type: 'set', path: `${P}/col1/cards/card1/groupId`, value: 'g1' },
+            { type: 'set', path: `${P}/col1/groups/g1/cardIds`, value: ['card2', 'card1'] }
+          ]
+        });
+      });
+
+      it('records a same-column move out of a group', async () => {
+        const recordAction = vi.fn();
+        const props = createMockProps({
+          recordAction,
+          columns: {
+            col1: { cards: { card1: { content: 'test', groupId: 'g1' } }, groups: { g1: { cardIds: ['card1'] } } }
+          }
+        });
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await result.current.moveCard('card1', 'col1', 'col1', null);
+        });
+
+        expect(recordAction).toHaveBeenCalledWith({
+          description: 'Card moved',
+          undo: [
+            { type: 'set', path: `${P}/col1/cards/card1/groupId`, value: 'g1' },
+            { type: 'set', path: `${P}/col1/groups/g1/cardIds`, value: ['card1'] }
+          ],
+          redo: [
+            { type: 'remove', path: `${P}/col1/cards/card1/groupId` },
+            { type: 'set', path: `${P}/col1/groups/g1/cardIds`, value: [] }
+          ]
+        });
+      });
+
+      it('records nothing and writes nothing for a no-op move', async () => {
+        const recordAction = vi.fn();
+        const props = createMockProps({
+          recordAction,
+          columns: { col1: { cards: { card1: { content: 'test' } } } }
+        });
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await result.current.moveCard('card1', 'col1', 'col1', null);
+        });
+
+        expect(recordAction).not.toHaveBeenCalled();
+        expect(set).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+      });
+
+      it('records nothing when the move fails', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        remove.mockImplementationOnce(() => Promise.reject(new Error('boom')));
+        const recordAction = vi.fn();
+        const props = createMockProps({
+          recordAction,
+          columns: { col1: { cards: { card1: { content: 'test' } } }, col2: { cards: {} } }
+        });
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await expect(result.current.moveCard('card1', 'col1', 'col2')).rejects.toThrow('boom');
+        });
+
+        expect(recordAction).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('createCardGroup', () => {

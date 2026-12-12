@@ -24,9 +24,23 @@ const MAX_HISTORY = 50;
  * @returns {Object} Undo/redo state and operations
  */
 export const useUndoRedo = ({ boardId, showNotification }) => {
-  // Past actions (undo stack) and future actions (redo stack)
-  const [past, setPast] = useState([]);
-  const [future, setFuture] = useState([]);
+  // History lives in refs so undo/redo stay stable and always act on the
+  // current stacks, even when called from a callback captured earlier
+  // (e.g. a toast's Undo action). State mirrors it for rendering.
+  const pastRef = useRef([]);
+  const futureRef = useRef([]);
+  const [past, setPastState] = useState([]);
+  const [future, setFutureState] = useState([]);
+
+  const setPast = useCallback((next) => {
+    pastRef.current = typeof next === 'function' ? next(pastRef.current) : next;
+    setPastState(pastRef.current);
+  }, []);
+
+  const setFuture = useCallback((next) => {
+    futureRef.current = typeof next === 'function' ? next(futureRef.current) : next;
+    setFutureState(futureRef.current);
+  }, []);
 
   // Track whether an undo/redo is currently executing to avoid recording it
   const isUndoRedoRef = useRef(false);
@@ -35,7 +49,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
   useEffect(() => {
     setPast([]);
     setFuture([]);
-  }, [boardId]);
+  }, [boardId, setPast, setFuture]);
 
   /**
    * Execute an array of Firebase operations.
@@ -76,17 +90,18 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
     });
     // Any new action clears the redo stack
     setFuture([]);
-  }, []);
+  }, [setPast, setFuture]);
 
   /**
    * Undo the last action.
    */
   const undo = useCallback(async () => {
-    if (past.length === 0) {
+    const currentPast = pastRef.current;
+    if (currentPast.length === 0) {
       return;
     }
 
-    const action = past[past.length - 1];
+    const action = currentPast[currentPast.length - 1];
     isUndoRedoRef.current = true;
 
     try {
@@ -105,17 +120,17 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
     } finally {
       isUndoRedoRef.current = false;
     }
-  }, [past, executeOperations, showNotification]);
+  }, [executeOperations, showNotification, setPast, setFuture]);
 
   /**
    * Redo the last undone action.
    */
   const redo = useCallback(async () => {
-    if (future.length === 0) {
+    if (futureRef.current.length === 0) {
       return;
     }
 
-    const action = future[0];
+    const action = futureRef.current[0];
     isUndoRedoRef.current = true;
 
     try {
@@ -134,7 +149,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
     } finally {
       isUndoRedoRef.current = false;
     }
-  }, [future, executeOperations, showNotification]);
+  }, [executeOperations, showNotification, setPast, setFuture]);
 
   /**
    * Keyboard shortcut handler for Ctrl+Z / Cmd+Z (undo)

@@ -213,4 +213,51 @@ describe('EmojiPicker Component', () => {
       expect(emojiText).toContain('🫡'); // Saluting face
     });
   });
+
+  describe('Escape', () => {
+    it('closes on Escape, stops propagation and returns focus to the opener', () => {
+      const opener = document.createElement('button');
+      document.body.appendChild(opener);
+      opener.focus();
+      const outerKeyDown = vi.fn();
+      const documentKeyDown = vi.fn();
+      document.addEventListener('keydown', documentKeyDown);
+
+      try {
+        render(
+          <div onKeyDown={outerKeyDown}>
+            <EmojiPicker {...defaultProps} />
+          </div>
+        );
+        const searchInput = screen.getByTestId('emoji-search-input');
+        expect(searchInput).toHaveFocus();
+
+        fireEvent.keyDown(searchInput, { key: 'Escape' });
+
+        expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
+        expect(outerKeyDown).not.toHaveBeenCalled();
+        expect(documentKeyDown).not.toHaveBeenCalled();
+        expect(opener).toHaveFocus();
+      } finally {
+        document.removeEventListener('keydown', documentKeyDown);
+        opener.remove();
+      }
+    });
+
+    it('ignores Escape during IME composition', () => {
+      render(<EmojiPicker {...defaultProps} />);
+      const searchInput = screen.getByTestId('emoji-search-input');
+
+      fireEvent.keyDown(searchInput, { key: 'Escape', isComposing: true });
+      fireEvent.keyDown(searchInput, { key: 'Escape', keyCode: 229 });
+
+      expect(defaultProps.onClose).not.toHaveBeenCalled();
+    });
+
+    it('does not close on other keys', () => {
+      render(<EmojiPicker {...defaultProps} />);
+      fireEvent.keyDown(screen.getByTestId('emoji-search-input'), { key: 'a' });
+      expect(defaultProps.onClose).not.toHaveBeenCalled();
+    });
+  });
 });

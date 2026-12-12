@@ -159,6 +159,26 @@ describe('CardDetailModal', () => {
     expect(screen.getByRole('button', { name: /add reaction/i })).toBeInTheDocument();
   });
 
+  it.each(['Color', 'Labels'])('exposes whether the %s picker is open with aria-expanded', (name) => {
+    // A stable setShowEmojiPicker keeps the card-change reset effect from closing the picker on rerender
+    const defaultImplementation = useCardOperations.getMockImplementation();
+    const operations = defaultImplementation();
+    useCardOperations.mockImplementation(() => operations);
+    useBoardContext.mockReturnValue({ ...baseContext, retrospectiveMode: false });
+    try {
+      renderModal();
+      const opener = screen.getByRole('button', { name });
+
+      expect(opener).toHaveAttribute('aria-expanded', 'false');
+      fireEvent.click(opener);
+      expect(opener).toHaveAttribute('aria-expanded', 'true');
+      fireEvent.click(opener);
+      expect(opener).toHaveAttribute('aria-expanded', 'false');
+    } finally {
+      useCardOperations.mockImplementation(defaultImplementation);
+    }
+  });
+
   it('persists review-tip dismissal per board', () => {
     renderModal();
 

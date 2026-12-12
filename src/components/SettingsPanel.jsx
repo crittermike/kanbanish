@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Settings } from 'react-feather';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 import BackgroundPicker from './BackgroundPicker';
 import BoardActionsMenu from './BoardActionsMenu';
 import Timer from './Timer';
@@ -92,16 +93,9 @@ const SettingsPanel = ({
     }
   }, [setSortDropdownOpen]);
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && sortDropdownOpen) {
-        setSortDropdownOpen(false);
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [sortDropdownOpen, setSortDropdownOpen]);
+  const closeSettings = useCallback(() => setSortDropdownOpen(false), [setSortDropdownOpen]);
+  const settingsModalRef = useRef(null);
+  useFocusTrap(settingsModalRef, sortDropdownOpen, { onClose: closeSettings });
 
   return (
     <div className="action-buttons">
@@ -137,7 +131,7 @@ const SettingsPanel = ({
 
       {sortDropdownOpen && (
         <div className="modal-overlay" role="presentation" onClick={handleOverlayClick}>
-          <div className="modal-container settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" onClick={e => e.stopPropagation()}>
+          <div ref={settingsModalRef} className="modal-container settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h2 id="settings-modal-title">Board Settings</h2>
               <button className="close-button" onClick={() => setSortDropdownOpen(false)} aria-label="Close">&times;</button>

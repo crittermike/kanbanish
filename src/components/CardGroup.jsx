@@ -168,7 +168,12 @@ function CardGroup({
   };
 
   const saveGroupName = () => {
-    if (boardId && editedName.trim()) {
+    if (!editedName.trim()) {
+      setEditedName(groupData.name || 'Unnamed Group');
+      setIsEditingName(false);
+      return;
+    }
+    if (boardId) {
       updateGroupName(columnId, groupId, editedName.trim());
       setIsEditingName(false);
     }
@@ -287,6 +292,8 @@ function CardGroup({
               emojiPickerPosition={groupOperations.emojiPickerPosition}
               addReaction={groupOperations.addReaction}
               hasUserReactedWithEmoji={groupOperations.hasUserReactedWithEmoji}
+              emojiButtonRef={groupOperations.emojiButtonRef}
+              emojiPickerRef={groupOperations.emojiPickerRef}
               reactionDisabled={reactionsDisabled}
               reactionDisabledReason={reactionDisabledReason}
               showEmojiAction={reactionsVisible}

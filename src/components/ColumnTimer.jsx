@@ -49,9 +49,22 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
   const hasNotifiedRef = useRef(false);
   const animationRef = useRef(null);
   const setupRef = useRef(null);
+  const openerRef = useRef(null);
   const lastStartedAtRef = useRef(null);
 
   useOnClickOutside(setupRef, () => setShowSetup(false));
+
+  useEffect(() => {
+    if (!showSetup) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !e.isComposing) {
+        setShowSetup(false);
+        openerRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showSetup]);
 
   const updateRemaining = useCallback(() => {
     if (!timerData) {
@@ -168,6 +181,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
             <span className="column-timer-default-label">{formatDurationLabel(defaultTimerSeconds)}</span>
           </button>
           <button
+            ref={openerRef}
             className="icon-button column-timer-expand-btn"
             onClick={() => setShowSetup(!showSetup)}
             title="Choose a different duration"
@@ -218,7 +232,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
 
     return (
       <div className="column-timer-setup" ref={setupRef}>
-        <button className="icon-button column-timer-btn" onClick={() => setShowSetup(!showSetup)} title="Set column timer" aria-expanded={showSetup}>
+        <button ref={openerRef} className="icon-button column-timer-btn" onClick={() => setShowSetup(!showSetup)} title="Set column timer" aria-expanded={showSetup}>
           <Clock />
         </button>
         {showSetup && (
@@ -263,7 +277,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
   }
 
   return (
-    <div className={`column-timer-active ${urgency} ${timerExpired ? 'expired' : ''}`} role="timer" aria-live="polite" aria-label={`${formatTime(remaining)} remaining`}>
+    <div className={`column-timer-active ${urgency} ${timerExpired ? 'expired' : ''}`} role="timer" aria-label={`${formatTime(remaining)} remaining`}>
       <div className="column-timer-ring">
         <svg className="column-timer-svg" viewBox="0 0 100 100" aria-hidden="true">
           <circle className="column-timer-ring-bg" cx="50" cy="50" r={RING_RADIUS} />
