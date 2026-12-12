@@ -109,7 +109,7 @@ export function useCardOperations({
 
     try {
       if (!trimmedContent) {
-        // Record undo for delete-by-empty
+        await remove(cardRef);
         if (recordAction) {
           recordAction({
             description: 'Card deleted',
@@ -117,7 +117,6 @@ export function useCardOperations({
             redo: [{ type: 'remove', path: cardPath }]
           });
         }
-        await remove(cardRef);
         showNotification('Card deleted', {
           actionLabel: 'Undo',
           onAction: undo,
@@ -126,25 +125,23 @@ export function useCardOperations({
         return;
       }
 
-      // Record undo for content edit
-      const oldContent = cardData.content;
-      if (recordAction && trimmedContent !== oldContent) {
-        recordAction({
-          description: 'Card edited',
-          undo: [{ type: 'set', path: cardPath, value: cardData }],
-          redo: [{ type: 'set', path: cardPath, value: { ...cardData, content: trimmedContent } }]
-        });
-      }
-
       await set(cardRef, {
         ...cardData,
         content: trimmedContent,
         displayName: displayName || cardData.displayName || '',
         userColor: userColor || cardData.userColor || ''
       });
+      if (recordAction && trimmedContent !== cardData.content) {
+        recordAction({
+          description: 'Card edited',
+          undo: [{ type: 'set', path: cardPath, value: cardData }],
+          redo: [{ type: 'set', path: cardPath, value: { ...cardData, content: trimmedContent } }]
+        });
+      }
       setIsEditing(false);
     } catch (error) {
       console.error('Error saving card:', error);
+      showNotification(trimmedContent ? 'Error saving card' : 'Error deleting card');
     }
   }, [boardId, columnId, cardId, cardRef, cardData, editedContent, showNotification, recordAction, undo, displayName, userColor]);
 
@@ -161,17 +158,15 @@ export function useCardOperations({
       onConfirm?.();
       const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
 
-      // Record undo before deleting
-      if (recordAction) {
-        recordAction({
-          description: 'Card deleted',
-          undo: [{ type: 'set', path: cardPath, value: cardData }],
-          redo: [{ type: 'remove', path: cardPath }]
-        });
-      }
-
       try {
         await remove(cardRef);
+        if (recordAction) {
+          recordAction({
+            description: 'Card deleted',
+            undo: [{ type: 'set', path: cardPath, value: cardData }],
+            redo: [{ type: 'remove', path: cardPath }]
+          });
+        }
         showNotification('Card deleted', {
           actionLabel: 'Undo',
           onAction: undo,
@@ -180,6 +175,7 @@ export function useCardOperations({
         return true;
       } catch (error) {
         console.error('Error deleting card:', error);
+        showNotification('Error deleting card');
       }
     }
     return false;
@@ -426,7 +422,7 @@ export function useCardOperations({
       const commentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`;
       const updatedComment = { ...existingComment, content: newContent.trim() };
 
-      // Record undo for comment edit
+      await set(ref(database, commentPath), updatedComment);
       if (recordAction) {
         recordAction({
           description: 'Comment edited',
@@ -434,11 +430,9 @@ export function useCardOperations({
           redo: [{ type: 'set', path: commentPath, value: updatedComment }]
         });
       }
-
-      const commentRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`);
-      await set(commentRef, updatedComment);
     } catch (error) {
       console.error('Error updating comment:', error);
+      showNotification('Error updating comment');
     }
   }, [boardId, columnId, cardId, cardData.comments, showNotification, isCommentAuthor, isCommentingAllowed, recordAction]);
 
@@ -468,7 +462,7 @@ export function useCardOperations({
 
       const commentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`;
 
-      // Record undo before deleting
+      await remove(ref(database, commentPath));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',
@@ -476,9 +470,6 @@ export function useCardOperations({
           redo: [{ type: 'remove', path: commentPath }]
         });
       }
-
-      const commentRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`);
-      await remove(commentRef);
       showNotification('Comment deleted', {
         actionLabel: 'Undo',
         onAction: undo,
@@ -486,6 +477,7 @@ export function useCardOperations({
       });
     } catch (error) {
       console.error('Error deleting comment:', error);
+      showNotification('Error deleting comment');
     }
   }, [boardId, columnId, cardId, showNotification, cardData.comments, isCommentAuthor, isCommentingAllowed, recordAction, undo]);
 
