@@ -605,6 +605,68 @@ describe('useGroups', () => {
     });
   });
 
+  describe('save failures', () => {
+    const permissionDenied = () => Object.assign(new Error('denied'), { code: 'PERMISSION_DENIED' });
+    const groupedColumns = {
+      col1: { groups: { group1: { name: 'G1', cardIds: ['card1', 'card2'] } } }
+    };
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      set.mockImplementation(() => Promise.resolve());
+      remove.mockImplementation(() => Promise.resolve());
+    });
+
+    it('shows an error and records no undo when grouping fails', async () => {
+      set.mockImplementation(() => Promise.reject(permissionDenied()));
+      const showNotification = vi.fn();
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({ showNotification, recordAction })));
+
+      await act(async () => {
+        result.current.createCardGroup('col1', ['card1', 'card2']);
+      });
+
+      expect(showNotification).toHaveBeenCalledWith('Error grouping cards');
+      expect(recordAction).not.toHaveBeenCalled();
+    });
+
+    it('shows an error and records no undo when ungrouping fails', async () => {
+      remove.mockImplementation(() => Promise.reject(permissionDenied()));
+      const showNotification = vi.fn();
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({
+        columns: groupedColumns, showNotification, recordAction
+      })));
+
+      await act(async () => {
+        result.current.ungroupCards('col1', 'group1');
+      });
+
+      expect(showNotification).toHaveBeenCalledWith('Error ungrouping cards');
+      expect(recordAction).not.toHaveBeenCalled();
+    });
+
+    it('shows no notification when grouping and ungrouping succeed', async () => {
+      const showNotification = vi.fn();
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({
+        columns: groupedColumns, showNotification, recordAction
+      })));
+
+      await act(async () => {
+        result.current.createCardGroup('col1', ['card1']);
+        result.current.ungroupCards('col1', 'group1');
+      });
+
+      expect(recordAction).toHaveBeenCalledTimes(2);
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+  });
+
   describe('removeAllGrouping', () => {
     it('should remove all groups and card groupIds across columns', async () => {
       const props = createMockProps({
