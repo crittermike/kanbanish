@@ -723,6 +723,50 @@ describe('useGroups', () => {
 
       expect(set).not.toHaveBeenCalled();
     });
+
+    describe('undo recording', () => {
+      const path = 'boards/board-123/columns/col1/groups/group1/name';
+      const columns = { col1: { groups: { group1: { name: 'Old Name' } } } };
+
+      it('records the old and new names', async () => {
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useGroups(createMockProps({ columns, recordAction })));
+
+        await act(async () => {
+          result.current.updateGroupName('col1', 'group1', 'New Name');
+        });
+
+        expect(recordAction).toHaveBeenCalledWith({
+          description: 'Group renamed',
+          undo: [{ type: 'set', path, value: 'Old Name' }],
+          redo: [{ type: 'set', path, value: 'New Name' }]
+        });
+      });
+
+      it('removes the name on undo when the group had none', async () => {
+        const recordAction = vi.fn();
+        const unnamed = { col1: { groups: { group1: {} } } };
+        const { result } = renderHook(() => useGroups(createMockProps({ columns: unnamed, recordAction })));
+
+        await act(async () => {
+          result.current.updateGroupName('col1', 'group1', 'New Name');
+        });
+
+        expect(recordAction.mock.calls[0][0].undo).toEqual([{ type: 'remove', path }]);
+      });
+
+      it('skips the write and records nothing for an unchanged name', async () => {
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useGroups(createMockProps({ columns, recordAction })));
+
+        await act(async () => {
+          result.current.updateGroupName('col1', 'group1', 'Old Name');
+        });
+
+        expect(set).not.toHaveBeenCalled();
+        expect(recordAction).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('toggleGroupExpanded', () => {

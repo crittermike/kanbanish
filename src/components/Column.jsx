@@ -148,17 +148,30 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
       }
       setTitle(trimmedTitle);
 
-      // Create a direct reference to the title path
-      const titlePath = `boards/${boardId}/columns/${columnId}/title`;
-      const titleRef = ref(database, titlePath);
+      const previousTitle = columnData.title;
+      if (trimmedTitle === previousTitle) {
+        setIsEditing(false);
+        return;
+      }
 
-      set(titleRef, trimmedTitle)
+      const titlePath = `boards/${boardId}/columns/${columnId}/title`;
+
+      set(ref(database, titlePath), trimmedTitle)
         .then(() => {
-          // Column title updated successfully
           setIsEditing(false);
+          if (recordAction) {
+            recordAction({
+              description: 'Column renamed',
+              undo: [previousTitle === undefined
+                ? { type: 'remove', path: titlePath }
+                : { type: 'set', path: titlePath, value: previousTitle }],
+              redo: [{ type: 'set', path: titlePath, value: trimmedTitle }]
+            });
+          }
         })
-        .catch(() => {
-          // Error updating column title - silent fallback
+        .catch(error => {
+          console.error('Error updating column title:', error);
+          showNotification('Error renaming column');
         });
     }
   };
