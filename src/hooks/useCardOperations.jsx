@@ -370,13 +370,21 @@ export function useCardOperations({
         displayName: displayName || '',
         color: userColor || ''
       };
-      const commentRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`);
-      await set(commentRef, commentData);
+      const commentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`;
+      await set(ref(database, commentPath), commentData);
+      if (recordAction) {
+        recordAction({
+          description: 'Comment added',
+          undo: [{ type: 'remove', path: commentPath }],
+          redo: [{ type: 'set', path: commentPath, value: commentData }]
+        });
+      }
       setNewComment('');
     } catch (error) {
       console.error('Error adding comment:', error);
+      showNotification('Error adding comment');
     }
-  }, [boardId, columnId, cardId, newComment, showNotification, user?.uid, isCommentingAllowed, displayName, userColor]);
+  }, [boardId, columnId, cardId, newComment, showNotification, user?.uid, isCommentingAllowed, displayName, userColor, recordAction]);
 
   const editComment = useCallback(async (commentId, newContent) => {
     if (!boardId || !commentId || !newContent.trim()) {

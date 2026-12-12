@@ -300,6 +300,46 @@ describe('useGroupOperations', () => {
       expect(remove).toHaveBeenCalled();
     });
 
+    it('records an undoable add that removes the new comment', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      act(() => {
+        result.current.setNewComment('New comment');
+      });
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      const newPath = 'boards/board-123/columns/column-456/groups/group-789/comments/mock-id-123';
+      const commentData = set.mock.calls[0][1];
+      expect(commentData).toEqual(expect.objectContaining({ content: 'New comment', createdBy: 'user1' }));
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Comment added',
+        undo: [{ type: 'remove', path: newPath }],
+        redo: [{ type: 'set', path: newPath, value: commentData }]
+      });
+    });
+
+    it('does not record an add that fails to save', async () => {
+      const recordAction = vi.fn();
+      set.mockRejectedValueOnce(new Error('denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      act(() => {
+        result.current.setNewComment('New comment');
+      });
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error adding comment');
+      expect(result.current.newComment).toBe('New comment');
+      consoleSpy.mockRestore();
+    });
+
     it('ignores edits and deletes from non-authors', async () => {
       const recordAction = vi.fn();
       const { result } = renderHook(() => useGroupOperations({

@@ -102,8 +102,8 @@ export function useGroupOperations({
     }
 
     const commentId = generateId();
-    const commentRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`);
-    
+    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+
     const commentData = {
       content: newComment.trim(),
       createdBy: user.uid,
@@ -113,13 +113,20 @@ export function useGroupOperations({
     };
 
     try {
-      await set(commentRef, commentData);
+      await set(ref(database, commentPath), commentData);
+      if (recordAction) {
+        recordAction({
+          description: 'Comment added',
+          undo: [{ type: 'remove', path: commentPath }],
+          redo: [{ type: 'set', path: commentPath, value: commentData }]
+        });
+      }
       setNewComment('');
     } catch (error) {
       console.error('Error adding comment:', error);
       showNotification('Error adding comment');
     }
-  }, [boardId, columnId, groupId, newComment, user, showNotification, isCommentingAllowed, displayName, userColor]);
+  }, [boardId, columnId, groupId, newComment, user, showNotification, isCommentingAllowed, displayName, userColor, recordAction]);
 
   const isCommentAuthor = useCallback((comment) => {
     return comment?.createdBy === user?.uid;
