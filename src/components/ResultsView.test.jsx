@@ -209,6 +209,69 @@ describe('ResultsView', () => {
       expect(entries[0]).toHaveFocus();
     });
 
+    describe('discussed marks', () => {
+      const threeItems = () => ([
+        ...baseContext.getSortedItemsForResults(),
+        { type: 'card', id: 'card-4', columnId: 'col-1', votes: 1, data: { content: 'Quiet card' } }
+      ]);
+
+      it('marks earlier and current items as discussed and shows progress', () => {
+        const markItemDiscussed = vi.fn();
+        useBoardContext.mockReturnValue({
+          ...baseContext,
+          getSortedItemsForResults: threeItems,
+          resultsViewIndex: 2,
+          discussedItems: { 'card-1': true },
+          markItemDiscussed,
+          goToResult: vi.fn()
+        });
+        render(<ResultsView onExpandCard={vi.fn()} />);
+
+        const toggle = screen.getByRole('button', { name: 'Item 3 of 3, 2 of 3 discussed. Show all items' });
+        expect(toggle).toHaveTextContent('2 of 3 discussed');
+        expect(markItemDiscussed).toHaveBeenCalledWith('card-4');
+
+        fireEvent.click(toggle);
+        const entries = within(screen.getByRole('list', { name: 'Discussion items' })).getAllByRole('button');
+        expect(entries[0]).toHaveAccessibleName(/Highest vote card ?, discussed$/);
+        expect(entries[0]).toHaveClass('discussed');
+        expect(entries[1]).not.toHaveAccessibleName(/discussed/);
+        expect(entries[1]).not.toHaveClass('discussed');
+        expect(entries[2]).toHaveAccessibleName(/Quiet card ?, discussed$/);
+        expect(entries[2]).toHaveClass('current');
+        expect(entries[2]).not.toHaveClass('discussed');
+      });
+
+      it('does not rewrite a mark that is already shared', () => {
+        const markItemDiscussed = vi.fn();
+        useBoardContext.mockReturnValue({
+          ...baseContext,
+          discussedItems: { 'card-1': true },
+          markItemDiscussed,
+          goToResult: vi.fn()
+        });
+        render(<ResultsView onExpandCard={vi.fn()} />);
+
+        expect(screen.getByRole('button', { name: /1 of 2 discussed/ })).toBeInTheDocument();
+        expect(markItemDiscussed).not.toHaveBeenCalled();
+      });
+
+      it('does not retry a mark after a rejected write rolls it back', () => {
+        const markItemDiscussed = vi.fn();
+        const context = { ...baseContext, discussedItems: {}, markItemDiscussed, flowStartedAt: 1, goToResult: vi.fn() };
+        useBoardContext.mockReturnValue(context);
+        const { rerender } = render(<ResultsView onExpandCard={vi.fn()} />);
+        expect(markItemDiscussed).toHaveBeenCalledTimes(1);
+
+        useBoardContext.mockReturnValue({ ...context, discussedItems: { 'card-1': true } });
+        rerender(<ResultsView onExpandCard={vi.fn()} />);
+        useBoardContext.mockReturnValue({ ...context, discussedItems: {} });
+        rerender(<ResultsView onExpandCard={vi.fn()} />);
+
+        expect(markItemDiscussed).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('jumps to the chosen item, closes, and returns focus to the counter', () => {
       const goToResult = vi.fn();
       useBoardContext.mockReturnValue({ ...baseContext, goToResult });

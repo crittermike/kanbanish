@@ -22,7 +22,9 @@ describe('useWorkflow', () => {
   describe('startFlow / endFlow', () => {
     it('starts at Add with voting on, clears earlier answers, and records the start time', () => {
       vi.spyOn(Date, 'now').mockReturnValue(1000);
-      mockProps = createMockProps({ resetPoll: vi.fn(), resetHealthCheck: vi.fn() });
+      mockProps = createMockProps({
+        resetPoll: vi.fn(), resetHealthCheck: vi.fn(), resetDiscussedItems: vi.fn()
+      });
       const { result } = renderHook(() => useWorkflow(mockProps));
 
       act(() => {
@@ -38,6 +40,7 @@ describe('useWorkflow', () => {
       });
       expect(mockProps.resetPoll).toHaveBeenCalled();
       expect(mockProps.resetHealthCheck).toHaveBeenCalled();
+      expect(mockProps.resetDiscussedItems).toHaveBeenCalled();
       Date.now.mockRestore();
     });
 
@@ -76,7 +79,8 @@ describe('useWorkflow', () => {
       mockProps = createMockProps({
         workflowPhase: WORKFLOW_PHASES.HEALTH_CHECK_RESULTS,
         resetPoll: vi.fn(),
-        resetHealthCheck: vi.fn()
+        resetHealthCheck: vi.fn(),
+        resetDiscussedItems: vi.fn()
       });
       const { result } = renderHook(() => useWorkflow(mockProps));
 
@@ -85,6 +89,7 @@ describe('useWorkflow', () => {
       });
 
       expect(mockProps.resetHealthCheck).not.toHaveBeenCalled();
+      expect(mockProps.resetDiscussedItems).toHaveBeenCalled();
       expect(mockProps.updateBoardSettings).toHaveBeenCalledWith(expect.objectContaining({
         retrospectiveMode: true,
         workflowPhase: WORKFLOW_PHASES.CREATION
