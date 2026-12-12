@@ -84,7 +84,8 @@ function Board({ onNavigateToBoard }) {
     nextBoardId,
     startNextBoard,
     linkToPreviousBoard,
-    unlinkFromSeries
+    unlinkFromSeries,
+    recordAction
   } = useBoardContext();
 
   useAddCardShortcut(isCardCreationAllowed(workflowPhase, retrospectiveMode));
@@ -174,8 +175,19 @@ function Board({ onNavigateToBoard }) {
     }
 
     addColumn(boardId)
-      .catch(() => {
-        // Error adding column - silent fallback
+      .then(columnId => {
+        if (recordAction) {
+          const columnPath = `boards/${boardId}/columns/${columnId}`;
+          recordAction({
+            description: 'Column added',
+            undo: [{ type: 'remove', path: columnPath }],
+            redo: [{ type: 'set', path: columnPath, value: { title: 'New Column', cards: {} } }]
+          });
+        }
+      })
+      .catch(error => {
+        console.error('Error adding column:', error);
+        showNotification('Error adding column');
       });
   };
 

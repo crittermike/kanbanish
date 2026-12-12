@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { set } from 'firebase/database';
 import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 import { vi, describe, test, beforeEach, expect, afterEach } from 'vitest';
@@ -722,5 +723,48 @@ describe('Board Component', () => {
     expect(screen.getByText('Medium vote group')).toBeInTheDocument();
     expect(screen.getByText('Low vote card')).toBeInTheDocument();
     expect(screen.getByText('Grouped card')).toBeInTheDocument();
+  });
+  describe('Add column', () => {
+    const renderAddColumnBoard = recordAction => {
+      useBoardContext.mockReturnValue({
+        ...mockContextValue,
+        retrospectiveMode: false,
+        workflowPhase: 'CREATION',
+        recordAction
+      });
+      render(
+        <DndProvider backend={HTML5Backend}>
+          <Board />
+        </DndProvider>
+      );
+      fireEvent.click(screen.getByRole('button', { name: /add column/i }));
+    };
+
+    test('records an undoable action after the column is added', async () => {
+      const recordAction = vi.fn();
+      renderAddColumnBoard(recordAction);
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      const action = recordAction.mock.calls[0][0];
+      const path = action.undo[0].path;
+      expect(path).toMatch(/^boards\/test-board-123\/columns\/.+/);
+      expect(action).toEqual({
+        description: 'Column added',
+        undo: [{ type: 'remove', path }],
+        redo: [{ type: 'set', path, value: { title: 'New Column', cards: {} } }]
+      });
+      expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    test('shows an error toast and records no undo entry when adding fails', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const recordAction = vi.fn();
+      renderAddColumnBoard(recordAction);
+
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Error adding column'));
+      expect(recordAction).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
+    });
   });
 });
