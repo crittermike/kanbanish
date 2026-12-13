@@ -417,7 +417,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     navigateResults, goToResult, getSortedItemsForResults
   } = useWorkflow({
     updateBoardSettings, columns, workflowPhase, retrospectiveMode,
-    resultsViewIndex, removeAllGrouping, flowStartedAt, resetPoll, resetHealthCheck
+    resultsViewIndex, removeAllGrouping, flowStartedAt, resetPoll, resetHealthCheck, showNotification
   });
 
   // Per-column timer functions
