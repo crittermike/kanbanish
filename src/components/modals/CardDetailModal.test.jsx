@@ -812,6 +812,32 @@ describe('CardDetailModal', () => {
       expect(remove).toHaveBeenCalled();
     });
 
+    it('locks the description while a save is pending so a later save undoes to the confirmed value', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let rejectSave;
+      set.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
+      const { recordAction } = renderEditable({ description: 'Old notes' });
+      const textarea = screen.getByPlaceholderText('Add a more detailed description...');
+
+      editDescription('Notes A');
+      expect(textarea).toHaveAttribute('readonly');
+      expect(textarea).toHaveAttribute('aria-busy', 'true');
+      editDescription('Notes B');
+      expect(set).toHaveBeenCalledTimes(1);
+
+      rejectSave(new Error('denied'));
+      await waitFor(() => expect(textarea).not.toHaveAttribute('readonly'));
+      expect(mockShowNotification).toHaveBeenCalledWith('Could not save the description. Please try again.');
+
+      editDescription('Notes B');
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card description edited',
+        undo: [{ type: 'set', path: descPath, value: 'Old notes' }],
+        redo: [{ type: 'set', path: descPath, value: 'Notes B' }]
+      });
+    });
+
     it.each([
       ['set', 'New notes', { description: 'Old notes' }],
       ['remove', '', { description: 'Old notes' }]

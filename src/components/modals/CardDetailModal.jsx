@@ -165,6 +165,10 @@ const CardDetailModal = ({
   const [savingCardKeys, setSavingCardKeys] = useState(() => new Set());
   const savingCardKeysRef = useRef(new Set());
   const isSavingContent = savingCardKeys.has(cardKey);
+  // Description saves lock too, so a later save's undo never restores an earlier, possibly rejected value.
+  const [savingDescriptionKeys, setSavingDescriptionKeys] = useState(() => new Set());
+  const savingDescriptionKeysRef = useRef(new Set());
+  const isSavingDescription = savingDescriptionKeys.has(cardKey);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [showMoveMenu, setShowMoveMenu] = useState(false);
@@ -345,9 +349,12 @@ const CardDetailModal = ({
   const handleDescriptionSave = useCallback(async () => {
     const trimmed = description.trim();
     const original = cardData?.description || '';
-    if (trimmed === original) return;
+    const savingKey = cardKey;
+    if (trimmed === original || savingDescriptionKeysRef.current.has(savingKey)) return;
     const descPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/description`;
     const descRef = ref(database, descPath);
+    savingDescriptionKeysRef.current.add(savingKey);
+    setSavingDescriptionKeys(new Set(savingDescriptionKeysRef.current));
     try {
       if (trimmed) {
         await set(descRef, trimmed);
@@ -358,6 +365,9 @@ const CardDetailModal = ({
       console.error('Error saving card description:', error);
       showNotification('Could not save the description. Please try again.');
       return;
+    } finally {
+      savingDescriptionKeysRef.current.delete(savingKey);
+      setSavingDescriptionKeys(new Set(savingDescriptionKeysRef.current));
     }
     if (recordAction) {
       const toOp = value => (value
@@ -369,7 +379,7 @@ const CardDetailModal = ({
         redo: [toOp(trimmed)]
       });
     }
-  }, [description, cardData?.description, boardId, columnId, cardId, recordAction, showNotification]);
+  }, [description, cardData?.description, cardKey, boardId, columnId, cardId, recordAction, showNotification]);
 
   useEffect(() => {
     setIsEditingContent(false);
@@ -631,6 +641,8 @@ const CardDetailModal = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 onBlur={handleDescriptionSave}
+                readOnly={isSavingDescription}
+                aria-busy={isSavingDescription}
                 disabled={editingDisabled}
               />
             </div>
