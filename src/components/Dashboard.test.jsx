@@ -31,9 +31,9 @@ vi.mock('firebase/database', () => ({
 // Mock NewBoardTemplateModal — captures onSelectTemplate for test invocation
 let capturedOnSelectTemplate = null;
 vi.mock('./modals/NewBoardTemplateModal', () => ({
-  default: ({ isOpen, onSelectTemplate }) => {
+  default: ({ isOpen, onSelectTemplate, error }) => {
     capturedOnSelectTemplate = onSelectTemplate;
-    return isOpen ? <div data-testid="template-modal">Template Modal</div> : null;
+    return isOpen ? <div data-testid="template-modal">Template Modal{error && <p data-testid="template-modal-error">{error}</p>}</div> : null;
   }
 }));
 
@@ -203,11 +203,50 @@ describe('Dashboard Component', () => {
     expect(consoleError).toHaveBeenCalledWith('Error creating board:', error);
     expect(mockOnOpenBoard).not.toHaveBeenCalled();
     expect(localStorage.getItem(LAST_TEMPLATE_KEY)).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't create the board. Try again.");
 
     fireEvent.click(screen.getByRole('link', { name: 'Default' }));
 
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => expect(mockOnOpenBoard).toHaveBeenCalledExactlyOnceWith('new-board-123'));
     expect(createBoardFromTemplate).toHaveBeenCalledTimes(2);
+  });
+
+  test('shows the create error when sign-in fails before creating a board', async () => {
+    auth.onAuthStateChanged.mockImplementationOnce(() => vi.fn());
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    signInAnonymously.mockRejectedValueOnce(new Error('auth failed'));
+    renderDashboard();
+
+    await act(async () => fireEvent.click(screen.getByRole('link', { name: 'Default' })));
+
+    expect(createBoardFromTemplate).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't create the board. Try again.");
+    expect(screen.getByRole('link', { name: 'Default' })).not.toHaveAttribute('aria-disabled', 'true');
+    consoleError.mockRestore();
+  });
+
+  test('passes the create error to the All templates picker', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    createBoardFromTemplate.mockRejectedValueOnce(new Error('Board write failed'));
+    renderDashboard();
+
+    fireEvent.click(screen.getByText('All templates'));
+    await act(async () => capturedOnSelectTemplate({ id: 'default', name: 'Default', columns: ['A'], tags: [] }));
+
+    expect(screen.getByTestId('template-modal-error')).toHaveTextContent("Couldn't create the board. Try again.");
+    consoleError.mockRestore();
+  });
+
+  test('shows the create error for a failed ?template= link and clears it on the next attempt', async () => {
+    const onClearTemplateLinkError = vi.fn();
+    renderDashboard({ templateLinkFailed: true, onClearTemplateLinkError });
+
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't create the board. Try again.");
+
+    await act(async () => fireEvent.click(screen.getByRole('link', { name: 'Default' })));
+
+    expect(onClearTemplateLinkError).toHaveBeenCalledTimes(1);
   });
 
   test('uses template defaultSettings when present', async () => {

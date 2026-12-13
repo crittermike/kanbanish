@@ -75,6 +75,8 @@ function AppContent() {
 
   // Handle ?template=X URL param: auto-create board from template and redirect
   const templateProcessed = useRef(false);
+  const [templateLinkFailed, setTemplateLinkFailed] = useState(false);
+  const clearTemplateLinkError = useCallback(() => setTemplateLinkFailed(false), []);
   useEffect(() => {
     if (activeBoardId || templateProcessed.current) return;
 
@@ -102,6 +104,7 @@ function AppContent() {
           .catch(error => {
             console.error('Error creating board from template URL:', error);
             templateProcessed.current = false;
+            setTemplateLinkFailed(true);
           });
       };
 
@@ -113,6 +116,7 @@ function AppContent() {
           .catch(error => {
             console.error('Error signing in for template creation:', error);
             templateProcessed.current = false;
+            setTemplateLinkFailed(true);
           });
       }
       unsubscribe();
@@ -138,7 +142,11 @@ function AppContent() {
       {activeBoardId ? (
         <BoardGate key={activeBoardId} boardId={activeBoardId} onOpenBoard={handleOpenBoard} />
       ) : (
-        <DashboardGate onOpenBoard={handleOpenBoard} />
+        <DashboardGate
+          onOpenBoard={handleOpenBoard}
+          templateLinkFailed={templateLinkFailed}
+          onClearTemplateLinkError={clearTemplateLinkError}
+        />
       )}
 
       {/* Success Notification */}
@@ -195,7 +203,7 @@ function BoardWithTracking({ onOpenBoard }) {
 /**
  * Wraps Dashboard with dark mode state from context or localStorage.
  */
-function DashboardGate({ onOpenBoard }) {
+function DashboardGate({ onOpenBoard, templateLinkFailed, onClearTemplateLinkError }) {
   const [darkMode, setDarkMode] = useState(() => {
     // Check document class (may have been set by a previous board session)
     return !document.documentElement.classList.contains('light-mode');
@@ -218,6 +226,8 @@ function DashboardGate({ onOpenBoard }) {
       onOpenBoard={onOpenBoard}
       darkMode={darkMode}
       onToggleDarkMode={handleToggleDarkMode}
+      templateLinkFailed={templateLinkFailed}
+      onClearTemplateLinkError={onClearTemplateLinkError}
     />
   );
 }
