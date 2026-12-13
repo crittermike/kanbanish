@@ -164,6 +164,7 @@ export function useGroupOperations({
     const updatedComment = { ...existingComment, content: newContent.trim() };
 
     try {
+      await set(ref(database, commentPath), updatedComment);
       if (recordAction) {
         recordAction({
           description: 'Comment edited',
@@ -171,8 +172,6 @@ export function useGroupOperations({
           redo: [{ type: 'set', path: commentPath, value: updatedComment }]
         });
       }
-
-      await set(ref(database, commentPath), updatedComment);
     } catch (error) {
       console.error('Error updating comment:', error);
       showNotification('Error updating comment');
@@ -198,6 +197,7 @@ export function useGroupOperations({
     const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
 
     try {
+      await remove(ref(database, commentPath));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',
@@ -205,8 +205,6 @@ export function useGroupOperations({
           redo: [{ type: 'remove', path: commentPath }]
         });
       }
-
-      await remove(ref(database, commentPath));
     } catch (error) {
       console.error('Error deleting comment:', error);
       showNotification('Error deleting comment');
