@@ -4,7 +4,9 @@ import App from './App';
 
 // Mock Dashboard — rendered when no ?board= param
 vi.mock('./components/Dashboard', () => ({
-  default: () => <div data-testid="dashboard">Dashboard</div>
+  default: ({ templateLinkFailed }) => (
+    <div data-testid="dashboard" data-template-link-failed={templateLinkFailed ? 'true' : 'false'}>Dashboard</div>
+  )
 }));
 
 // Mock Board — rendered inside BoardGate when ?board= param exists
@@ -12,16 +14,18 @@ vi.mock('./components/Board', () => ({
   default: () => <div data-testid="board">Board</div>
 }));
 
-// Mock useRecentBoards — used directly in AppContent
+// Mock useRecentBoards — used directly in AppContent. Keep the functions stable
+// across renders, like the real hook, so effects depending on them don't re-run.
+const recentBoardsMock = vi.hoisted(() => ({
+  recentBoards: [],
+  addBoard: vi.fn(),
+  removeBoard: vi.fn(),
+  togglePin: vi.fn(),
+  updateBoardMeta: vi.fn(),
+  clearAll: vi.fn()
+}));
 vi.mock('./hooks/useRecentBoards', () => ({
-  useRecentBoards: () => ({
-    recentBoards: [],
-    addBoard: vi.fn(),
-    removeBoard: vi.fn(),
-    togglePin: vi.fn(),
-    updateBoardMeta: vi.fn(),
-    clearAll: vi.fn()
-  })
+  useRecentBoards: () => recentBoardsMock
 }));
 
 // Mock BoardContext — needed when BoardGate renders BoardProvider
@@ -186,6 +190,25 @@ describe('App Component', () => {
     expect(screen.queryByTestId('dashboard')).not.toBeInTheDocument();
 
     pushStateSpy.mockRestore();
+  });
+
+  test('tells the dashboard when ?template= board creation fails', async () => {
+    delete window.location;
+    window.location = { ...originalLocation, search: '?template=lean-coffee', href: 'http://localhost/?template=lean-coffee' };
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { createBoardFromTemplate } = await import('./utils/boardUtils');
+    vi.mocked(createBoardFromTemplate).mockClear();
+    vi.mocked(createBoardFromTemplate).mockRejectedValueOnce(new Error('write failed'));
+
+    render(<App />);
+
+    expect(screen.getByTestId('dashboard')).toHaveAttribute('data-template-link-failed', 'false');
+    await waitFor(() => {
+      expect(screen.getByTestId('dashboard')).toHaveAttribute('data-template-link-failed', 'true');
+    });
+    expect(createBoardFromTemplate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('board')).not.toBeInTheDocument();
+    consoleError.mockRestore();
   });
 
   test('creates board from template under React.StrictMode', async () => {

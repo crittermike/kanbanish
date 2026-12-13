@@ -36,6 +36,16 @@
   box-shadow: var(--focus-ring);
 }
 
+.template-create-error {
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--danger-transparent);
+  border: 1px solid var(--danger-transparent-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-color);
+  font-size: var(--font-size-sm);
+}
+
 .template-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
