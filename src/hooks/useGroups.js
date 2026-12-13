@@ -15,9 +15,11 @@ import { hasCardAddedSince } from '../utils/workflowUtils';
  * @param {string|null} params.boardId - Current board ID
  * @param {Object|null} params.user - Current Firebase user
  * @param {Object} params.columns - Board columns data
+ * @param {Function|null} [params.recordAction] - Records an undoable action
+ * @param {Function|null} [params.showNotification] - Shows an error toast when a write fails
  * @returns {Object} Group operations
  */
-export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
+export const useGroups = ({ boardId, user, columns, recordAction = null, showNotification = null }) => {
   // Move a card between columns or into/out of groups
   const moveCard = useCallback((cardId, sourceColumnId, targetColumnId, targetGroupId = null) => {
     if (!boardId || !user) {
@@ -175,10 +177,13 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       })
       .catch(error => {
         console.error('Error creating group:', error);
+        if (showNotification) {
+          showNotification('Error grouping cards');
+        }
       });
 
     return groupId;
-  }, [boardId, user, recordAction]);
+  }, [boardId, user, recordAction, showNotification]);
 
   // Ungroup cards (remove group and clear groupId from cards)
   const ungroupCards = useCallback((columnId, groupId) => {
@@ -230,8 +235,11 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       })
       .catch(error => {
         console.error('Error ungrouping cards:', error);
+        if (showNotification) {
+          showNotification('Error ungrouping cards');
+        }
       });
-  }, [boardId, user, columns, recordAction]);
+  }, [boardId, user, columns, recordAction, showNotification]);
 
   // Remove all grouping from the board
   // Removes every group, or with `since`, only groups that hold a card added at or after it
@@ -297,8 +305,11 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       })
       .catch(error => {
         console.error('Error updating group name:', error);
+        if (showNotification) {
+          showNotification('Error renaming group');
+        }
       });
-  }, [boardId, user, columns, recordAction]);
+  }, [boardId, user, columns, recordAction, showNotification]);
 
   // Toggle group expanded state
   const toggleGroupExpanded = useCallback((columnId, groupId, expanded) => {

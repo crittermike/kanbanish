@@ -533,6 +533,19 @@ describe('useCardOperations', () => {
       expect(set).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
+
+    it('should show an error when saving the vote fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      console.error.mockRestore();
+    });
   });
 
   describe('Reactions', () => {
@@ -643,6 +656,50 @@ describe('useCardOperations', () => {
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
+    describe('when saving a reaction fails', () => {
+      const reactedProps = () => createMockProps({
+        cardData: {
+          ...createMockProps().cardData,
+          reactions: { '👍': { count: 1, users: { user1: true } } }
+        }
+      });
+      const react = async props => {
+        const { result } = renderHook(() => useCardOperations(props));
+        await act(async () => {
+          await result.current.addReaction({ stopPropagation: vi.fn() }, '👍');
+        });
+      };
+
+      it('shows an error when adding a reaction fails', async () => {
+        set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        await react(mockProps);
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+        expect(remove).not.toHaveBeenCalled();
+      });
+
+      it('shows an error when removing a reaction fails', async () => {
+        remove.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        await react(reactedProps());
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+        expect(set).not.toHaveBeenCalled();
+      });
+
+      it('reverts the user marker when the count write fails after adding', async () => {
+        set.mockResolvedValueOnce().mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        await react(mockProps);
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+        expect(remove).toHaveBeenCalledTimes(1);
+      });
+
+      it('restores the user marker when the count write fails after removing', async () => {
+        set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+        await react(reactedProps());
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+        expect(set).toHaveBeenCalledTimes(2);
+        expect(set).toHaveBeenLastCalledWith('mock-ref', true);
+      });
+    });
+
     it('should not add reaction when user is null', async () => {
       const props = createMockProps({ user: null });
       const { result } = renderHook(() => useCardOperations(props));
@@ -731,6 +788,45 @@ describe('useCardOperations', () => {
       expect(set).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
       expect(result.current.newComment).toBe('');
+    });
+
+    it('records an undoable add that removes the new comment', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useCardOperations({ ...mockProps, recordAction }));
+
+      act(() => {
+        result.current.setNewComment('A test comment');
+      });
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      const action = recordAction.mock.calls[0][0];
+      const commentData = set.mock.calls[0][1];
+      expect(action.description).toBe('Comment added');
+      expect(action.undo).toEqual([{ type: 'remove', path: expect.stringMatching(/^boards\/board-123\/columns\/column-456\/cards\/card-789\/comments\/comment_\d+$/) }]);
+      expect(action.redo).toEqual([{ type: 'set', path: action.undo[0].path, value: commentData }]);
+      expect(commentData).toEqual(expect.objectContaining({ content: 'A test comment', createdBy: 'user1' }));
+    });
+
+    it('shows an error and keeps the draft when adding a comment fails', async () => {
+      const recordAction = vi.fn();
+      set.mockRejectedValueOnce(new Error('denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useCardOperations({ ...mockProps, recordAction }));
+
+      act(() => {
+        result.current.setNewComment('A test comment');
+      });
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Error adding comment');
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(result.current.newComment).toBe('A test comment');
+      consoleSpy.mockRestore();
     });
 
     it('stores a new comment trimmed so leading spaces do not render as code', async () => {
@@ -1098,6 +1194,107 @@ describe('useCardOperations', () => {
       });
 
       expect(set).not.toHaveBeenCalled();
+    });
+
+    describe('failed writes', () => {
+      const comment = { content: 'Old comment', timestamp: 1, createdBy: 'user1' };
+      const commentProps = recordAction => createMockProps({
+        recordAction,
+        cardData: { ...createMockProps().cardData, comments: { c1: comment } }
+      });
+
+      afterEach(() => {
+        window.confirm.mockRestore?.();
+      });
+
+      it('shows an error and records no undo when saving an edit fails', async () => {
+        const recordAction = vi.fn();
+        set.mockRejectedValueOnce(new Error('denied'));
+        const { result } = renderHook(() => useCardOperations(createMockProps({ recordAction })));
+
+        act(() => {
+          result.current.setEditedContent('Changed');
+        });
+        await act(async () => {
+          await result.current.saveCardChanges();
+        });
+
+        expect(mockShowNotification).toHaveBeenCalledWith('Error saving card');
+        expect(recordAction).not.toHaveBeenCalled();
+      });
+
+      it('shows an error and records no undo when clearing a card fails to delete it', async () => {
+        const recordAction = vi.fn();
+        remove.mockRejectedValueOnce(new Error('denied'));
+        const { result } = renderHook(() => useCardOperations(createMockProps({ recordAction })));
+
+        act(() => {
+          result.current.setEditedContent('   ');
+        });
+        await act(async () => {
+          await result.current.saveCardChanges();
+        });
+
+        expect(mockShowNotification).toHaveBeenCalledWith('Error deleting card');
+        expect(mockShowNotification).not.toHaveBeenCalledWith('Card deleted', expect.anything());
+        expect(recordAction).not.toHaveBeenCalled();
+      });
+
+      it('shows an error and records no undo when deleting a card fails', async () => {
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        const recordAction = vi.fn();
+        remove.mockRejectedValueOnce(new Error('denied'));
+        const { result } = renderHook(() => useCardOperations(createMockProps({ recordAction })));
+
+        let deleted;
+        await act(async () => {
+          deleted = await result.current.deleteCard();
+        });
+
+        expect(deleted).toBe(false);
+        expect(mockShowNotification).toHaveBeenCalledWith('Error deleting card');
+        expect(mockShowNotification).not.toHaveBeenCalledWith('Card deleted', expect.anything());
+        expect(recordAction).not.toHaveBeenCalled();
+      });
+
+      it('shows an error and records no undo when editing a comment fails', async () => {
+        const recordAction = vi.fn();
+        set.mockRejectedValueOnce(new Error('denied'));
+        const { result } = renderHook(() => useCardOperations(commentProps(recordAction)));
+
+        await act(async () => {
+          await result.current.editComment('c1', 'New comment');
+        });
+
+        expect(mockShowNotification).toHaveBeenCalledWith('Error updating comment');
+        expect(recordAction).not.toHaveBeenCalled();
+      });
+
+      it('shows an error and records no undo when deleting a comment fails', async () => {
+        const recordAction = vi.fn();
+        remove.mockRejectedValueOnce(new Error('denied'));
+        const { result } = renderHook(() => useCardOperations(commentProps(recordAction)));
+
+        await act(async () => {
+          await result.current.deleteComment('c1');
+        });
+
+        expect(mockShowNotification).toHaveBeenCalledWith('Error deleting comment');
+        expect(mockShowNotification).not.toHaveBeenCalledWith('Comment deleted', expect.anything());
+        expect(recordAction).not.toHaveBeenCalled();
+      });
+
+      it('still records undo after a successful edit and delete', async () => {
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useCardOperations(commentProps(recordAction)));
+
+        await act(async () => {
+          await result.current.editComment('c1', 'New comment');
+          await result.current.deleteComment('c1');
+        });
+
+        expect(recordAction.mock.calls.map(([a]) => a.description)).toEqual(['Comment edited', 'Comment deleted']);
+      });
     });
 
     it('should handle null boardId gracefully for comment operations', async () => {

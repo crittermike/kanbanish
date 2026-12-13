@@ -779,4 +779,41 @@ describe('useTimer', () => {
       expect(remove).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('error notifications', () => {
+    const running = { duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null };
+    const paused = { duration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
+    const cases = [
+      ['startTimer', set, null, (r) => r.startTimer(300), "Couldn't start the timer"],
+      ['pauseTimer', set, running, (r) => r.pauseTimer(), "Couldn't update the timer"],
+      ['resumeTimer', set, paused, (r) => r.resumeTimer(), "Couldn't update the timer"],
+      ['resetTimer', remove, running, (r) => r.resetTimer(), "Couldn't update the timer"],
+      ['restartTimer', set, running, (r) => r.restartTimer(), "Couldn't update the timer"]
+    ];
+
+    it.each(cases)('%s shows a toast when the write fails', async (_name, writeFn, timerData, run, message) => {
+      vi.mocked(writeFn).mockRejectedValueOnce(new Error('Firebase error'));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useTimer(createMockProps({ timerData, showNotification })));
+
+      await act(async () => {
+        run(result.current);
+      });
+
+      expect(showNotification).toHaveBeenCalledWith(message);
+      consoleErrorSpy.mockRestore();
+    });
+
+    it.each(cases)('%s shows no toast when the write succeeds', async (_name, _writeFn, timerData, run) => {
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useTimer(createMockProps({ timerData, showNotification })));
+
+      await act(async () => {
+        run(result.current);
+      });
+
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+  });
 });
