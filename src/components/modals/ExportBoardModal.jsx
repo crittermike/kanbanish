@@ -263,7 +263,8 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
             const tagsStr = card.tags && card.tags.length > 0 ? ` [${card.tags.join('] [')}]` : '';
             // Bold only the first line so `**` never spans a line break
             const [firstLine, moreLines] = splitLines(card.content);
-            const cardItem = [`**${firstLine}** ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`, ...moreLines].join('\n');
+            // Trim so the bold never ends in whitespace, which Markdown won't close
+            const cardItem = [`**${firstLine.trim()}** ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`, ...moreLines].join('\n');
             markdown += `${markdownListItem('- ', cardItem)}\n`;
 
             // Comments - indented under the list item

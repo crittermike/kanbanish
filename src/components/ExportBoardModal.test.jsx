@@ -1026,6 +1026,11 @@ describe('ExportBoardModal - multi-line cards in Markdown', () => {
     );
   });
 
+  test('trims whitespace before the line break so the bold first line closes', () => {
+    boardContext.columns.column1.cards.card2.content = 'Grouped first \nGrouped second';
+    expect(renderMarkdown()).toContain('- **Grouped first** (2 votes)\n  Grouped second\n');
+  });
+
   test('indents continuation lines of a multi-line group comment', () => {
     expect(renderMarkdown()).toContain('**Group Comments:**\n- Group one\n\n  Group two\n');
   });
