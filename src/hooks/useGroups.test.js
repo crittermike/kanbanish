@@ -650,6 +650,37 @@ describe('useGroups', () => {
       expect(recordAction).not.toHaveBeenCalled();
     });
 
+    it('shows an error and records no undo when renaming a group fails', async () => {
+      set.mockImplementation(() => Promise.reject(permissionDenied()));
+      const showNotification = vi.fn();
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({
+        columns: groupedColumns, showNotification, recordAction
+      })));
+
+      await act(async () => {
+        result.current.updateGroupName('col1', 'group1', 'Renamed Group');
+      });
+
+      expect(showNotification).toHaveBeenCalledWith('Error renaming group');
+      expect(recordAction).not.toHaveBeenCalled();
+    });
+
+    it('shows no notification and records undo when renaming a group succeeds', async () => {
+      const showNotification = vi.fn();
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({
+        columns: groupedColumns, showNotification, recordAction
+      })));
+
+      await act(async () => {
+        result.current.updateGroupName('col1', 'group1', 'Renamed Group');
+      });
+
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+
     it('shows no notification when grouping and ungrouping succeed', async () => {
       const showNotification = vi.fn();
       const recordAction = vi.fn();
