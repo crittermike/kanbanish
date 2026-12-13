@@ -168,6 +168,16 @@
   color: var(--text-color);
 }
 
+.dashboard-create-error {
+  margin: 0 0 var(--space-md);
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--danger-transparent);
+  border: 1px solid var(--danger-transparent-border);
+  border-radius: var(--radius-sm);
+  color: var(--text-color);
+  font-size: var(--font-size-sm);
+}
+
 .dashboard-section-action {
   background: transparent;
   border: none;

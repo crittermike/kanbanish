@@ -39,6 +39,11 @@ describe('NewBoardTemplateModal', () => {
     expect(onSelectTemplate).toHaveBeenCalledWith(expect.objectContaining({ id: 'lean-coffee' }));
   });
 
+  test('announces a board creation error', () => {
+    renderModal({ error: "Couldn't create the board. Try again." });
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't create the board. Try again.");
+  });
+
   test('does not select while disabled', () => {
     renderModal({ disabled: true });
     fireEvent.click(screen.getByRole('link', { name: /Lean Coffee/ }));
