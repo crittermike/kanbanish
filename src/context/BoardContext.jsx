@@ -418,14 +418,14 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const {
     startColumnTimer, pauseColumnTimer, resumeColumnTimer, resetColumnTimer, restartColumnTimer, setColumnDefaultTimer
   } = useColumnTimer({
-    boardId, user, workflowPhase, columns
+    boardId, user, workflowPhase, columns, showNotification
   });
 
   // Global timer functions
   const {
     startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer
   } = useTimer({
-    boardId, user, timerData, setTimerData, workflowPhase, columns
+    boardId, user, timerData, setTimerData, workflowPhase, columns, showNotification
   });
   // Board series operations (link boards into an ordered chain)
   const {
