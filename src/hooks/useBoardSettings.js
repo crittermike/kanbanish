@@ -24,9 +24,10 @@ import { database } from '../utils/firebase';
  * @param {boolean} params.settingsState.detailNavigationHintsDismissed
  * @param {number|null} params.settingsState.flowStartedAt - When the current run started
  * @param {Object} params.setters - State setter functions
+ * @param {Function} [params.showNotification] - Shows a toast when settings fail to save
  * @returns {Object} Settings operations
  */
-export const useBoardSettings = ({ boardId, user, settingsState, setters }) => {
+export const useBoardSettings = ({ boardId, user, settingsState, setters, showNotification }) => {
   const {
     votingEnabled, downvotingEnabled, multipleVotesAllowed,
     votesPerUser, sortByVotes, retrospectiveMode,
@@ -122,6 +123,7 @@ export const useBoardSettings = ({ boardId, user, settingsState, setters }) => {
         })
         .catch(error => {
           console.error('Error updating board settings:', error);
+          showNotification?.('Couldn\'t save the board settings');
         });
     } else {
       // If we're not connected to a board yet, just update the local state
@@ -132,7 +134,7 @@ export const useBoardSettings = ({ boardId, user, settingsState, setters }) => {
     votesPerUser, sortByVotes, retrospectiveMode, workflowPhase,
     resultsViewIndex, showDisplayNames, detailNavigationHintsDismissed,
     backgroundId, customBackgroundCss, customBackgroundSize,
-    flowStartedAt, applySettingsLocally
+    flowStartedAt, applySettingsLocally, showNotification
   ]);
 
   // Convenience wrappers

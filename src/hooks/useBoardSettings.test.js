@@ -91,6 +91,34 @@ describe('useBoardSettings', () => {
       expect(mockProps.setters.setVotingEnabled).toHaveBeenCalledWith(false);
     });
 
+    it('should show an error toast and leave local state unchanged when the save fails', async () => {
+      const error = new Error('PERMISSION_DENIED');
+      set.mockReturnValueOnce(Promise.reject(error));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useBoardSettings({ ...mockProps, showNotification }));
+
+      await act(async () => {
+        result.current.updateBoardSettings({ workflowPhase: 'INTERACTIONS' });
+      });
+
+      expect(showNotification).toHaveBeenCalledWith('Couldn\'t save the board settings');
+      expect(consoleSpy).toHaveBeenCalledWith('Error updating board settings:', error);
+      expect(mockProps.setters.setWorkflowPhase).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
+    });
+
+    it('should not show a toast when the save succeeds', async () => {
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useBoardSettings({ ...mockProps, showNotification }));
+
+      await act(async () => {
+        result.current.updateBoardSettings({ votingEnabled: false });
+      });
+
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+
     it('should only update local state when boardId is null', async () => {
       const props = createMockProps({ boardId: null });
       const { result } = renderHook(() => useBoardSettings(props));
