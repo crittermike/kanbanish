@@ -23,11 +23,13 @@ const isHealthOrPoll = phase => [
  * @param {number|null} params.flowStartedAt - When the current run started
  * @param {Function} params.resetPoll - Clears poll answers
  * @param {Function} params.resetHealthCheck - Clears health check answers
+ * @param {Function} [params.showNotification] - Shows an error toast when a write fails
  * @returns {Object} Workflow operations
  */
 export const useWorkflow = ({
   updateBoardSettings, columns, workflowPhase, retrospectiveMode = false,
-  resultsViewIndex, removeAllGrouping, flowStartedAt = null, resetPoll, resetHealthCheck
+  resultsViewIndex, removeAllGrouping, flowStartedAt = null, resetPoll, resetHealthCheck,
+  showNotification
 }) => {
   // A new run starts without earlier health check and poll answers
   const startFlow = useCallback((phase = WORKFLOW_PHASES.CREATION) => {
@@ -93,12 +95,15 @@ export const useWorkflow = ({
     if (!window.confirm('Going back to Add will undo grouping. This cannot be undone. Continue?')) {
       return;
     }
-    removeAllGrouping(flowStartedAt)
-      .then(() => updateBoardSettings({ workflowPhase: phase }))
-      .catch(error => {
+    // Settings write failures are reported by updateBoardSettings, so only grouping failures are toasted here
+    removeAllGrouping(flowStartedAt).then(
+      () => updateBoardSettings({ workflowPhase: phase }),
+      error => {
         console.error('Failed to remove grouping:', error);
-      });
-  }, [retrospectiveMode, workflowPhase, columns, flowStartedAt, startFlow, updateBoardSettings, removeAllGrouping]);
+        showNotification?.('Couldn\'t undo grouping. Still on the current step — please try again.');
+      }
+    );
+  }, [retrospectiveMode, workflowPhase, columns, flowStartedAt, startFlow, updateBoardSettings, removeAllGrouping, showNotification]);
 
   // Get sorted items (cards and groups) for results view
   const getSortedItemsForResults = useCallback(() => {
