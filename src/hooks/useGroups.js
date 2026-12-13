@@ -305,8 +305,11 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       })
       .catch(error => {
         console.error('Error updating group name:', error);
+        if (showNotification) {
+          showNotification('Error renaming group');
+        }
       });
-  }, [boardId, user, columns, recordAction]);
+  }, [boardId, user, columns, recordAction, showNotification]);
 
   // Toggle group expanded state
   const toggleGroupExpanded = useCallback((columnId, groupId, expanded) => {
