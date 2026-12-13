@@ -295,36 +295,66 @@ const CardDetailModal = ({
     setEditContent(cardData?.content || '');
   }, [cardData?.content, editingDisabled]);
 
-  const handleEditSave = useCallback(() => {
-    if (!editContent.trim()) return;
-    const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}`);
-    set(cardRef, {
+  const handleEditSave = useCallback(async () => {
+    const trimmedContent = editContent.trim();
+    if (!trimmedContent) return;
+    const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
+    const updatedCard = {
       ...cardData,
-      content: editContent.trim(),
+      content: trimmedContent,
       displayName: displayName || cardData.displayName || '',
       userColor: userColor || cardData.userColor || ''
-    }).catch(error => {
+    };
+    try {
+      await set(ref(database, cardPath), updatedCard);
+    } catch (error) {
       console.error('Error saving card:', error);
-    });
+      showNotification('Could not save the card. Please try again.');
+      return;
+    }
+    if (recordAction && trimmedContent !== cardData.content) {
+      recordAction({
+        description: 'Card edited',
+        undo: [{ type: 'set', path: cardPath, value: cardData }],
+        redo: [{ type: 'set', path: cardPath, value: updatedCard }]
+      });
+    }
     setIsEditingContent(false);
-  }, [editContent, boardId, columnId, cardId, cardData, displayName, userColor]);
+  }, [editContent, boardId, columnId, cardId, cardData, displayName, userColor, recordAction, showNotification]);
 
   const handleEditCancel = useCallback(() => {
     setIsEditingContent(false);
     setEditContent('');
   }, []);
 
-  const handleDescriptionSave = useCallback(() => {
+  const handleDescriptionSave = useCallback(async () => {
     const trimmed = description.trim();
     const original = cardData?.description || '';
     if (trimmed === original) return;
-    const descRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/description`);
-    if (trimmed) {
-      set(descRef, trimmed);
-    } else {
-      remove(descRef);
+    const descPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/description`;
+    const descRef = ref(database, descPath);
+    try {
+      if (trimmed) {
+        await set(descRef, trimmed);
+      } else {
+        await remove(descRef);
+      }
+    } catch (error) {
+      console.error('Error saving card description:', error);
+      showNotification('Could not save the description. Please try again.');
+      return;
     }
-  }, [description, cardData?.description, boardId, columnId, cardId]);
+    if (recordAction) {
+      const toOp = value => (value
+        ? { type: 'set', path: descPath, value }
+        : { type: 'remove', path: descPath });
+      recordAction({
+        description: 'Card description edited',
+        undo: [toOp(original)],
+        redo: [toOp(trimmed)]
+      });
+    }
+  }, [description, cardData?.description, boardId, columnId, cardId, recordAction, showNotification]);
 
   useEffect(() => {
     setIsEditingContent(false);
