@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { ref, set } from 'firebase/database';
+import { ref, remove, set } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { usePoll } from './usePoll';
 
@@ -202,6 +202,34 @@ describe('usePoll', () => {
       expect(stats.average).toBe(2);
       expect(stats.distribution).toEqual([0, 3, 0, 0, 0]);
       expect(stats.totalVotes).toBe(3);
+    });
+  });
+
+  describe('resetPoll', () => {
+    it('clears local answers without a toast on success', async () => {
+      const { result } = renderHook(() => usePoll(mockProps));
+
+      await act(async () => {
+        await result.current.resetPoll();
+      });
+
+      expect(remove).toHaveBeenCalled();
+      expect(mockProps.setUserPollVote).toHaveBeenCalled();
+      expect(mockProps.showNotification).not.toHaveBeenCalled();
+    });
+
+    it('shows an error and keeps local answers when the reset fails', async () => {
+      remove.mockRejectedValueOnce(new Error('permission denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => usePoll(mockProps));
+
+      await act(async () => {
+        await result.current.resetPoll();
+      });
+
+      expect(mockProps.setUserPollVote).not.toHaveBeenCalled();
+      expect(mockProps.showNotification).toHaveBeenCalledWith("Couldn't clear the earlier poll answers");
+      consoleSpy.mockRestore();
     });
   });
 });
