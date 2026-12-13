@@ -338,3 +338,102 @@ describe('BoardProvider board listener', () => {
     });
   });
 });
+
+describe('BoardProvider user preference saves', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    ref.mockImplementation((_db, path) => path);
+    onValue.mockImplementation(() => () => {});
+    get.mockResolvedValue({ exists: () => true, val: () => ({ darkMode: true }) });
+    auth.onAuthStateChanged.mockImplementation(cb => {
+      Promise.resolve().then(() => cb({ uid: 'user-1' }));
+      return () => {};
+    });
+  });
+
+  afterEach(() => {
+    set.mockImplementation(() => Promise.resolve());
+    vi.restoreAllMocks();
+  });
+
+  const renderProvider = async () => {
+    render(
+      <BoardProvider initialBoardId="board-1">
+        <TitleProbe />
+      </BoardProvider>
+    );
+    await act(async () => {});
+  };
+
+  const failPrefsWrites = () => {
+    set.mockImplementation(path => (path === 'users/user-1/preferences'
+      ? Promise.reject(new Error('denied'))
+      : Promise.resolve()));
+  };
+
+  // Let the rejected write settle
+  const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 0)));
+
+  it.each([
+    ['display name', ctx => ctx.updateDisplayName('Ada'), 'Could not save your name. Please try again.'],
+    ['avatar color', ctx => ctx.updateUserColor('#ff0000'), 'Could not save your color. Please try again.'],
+    ['cleared display name', ctx => ctx.clearDisplayName(), 'Could not save your name. Please try again.'],
+    ['theme', ctx => ctx.updateDarkMode(false), 'Could not save your theme. Please try again.']
+  ])('shows an error when saving the %s fails', async (_label, save, message) => {
+    await renderProvider();
+    failPrefsWrites();
+
+    act(() => {
+      save(contextValue);
+    });
+    await settle();
+
+    expect(showNotification).toHaveBeenCalledWith(message);
+  });
+
+  it('shows an error when reading preferences fails', async () => {
+    await renderProvider();
+    get.mockRejectedValue(new Error('offline'));
+
+    act(() => {
+      contextValue.updateDisplayName('Ada');
+    });
+    await settle();
+
+    expect(showNotification).toHaveBeenCalledWith('Could not save your name. Please try again.');
+  });
+
+  it('handles a failed presence write when clearing the name', async () => {
+    await renderProvider();
+    const presenceWrite = Promise.reject(new Error('denied'));
+    const catchSpy = vi.spyOn(presenceWrite, 'catch');
+    set.mockImplementation(path => (path === 'boards/board-1/presence/user-1'
+      ? presenceWrite
+      : Promise.resolve()));
+
+    act(() => {
+      contextValue.clearDisplayName();
+    });
+    await settle();
+
+    expect(catchSpy).toHaveBeenCalled();
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
+  it('keeps the theme and stays quiet when a preference save succeeds', async () => {
+    await renderProvider();
+
+    act(() => {
+      contextValue.updateDisplayName('Ada');
+      contextValue.updateUserColor('#ff0000');
+      contextValue.updateDarkMode(false);
+    });
+    await settle();
+
+    expect(set).toHaveBeenCalledWith('users/user-1/preferences', { darkMode: true, displayName: 'Ada' });
+    expect(set).toHaveBeenCalledWith('users/user-1/preferences', { darkMode: false });
+    expect(contextValue.darkMode).toBe(false);
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+});

@@ -284,6 +284,9 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     getAllUsersAddingCards
   } = usePresence({ boardId, user, displayName, userColor });
 
+  // Notification hook (from NotificationContext, which wraps BoardProvider)
+  const { showNotification } = useNotification();
+
   // Update display name and color (persists to user prefs)
   const updateDisplayName = useCallback((newName) => {
     setDisplayName(newName);
@@ -291,12 +294,13 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
       get(userPrefsRef).then(snapshot => {
         const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-        set(userPrefsRef, { ...currentPrefs, displayName: newName });
+        return set(userPrefsRef, { ...currentPrefs, displayName: newName });
       }).catch(error => {
         console.error('Error saving display name:', error);
+        showNotification('Could not save your name. Please try again.');
       });
     }
-  }, [user]);
+  }, [user, showNotification]);
 
   const updateUserColor = useCallback((newColor) => {
     setUserColor(newColor);
@@ -304,12 +308,13 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
       get(userPrefsRef).then(snapshot => {
         const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-        set(userPrefsRef, { ...currentPrefs, userColor: newColor });
+        return set(userPrefsRef, { ...currentPrefs, userColor: newColor });
       }).catch(error => {
         console.error('Error saving user color:', error);
+        showNotification('Could not save your color. Please try again.');
       });
     }
-  }, [user]);
+  }, [user, showNotification]);
 
   // Clear display name (used when removing name)
   const clearDisplayName = useCallback(() => {
@@ -320,9 +325,10 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       get(userPrefsRef).then(snapshot => {
         const currentPrefs = snapshot.exists() ? snapshot.val() : {};
         const { displayName: _dn, userColor: _uc, ...rest } = currentPrefs;
-        set(userPrefsRef, rest);
+        return set(userPrefsRef, rest);
       }).catch(error => {
         console.error('Error clearing display name:', error);
+        showNotification('Could not save your name. Please try again.');
       });
       // Also clear from presence
       if (boardId) {
@@ -332,13 +338,12 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
           uid: user.uid,
           displayName: '',
           color: ''
+        }).catch(error => {
+          console.error('Error clearing presence name:', error);
         });
       }
     }
-  }, [user, boardId]);
-
-  // Notification hook (from NotificationContext, which wraps BoardProvider)
-  const { showNotification } = useNotification();
+  }, [user, boardId, showNotification]);
 
   // Undo/redo system
   const {
@@ -584,15 +589,12 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
         const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
         get(userPrefsRef).then(snapshot => {
           const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-          set(userPrefsRef, { ...currentPrefs, darkMode: enabled })
-            .then(() => {
-              setDarkMode(enabled);
-            })
-            .catch(error => {
-              console.error('Error updating dark mode preference:', error);
-            });
+          return set(userPrefsRef, { ...currentPrefs, darkMode: enabled });
+        }).then(() => {
+          setDarkMode(enabled);
         }).catch(error => {
-          console.error('Error reading preferences:', error);
+          console.error('Error updating dark mode preference:', error);
+          showNotification('Could not save your theme. Please try again.');
         });
       } else {
         setDarkMode(enabled);
