@@ -54,7 +54,7 @@ export const computeHealthCheckStats = (votes) => {
  * @param {Object|null} params.user - Current Firebase user
  * @param {Object} params.healthCheckVotes - All health check votes
  * @param {Function} params.setUserHealthCheckVotes - Setter for current user's health check votes
- * @param {Function} [params.showNotification] - Shows a toast when a rating fails to save
+ * @param {Function} [params.showNotification] - Shows a toast when a rating save or reset fails
  * @returns {Object} Health check operations and constants
  */
 export const useHealthCheck = ({ boardId, user, healthCheckVotes, setUserHealthCheckVotes, showNotification }) => {
@@ -79,16 +79,17 @@ export const useHealthCheck = ({ boardId, user, healthCheckVotes, setUserHealthC
 
   const resetHealthCheck = useCallback(() => {
     if (!boardId || !user) {
-      return;
+      return Promise.resolve();
     }
 
     const healthCheckRef = ref(database, `boards/${boardId}/healthCheck`);
-    remove(healthCheckRef).then(() => {
+    return remove(healthCheckRef).then(() => {
       setUserHealthCheckVotes({});
     }).catch(error => {
       console.error('Error resetting health check:', error);
+      showNotification?.("Couldn't clear the earlier health check answers");
     });
-  }, [boardId, user, setUserHealthCheckVotes]);
+  }, [boardId, user, setUserHealthCheckVotes, showNotification]);
 
   return { HEALTH_CHECK_QUESTIONS, submitHealthCheckVote, getHealthCheckStats, resetHealthCheck };
 };

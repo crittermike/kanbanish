@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { ref, set } from 'firebase/database';
+import { ref, remove, set } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { HEALTH_CHECK_QUESTIONS, useHealthCheck } from './useHealthCheck';
 
@@ -255,6 +255,34 @@ describe('useHealthCheck', () => {
       expect(teamworkStats.distribution).toEqual([1, 1, 1, 1, 1]);
       expect(teamworkStats.average).toBe(3);
       expect(teamworkStats.totalVotes).toBe(5);
+    });
+  });
+
+  describe('resetHealthCheck', () => {
+    it('clears local answers without a toast on success', async () => {
+      const { result } = renderHook(() => useHealthCheck(mockProps));
+
+      await act(async () => {
+        await result.current.resetHealthCheck();
+      });
+
+      expect(remove).toHaveBeenCalled();
+      expect(mockProps.setUserHealthCheckVotes).toHaveBeenCalled();
+      expect(mockProps.showNotification).not.toHaveBeenCalled();
+    });
+
+    it('shows an error and keeps local answers when the reset fails', async () => {
+      remove.mockRejectedValueOnce(new Error('permission denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useHealthCheck(mockProps));
+
+      await act(async () => {
+        await result.current.resetHealthCheck();
+      });
+
+      expect(mockProps.setUserHealthCheckVotes).not.toHaveBeenCalled();
+      expect(mockProps.showNotification).toHaveBeenCalledWith("Couldn't clear the earlier health check answers");
+      consoleSpy.mockRestore();
     });
   });
 });
