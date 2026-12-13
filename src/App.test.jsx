@@ -14,16 +14,18 @@ vi.mock('./components/Board', () => ({
   default: () => <div data-testid="board">Board</div>
 }));
 
-// Mock useRecentBoards — used directly in AppContent
+// Mock useRecentBoards — used directly in AppContent. Keep the functions stable
+// across renders, like the real hook, so effects depending on them don't re-run.
+const recentBoardsMock = vi.hoisted(() => ({
+  recentBoards: [],
+  addBoard: vi.fn(),
+  removeBoard: vi.fn(),
+  togglePin: vi.fn(),
+  updateBoardMeta: vi.fn(),
+  clearAll: vi.fn()
+}));
 vi.mock('./hooks/useRecentBoards', () => ({
-  useRecentBoards: () => ({
-    recentBoards: [],
-    addBoard: vi.fn(),
-    removeBoard: vi.fn(),
-    togglePin: vi.fn(),
-    updateBoardMeta: vi.fn(),
-    clearAll: vi.fn()
-  })
+  useRecentBoards: () => recentBoardsMock
 }));
 
 // Mock BoardContext — needed when BoardGate renders BoardProvider
@@ -195,6 +197,7 @@ describe('App Component', () => {
     window.location = { ...originalLocation, search: '?template=lean-coffee', href: 'http://localhost/?template=lean-coffee' };
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { createBoardFromTemplate } = await import('./utils/boardUtils');
+    vi.mocked(createBoardFromTemplate).mockClear();
     vi.mocked(createBoardFromTemplate).mockRejectedValueOnce(new Error('write failed'));
 
     render(<App />);
@@ -203,6 +206,7 @@ describe('App Component', () => {
     await waitFor(() => {
       expect(screen.getByTestId('dashboard')).toHaveAttribute('data-template-link-failed', 'true');
     });
+    expect(createBoardFromTemplate).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('board')).not.toBeInTheDocument();
     consoleError.mockRestore();
   });
