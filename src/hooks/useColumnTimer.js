@@ -123,12 +123,14 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns, showNoti
   const setColumnDefaultTimer = useCallback((columnId, seconds) => {
     if (!boardId || !columnId) return;
     const defaultRef = ref(database, `boards/${boardId}/columns/${columnId}/defaultTimerSeconds`);
-    if (seconds === null || seconds === undefined) {
-      remove(defaultRef).catch(() => {});
-    } else {
-      set(defaultRef, seconds).catch(() => {});
-    }
-  }, [boardId]);
+    const write = seconds === null || seconds === undefined
+      ? remove(defaultRef)
+      : set(defaultRef, seconds);
+    write.catch(error => {
+      console.error('Error setting column default timer:', error);
+      showNotification?.("Couldn't save the column's default timer");
+    });
+  }, [boardId, showNotification]);
 
   return {
     startColumnTimer,
