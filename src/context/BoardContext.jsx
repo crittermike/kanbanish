@@ -371,7 +371,8 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       setWorkflowPhase, setResultsViewIndex, setShowDisplayNames, setDetailNavigationHintsDismissed,
       setBackgroundId, setCustomBackgroundCss, setCustomBackgroundSize: setCustomBackgroundSizeState,
       setFlowStartedAt
-    }
+    },
+    showNotification
   });
 
   // Board background hook
