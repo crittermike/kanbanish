@@ -674,6 +674,122 @@ describe('useUndoRedo', () => {
     expect(result.current.canUndo).toBe(false);
   });
 
+  describe('repeated undo/redo while one is still saving', () => {
+    const makeAction = n => ({
+      description: `action ${n}`,
+      undo: [{ type: 'set', path: `boards/board-1/a${n}`, value: `old${n}` }],
+      redo: [{ type: 'set', path: `boards/board-1/a${n}`, value: `new${n}` }]
+    });
+
+    const deferNextSet = () => {
+      let resolve;
+      let reject;
+      set.mockImplementationOnce(() => new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      }));
+      return { resolve: () => resolve(), reject: err => reject(err) };
+    };
+
+    const setup = () => {
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));
+      act(() => {
+        result.current.recordAction(makeAction(1));
+        result.current.recordAction(makeAction(2));
+      });
+      return result;
+    };
+
+    test('a second undo during an in-flight undo is ignored', async () => {
+      const result = setup();
+      const pending = deferNextSet();
+
+      let first;
+      let second;
+      act(() => {
+        first = result.current.undo();
+        second = result.current.undo();
+      });
+      await act(async () => {
+        pending.resolve();
+        await Promise.all([first, second]);
+      });
+
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledWith('mock-ref', 'old2');
+      expect(result.current.pastCount).toBe(1);
+      expect(result.current.futureCount).toBe(1);
+
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(set).toHaveBeenLastCalledWith('mock-ref', 'old1');
+      expect(result.current.pastCount).toBe(0);
+      expect(result.current.futureCount).toBe(2);
+    });
+
+    test('a second redo during an in-flight redo is ignored', async () => {
+      const result = setup();
+      await act(async () => {
+        await result.current.undo();
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      set.mockClear();
+      const pending = deferNextSet();
+
+      let first;
+      let second;
+      act(() => {
+        first = result.current.redo();
+        second = result.current.redo();
+      });
+      await act(async () => {
+        pending.resolve();
+        await Promise.all([first, second]);
+      });
+
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledWith('mock-ref', 'new1');
+      expect(result.current.pastCount).toBe(1);
+      expect(result.current.futureCount).toBe(1);
+
+      await act(async () => {
+        await result.current.redo();
+      });
+      expect(set).toHaveBeenLastCalledWith('mock-ref', 'new2');
+      expect(result.current.pastCount).toBe(2);
+      expect(result.current.futureCount).toBe(0);
+    });
+
+    test('undo works again after an in-flight undo fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const result = setup();
+      const pending = deferNextSet();
+
+      let first;
+      act(() => {
+        first = result.current.undo();
+        result.current.undo();
+      });
+      await act(async () => {
+        pending.reject(new Error('offline'));
+        await first;
+      });
+
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(result.current.pastCount).toBe(2);
+
+      await act(async () => {
+        await result.current.undo();
+      });
+      expect(set).toHaveBeenLastCalledWith('mock-ref', 'old2');
+      expect(result.current.pastCount).toBe(1);
+      expect(result.current.futureCount).toBe(1);
+    });
+  });
+
   describe('Ctrl+Y redo', () => {
     const setupWithRedo = async () => {
       const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));

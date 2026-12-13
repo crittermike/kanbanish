@@ -107,11 +107,12 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
   }, [setPast, setFuture]);
 
   /**
-   * Undo the last action.
+   * Undo the last action. Ignored while another undo/redo is still saving,
+   * so a repeated press can't run the same entry twice.
    */
   const undo = useCallback(async () => {
     const currentPast = pastRef.current;
-    if (currentPast.length === 0) {
+    if (isUndoRedoRef.current || currentPast.length === 0) {
       return;
     }
 
@@ -137,10 +138,10 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
   }, [executeOperations, showNotification, setPast, setFuture]);
 
   /**
-   * Redo the last undone action.
+   * Redo the last undone action. Ignored while another undo/redo is still saving.
    */
   const redo = useCallback(async () => {
-    if (futureRef.current.length === 0) {
+    if (isUndoRedoRef.current || futureRef.current.length === 0) {
       return;
     }
 
