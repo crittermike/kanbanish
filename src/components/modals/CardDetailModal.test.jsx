@@ -698,11 +698,30 @@ describe('CardDetailModal', () => {
       expect(set).toHaveBeenCalledWith(undefined, updated);
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card edited',
-        undo: [{ type: 'set', path: cardPath, value: card }],
-        redo: [{ type: 'set', path: cardPath, value: updated }]
+        undo: [
+          { type: 'set', path: `${cardPath}/content`, value: card.content },
+          { type: 'remove', path: `${cardPath}/displayName` },
+          { type: 'remove', path: `${cardPath}/userColor` }
+        ],
+        redo: [
+          { type: 'set', path: `${cardPath}/content`, value: 'Updated card' },
+          { type: 'set', path: `${cardPath}/displayName`, value: '' },
+          { type: 'set', path: `${cardPath}/userColor`, value: '' }
+        ]
       });
       expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument();
       expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('records only changed fields so undo keeps votes and comments added after the save', async () => {
+      const { recordAction } = renderEditable({ displayName: 'Ann', userColor: '#123456', votes: 3 });
+
+      editText('Updated card');
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      const { undo, redo } = recordAction.mock.calls[0][0];
+      expect(undo).toEqual([{ type: 'set', path: `${cardPath}/content`, value: originalCard.content }]);
+      expect(redo).toEqual([{ type: 'set', path: `${cardPath}/content`, value: 'Updated card' }]);
     });
 
     it('shows an error, keeps the editor open and records nothing when the text save fails', async () => {

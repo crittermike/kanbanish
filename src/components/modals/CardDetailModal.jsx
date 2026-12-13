@@ -330,10 +330,16 @@ const CardDetailModal = ({
       setSavingCardKeys(new Set(savingCardKeysRef.current));
     }
     if (recordAction && trimmedContent !== cardData.content) {
+      // Field-level ops so undo/redo never clobber votes, comments or other concurrent changes.
+      const changedFields = ['content', 'displayName', 'userColor']
+        .filter(field => updatedCard[field] !== cardData[field]);
+      const toOp = (field, value) => (value === undefined
+        ? { type: 'remove', path: `${cardPath}/${field}` }
+        : { type: 'set', path: `${cardPath}/${field}`, value });
       recordAction({
         description: 'Card edited',
-        undo: [{ type: 'set', path: cardPath, value: cardData }],
-        redo: [{ type: 'set', path: cardPath, value: updatedCard }]
+        undo: changedFields.map(field => toOp(field, cardData[field])),
+        redo: changedFields.map(field => toOp(field, updatedCard[field]))
       });
     }
     if (currentCardKeyRef.current === savingKey) {
