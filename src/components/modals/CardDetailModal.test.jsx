@@ -735,6 +735,44 @@ describe('CardDetailModal', () => {
       await waitFor(() => expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument());
     });
 
+    it('keeps a pending text save scoped to its card after navigating to another card', async () => {
+      let resolveSave;
+      set.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({
+        ...baseContext,
+        retrospectiveMode: false,
+        recordAction,
+        columns: {
+          ...baseContext.columns,
+          'col-1': {
+            ...baseContext.columns['col-1'],
+            cards: {
+              'card-1': originalCard,
+              'card-2': { ...baseContext.columns['col-1'].cards['card-2'], createdBy: 'user-1' }
+            }
+          }
+        }
+      });
+      const modal = (cardId) => (
+        <CardDetailModal isOpen={true} onClose={vi.fn()} cardId={cardId} columnId="col-1" onNavigateCard={vi.fn()} />
+      );
+      const { rerender } = render(modal('card-1'));
+
+      editText('Updated card');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      rerender(modal('card-2'));
+      fireEvent.click(document.getElementById('card-detail-title'));
+
+      const textarea = screen.getByPlaceholderText('Enter card content...');
+      expect(textarea).not.toHaveAttribute('readonly');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+      resolveSave();
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      expect(screen.getByPlaceholderText('Enter card content...')).toBeInTheDocument();
+    });
+
     it('records an undoable edit that restores the previous description', async () => {
       const { recordAction } = renderEditable({ description: 'Old notes' });
 

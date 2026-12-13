@@ -159,8 +159,12 @@ const CardDetailModal = ({
   // Local state
   const [isEditingContent, setIsEditingContent] = useState(false);
   const [editContent, setEditContent] = useState('');
-  const [isSavingContent, setIsSavingContent] = useState(false);
-  const savingContentRef = useRef(false);
+  // Pending saves are tracked per card because navigation reuses this modal for another card.
+  const cardKey = `${columnId}/${cardId}`;
+  const currentCardKeyRef = useRef(cardKey);
+  const [savingCardKeys, setSavingCardKeys] = useState(() => new Set());
+  const savingCardKeysRef = useRef(new Set());
+  const isSavingContent = savingCardKeys.has(cardKey);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [showMoveMenu, setShowMoveMenu] = useState(false);
@@ -299,7 +303,8 @@ const CardDetailModal = ({
 
   const handleEditSave = useCallback(async () => {
     const trimmedContent = editContent.trim();
-    if (!trimmedContent || savingContentRef.current) return;
+    const savingKey = cardKey;
+    if (!trimmedContent || savingCardKeysRef.current.has(savingKey)) return;
     const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
     const updatedCard = {
       ...cardData,
@@ -308,8 +313,8 @@ const CardDetailModal = ({
       userColor: userColor || cardData.userColor || ''
     };
     // Lock the editor while the write is pending so later keystrokes can't be hidden unsaved.
-    savingContentRef.current = true;
-    setIsSavingContent(true);
+    savingCardKeysRef.current.add(savingKey);
+    setSavingCardKeys(new Set(savingCardKeysRef.current));
     try {
       await set(ref(database, cardPath), updatedCard);
     } catch (error) {
@@ -317,8 +322,8 @@ const CardDetailModal = ({
       showNotification('Could not save the card. Please try again.');
       return;
     } finally {
-      savingContentRef.current = false;
-      setIsSavingContent(false);
+      savingCardKeysRef.current.delete(savingKey);
+      setSavingCardKeys(new Set(savingCardKeysRef.current));
     }
     if (recordAction && trimmedContent !== cardData.content) {
       recordAction({
@@ -327,8 +332,10 @@ const CardDetailModal = ({
         redo: [{ type: 'set', path: cardPath, value: updatedCard }]
       });
     }
-    setIsEditingContent(false);
-  }, [editContent, boardId, columnId, cardId, cardData, displayName, userColor, recordAction, showNotification]);
+    if (currentCardKeyRef.current === savingKey) {
+      setIsEditingContent(false);
+    }
+  }, [editContent, cardKey, boardId, columnId, cardId, cardData, displayName, userColor, recordAction, showNotification]);
 
   const handleEditCancel = useCallback(() => {
     setIsEditingContent(false);
@@ -376,6 +383,10 @@ const CardDetailModal = ({
   useEffect(() => {
     setShowMoveMenu(false);
   }, [cardId, columnId]);
+
+  useEffect(() => {
+    currentCardKeyRef.current = cardKey;
+  }, [cardKey]);
 
   const handleKeyDown = useCallback((e) => {
     const isInInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
