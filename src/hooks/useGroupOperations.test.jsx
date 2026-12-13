@@ -378,6 +378,36 @@ describe('useGroupOperations', () => {
       consoleSpy.mockRestore();
     });
 
+    it('does not record an edit that fails to save', async () => {
+      const recordAction = vi.fn();
+      set.mockRejectedValueOnce(new Error('denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      await act(async () => {
+        await result.current.editComment('comment1', 'Updated');
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error updating comment');
+      consoleSpy.mockRestore();
+    });
+
+    it('does not record a delete that fails to save', async () => {
+      const recordAction = vi.fn();
+      remove.mockRejectedValueOnce(new Error('denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      await act(async () => {
+        await result.current.deleteComment('comment1');
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error deleting comment');
+      consoleSpy.mockRestore();
+    });
+
     it('ignores edits and deletes from non-authors', async () => {
       const recordAction = vi.fn();
       const { result } = renderHook(() => useGroupOperations({
