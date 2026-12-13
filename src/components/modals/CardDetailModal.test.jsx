@@ -717,6 +717,24 @@ describe('CardDetailModal', () => {
       expect(screen.getByPlaceholderText('Enter card content...')).toHaveValue('Updated card');
     });
 
+    it('locks the editor while the text save is pending', async () => {
+      let resolveSave;
+      set.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
+      renderEditable();
+
+      editText('Updated card');
+
+      const textarea = screen.getByPlaceholderText('Enter card content...');
+      expect(textarea).toHaveAttribute('readonly');
+      const savingButton = screen.getByRole('button', { name: 'Saving…' });
+      expect(savingButton).toBeDisabled();
+      fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+      expect(set).toHaveBeenCalledTimes(1);
+
+      resolveSave();
+      await waitFor(() => expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument());
+    });
+
     it('records an undoable edit that restores the previous description', async () => {
       const { recordAction } = renderEditable({ description: 'Old notes' });
 

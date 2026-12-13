@@ -159,6 +159,8 @@ const CardDetailModal = ({
   // Local state
   const [isEditingContent, setIsEditingContent] = useState(false);
   const [editContent, setEditContent] = useState('');
+  const [isSavingContent, setIsSavingContent] = useState(false);
+  const savingContentRef = useRef(false);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [showMoveMenu, setShowMoveMenu] = useState(false);
@@ -297,7 +299,7 @@ const CardDetailModal = ({
 
   const handleEditSave = useCallback(async () => {
     const trimmedContent = editContent.trim();
-    if (!trimmedContent) return;
+    if (!trimmedContent || savingContentRef.current) return;
     const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
     const updatedCard = {
       ...cardData,
@@ -305,12 +307,18 @@ const CardDetailModal = ({
       displayName: displayName || cardData.displayName || '',
       userColor: userColor || cardData.userColor || ''
     };
+    // Lock the editor while the write is pending so later keystrokes can't be hidden unsaved.
+    savingContentRef.current = true;
+    setIsSavingContent(true);
     try {
       await set(ref(database, cardPath), updatedCard);
     } catch (error) {
       console.error('Error saving card:', error);
       showNotification('Could not save the card. Please try again.');
       return;
+    } finally {
+      savingContentRef.current = false;
+      setIsSavingContent(false);
     }
     if (recordAction && trimmedContent !== cardData.content) {
       recordAction({
@@ -550,6 +558,8 @@ const CardDetailModal = ({
                     className="card-detail-content-edit"
                     value={editContent}
                     onChange={(e) => setEditContent(e.target.value)}
+                    readOnly={isSavingContent}
+                    aria-busy={isSavingContent}
                     autoFocus
                     placeholder="Enter card content..."
                   />
@@ -559,9 +569,9 @@ const CardDetailModal = ({
                     <button
                       className="btn success-btn"
                       onClick={handleEditSave}
-                      disabled={!editContent.trim()}
+                      disabled={!editContent.trim() || isSavingContent}
                     >
-                      Save
+                      {isSavingContent ? 'Saving…' : 'Save'}
                     </button>
                     <span className="card-detail-edit-hint">
                       {editContent.length} chars • Ctrl+Enter to save
