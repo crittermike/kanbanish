@@ -19,9 +19,10 @@ import { database } from '../utils/firebase';
  * @param {Function} params.setTimerData - Setter for timer state
  * @param {string|null} params.workflowPhase - Current workflow phase (tags timer)
  * @param {Object} params.columns - Current columns data (for clearing column timers)
+ * @param {Function} [params.showNotification] - Shows an error toast when a timer write fails
  * @returns {Object} Timer operations
  */
-export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase, columns }) => {
+export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase, columns, showNotification }) => {
   // Clear all column timers (mutual exclusion)
   const clearAllColumnTimers = useCallback(() => {
     if (!boardId || !columns) return;
@@ -50,8 +51,9 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
       })
       .catch(error => {
         console.error('Error starting timer:', error);
+        showNotification?.("Couldn't start the timer");
       });
-  }, [boardId, user, setTimerData, workflowPhase, clearAllColumnTimers]);
+  }, [boardId, user, setTimerData, workflowPhase, clearAllColumnTimers, showNotification]);
 
   const pauseTimer = useCallback(() => {
     if (!boardId || !user || !timerData) return;
@@ -70,8 +72,9 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
       })
       .catch(error => {
         console.error('Error pausing timer:', error);
+        showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, timerData, setTimerData]);
+  }, [boardId, user, timerData, setTimerData, showNotification]);
 
   const resumeTimer = useCallback(() => {
     if (!boardId || !user || !timerData || !timerData.pausedRemaining) return;
@@ -90,8 +93,9 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
       })
       .catch(error => {
         console.error('Error resuming timer:', error);
+        showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, timerData, setTimerData, clearAllColumnTimers]);
+  }, [boardId, user, timerData, setTimerData, clearAllColumnTimers, showNotification]);
 
   const resetTimer = useCallback(() => {
     if (!boardId || !user) return;
@@ -102,8 +106,9 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
       })
       .catch(error => {
         console.error('Error resetting timer:', error);
+        showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, setTimerData]);
+  }, [boardId, user, setTimerData, showNotification]);
 
   const restartTimer = useCallback(() => {
     if (!boardId || !user || !timerData) return;
@@ -122,8 +127,9 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
       })
       .catch(error => {
         console.error('Error restarting timer:', error);
+        showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, timerData, setTimerData, workflowPhase, clearAllColumnTimers]);
+  }, [boardId, user, timerData, setTimerData, workflowPhase, clearAllColumnTimers, showNotification]);
 
   return { startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer };
 };
