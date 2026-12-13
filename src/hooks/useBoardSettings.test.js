@@ -99,7 +99,7 @@ describe('useBoardSettings', () => {
       const { result } = renderHook(() => useBoardSettings({ ...mockProps, showNotification }));
 
       await act(async () => {
-        result.current.updateBoardSettings({ workflowPhase: 'INTERACTIONS' });
+        await result.current.updateBoardSettings({ workflowPhase: 'INTERACTIONS' });
       });
 
       expect(showNotification).toHaveBeenCalledWith('Couldn\'t save the board settings');
@@ -113,7 +113,7 @@ describe('useBoardSettings', () => {
       const { result } = renderHook(() => useBoardSettings({ ...mockProps, showNotification }));
 
       await act(async () => {
-        result.current.updateBoardSettings({ votingEnabled: false });
+        await result.current.updateBoardSettings({ votingEnabled: false });
       });
 
       expect(showNotification).not.toHaveBeenCalled();

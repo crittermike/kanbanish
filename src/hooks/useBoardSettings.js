@@ -117,7 +117,7 @@ export const useBoardSettings = ({ boardId, user, settingsState, setters, showNo
         ...newSettings
       };
 
-      set(settingsRef, updatedSettings)
+      return set(settingsRef, updatedSettings)
         .then(() => {
           applySettingsLocally(newSettings);
         })
@@ -128,6 +128,7 @@ export const useBoardSettings = ({ boardId, user, settingsState, setters, showNo
     } else {
       // If we're not connected to a board yet, just update the local state
       applySettingsLocally(newSettings);
+      return Promise.resolve();
     }
   }, [
     boardId, user, votingEnabled, downvotingEnabled, multipleVotesAllowed,
