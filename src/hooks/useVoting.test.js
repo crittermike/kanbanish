@@ -397,6 +397,58 @@ describe('useVoting', () => {
       window.confirm.mockRestore();
     });
 
+    it('should show exactly one notification when a write fails', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      set
+        .mockImplementationOnce(() => Promise.reject(new Error('PERMISSION_DENIED')))
+        .mockImplementationOnce(() => Promise.reject(new Error('PERMISSION_DENIED')));
+
+      const props = createMockProps({
+        columns: {
+          col1: {
+            cards: {
+              card1: { votes: 2, voters: { user1: 2 } },
+              card2: { votes: 1, voters: { user1: 1 } }
+            },
+            groups: { group1: { votes: 3, voters: { user1: 3 } } }
+          }
+        }
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      expect(result.current.resetAllVotes()).toBe(true);
+
+      await vi.waitFor(() => {
+        expect(mockShowNotification).toHaveBeenCalledWith('Error resetting votes');
+      });
+      expect(mockShowNotification).toHaveBeenCalledTimes(1);
+
+      window.confirm.mockRestore();
+      console.error.mockRestore();
+    });
+
+    it('should not show a notification when every write succeeds', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+      const props = createMockProps({
+        columns: {
+          col1: {
+            cards: { card1: { votes: 2, voters: { user1: 2 } } },
+            groups: { group1: { votes: 3, voters: { user1: 3 } } }
+          }
+        }
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      result.current.resetAllVotes();
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(mockShowNotification).not.toHaveBeenCalled();
+
+      window.confirm.mockRestore();
+    });
+
     it('should call window.confirm with the correct message', () => {
       vi.spyOn(window, 'confirm').mockReturnValue(false);
 
