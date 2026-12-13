@@ -580,7 +580,9 @@ describe('useColumnTimer', () => {
       ['pauseColumnTimer', set, (r) => r.pauseColumnTimer('col-1', running), "Couldn't update the timer"],
       ['resumeColumnTimer', set, (r) => r.resumeColumnTimer('col-1', paused), "Couldn't update the timer"],
       ['resetColumnTimer', remove, (r) => r.resetColumnTimer('col-1'), "Couldn't update the timer"],
-      ['restartColumnTimer', set, (r) => r.restartColumnTimer('col-1', running), "Couldn't update the timer"]
+      ['restartColumnTimer', set, (r) => r.restartColumnTimer('col-1', running), "Couldn't update the timer"],
+      ['setColumnDefaultTimer (set)', set, (r) => r.setColumnDefaultTimer('col-1', 600), "Couldn't save the column's default timer"],
+      ['setColumnDefaultTimer (clear)', remove, (r) => r.setColumnDefaultTimer('col-1', null), "Couldn't save the column's default timer"]
     ];
 
     it.each(cases)('%s shows a toast when the write fails', async (_name, writeFn, run, message) => {
