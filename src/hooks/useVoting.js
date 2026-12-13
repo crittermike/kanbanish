@@ -98,6 +98,8 @@ export const useVoting = ({
       return false;
     }
 
+    const writes = [];
+
     // Loop through all columns and cards
     Object.entries(columns).forEach(([columnId, column]) => {
       if (column.cards) {
@@ -105,10 +107,13 @@ export const useVoting = ({
           // Reset votes to 0 and clear all voters
           const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}`);
           const updatedCard = { ...card, votes: 0, voters: {} };
-          withRetry(() => set(cardRef, updatedCard), { operationName: 'Reset card votes' })
-            .catch(error => {
-              console.error(`Error resetting votes for card ${cardId}:`, error);
-            });
+          writes.push(
+            withRetry(() => set(cardRef, updatedCard), { operationName: 'Reset card votes' })
+              .catch(error => {
+                console.error(`Error resetting votes for card ${cardId}:`, error);
+                throw error;
+              })
+          );
         });
       }
 
@@ -118,16 +123,26 @@ export const useVoting = ({
           // Reset group votes to 0 and clear all voters
           const groupRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}`);
           const updatedGroup = { ...group, votes: 0, voters: {} };
-          withRetry(() => set(groupRef, updatedGroup), { operationName: 'Reset group votes' })
-            .catch(error => {
-              console.error(`Error resetting votes for group ${groupId}:`, error);
-            });
+          writes.push(
+            withRetry(() => set(groupRef, updatedGroup), { operationName: 'Reset group votes' })
+              .catch(error => {
+                console.error(`Error resetting votes for group ${groupId}:`, error);
+                throw error;
+              })
+          );
         });
       }
     });
 
+    // One toast for the whole reset, not one per failed write
+    Promise.allSettled(writes).then(results => {
+      if (results.some(r => r.status === 'rejected')) {
+        showNotification('Error resetting votes');
+      }
+    });
+
     return true;
-  }, [boardId, user, columns]);
+  }, [boardId, user, columns, showNotification]);
 
   // Upvote a group
   const upvoteGroup = useCallback((columnId, groupId, currentVotes = 0) => {
