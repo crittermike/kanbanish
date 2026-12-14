@@ -698,6 +698,100 @@ describe('useGroups', () => {
     });
   });
 
+  describe('retry after a transient failure', () => {
+    const networkError = () => Object.assign(new Error('offline'), { code: 'NETWORK_ERROR' });
+    const failFirstCall = mockFn => mockFn.mockImplementationOnce(() => Promise.reject(networkError()));
+    const groupedColumns = {
+      col1: {
+        cards: { card1: { content: 'a', groupId: 'group1' }, card2: { content: 'b', groupId: 'group1' } },
+        groups: { group1: { name: 'G1', cardIds: ['card1', 'card2'] } }
+      },
+      col2: { cards: {} }
+    };
+
+    // Lets withRetry's backoff timers fire while the operation is pending
+    const settle = async promise => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10000);
+      });
+      return promise;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      set.mockImplementation(() => Promise.resolve());
+      remove.mockImplementation(() => Promise.resolve());
+    });
+
+    it('re-sends the move writes and records undo', async () => {
+      failFirstCall(remove);
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({ columns: groupedColumns, recordAction })));
+
+      let promise;
+      act(() => {
+        promise = result.current.moveCard('card1', 'col1', 'col2');
+      });
+      await expect(settle(promise)).resolves.toBeUndefined();
+
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect(recordAction).toHaveBeenCalledWith(expect.objectContaining({ description: 'Card moved' }));
+    });
+
+    it('re-sends every grouping write and records undo', async () => {
+      failFirstCall(set);
+      const showNotification = vi.fn();
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({ showNotification, recordAction })));
+
+      act(() => {
+        result.current.createCardGroup('col1', ['card1', 'card2']);
+      });
+      await settle();
+
+      // Group + two card groupIds, sent on both attempts
+      expect(set).toHaveBeenCalledTimes(6);
+      expect(showNotification).not.toHaveBeenCalled();
+      expect(recordAction).toHaveBeenCalledWith(expect.objectContaining({ description: 'Cards grouped' }));
+    });
+
+    it('re-sends every ungrouping write and records undo', async () => {
+      failFirstCall(remove);
+      const showNotification = vi.fn();
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({
+        columns: groupedColumns, showNotification, recordAction
+      })));
+
+      act(() => {
+        result.current.ungroupCards('col1', 'group1');
+      });
+      await settle();
+
+      expect(remove).toHaveBeenCalledTimes(6);
+      expect(showNotification).not.toHaveBeenCalled();
+      expect(recordAction).toHaveBeenCalledWith(expect.objectContaining({ description: 'Cards ungrouped' }));
+    });
+
+    it('re-sends every remove-all-grouping write', async () => {
+      failFirstCall(remove);
+      const { result } = renderHook(() => useGroups(createMockProps({ columns: groupedColumns })));
+
+      let promise;
+      act(() => {
+        promise = result.current.removeAllGrouping();
+      });
+      await expect(settle(promise)).resolves.toBeDefined();
+
+      expect(remove).toHaveBeenCalledTimes(6);
+    });
+  });
+
   describe('removeAllGrouping', () => {
     it('should remove all groups and card groupIds across columns', async () => {
       const props = createMockProps({
