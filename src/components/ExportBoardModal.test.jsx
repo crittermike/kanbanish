@@ -984,3 +984,70 @@ describe('ExportBoardModal - hidden interactions before Discuss', () => {
     expect(column.groups[0].cards[0].votes).toBe(9);
   });
 });
+
+describe('ExportBoardModal - multi-line cards in Markdown', () => {
+  beforeEach(() => {
+    boardContext = {
+      ...mockBoardContext,
+      columns: {
+        column1: {
+          title: 'Ideas',
+          cards: {
+            card1: {
+              content: 'First line\nSecond line',
+              votes: 1,
+              tags: ['tag'],
+              comments: { c1: { content: 'Comment one\nComment two' } }
+            },
+            card2: {
+              content: 'Grouped first\nGrouped second',
+              votes: 2,
+              groupId: 'group1',
+              comments: { c2: { content: 'Nested one\nNested two' } },
+              reactions: { '👍': { count: 1 } }
+            }
+          },
+          groups: {
+            group1: {
+              name: 'Group',
+              cardIds: ['card2'],
+              comments: { gc: { content: 'Group one\n\nGroup two' } }
+            }
+          }
+        }
+      }
+    };
+  });
+
+  afterEach(() => {
+    boardContext = mockBoardContext;
+  });
+
+  const renderMarkdown = () => {
+    render(<ExportBoardModal isOpen onClose={vi.fn()} />);
+    return screen.getByRole('textbox').value;
+  };
+
+  test('keeps votes and tags in the heading and puts later lines below it', () => {
+    expect(renderMarkdown()).toContain(
+      '### First line (1 votes) [tag]\n\nSecond line\n\n**Comments:**\n\n- Comment one\n  Comment two\n'
+    );
+  });
+
+  test('bolds only the first line of a grouped card and keeps its lines, comments and reactions in the item', () => {
+    expect(renderMarkdown()).toContain(
+      '- **Grouped first** (2 votes)\n  Grouped second\n' +
+      '  - **Comments:**\n    - Nested one\n      Nested two\n' +
+      '  - **Reactions:** 👍 (1)\n'
+    );
+  });
+
+  test('trims whitespace before the line break so the bold first line closes', () => {
+    boardContext.columns.column1.cards.card2.content = 'Grouped first \nGrouped second';
+    expect(renderMarkdown()).toContain('- **Grouped first** (2 votes)\n  Grouped second\n');
+  });
+
+  test('indents continuation lines of a multi-line group comment', () => {
+    expect(renderMarkdown()).toContain('**Group Comments:**\n- Group one\n\n  Group two\n');
+  });
+});

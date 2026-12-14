@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { ref, set } from 'firebase/database';
+import { ref, remove, set } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { HEALTH_CHECK_QUESTIONS, useHealthCheck } from './useHealthCheck';
 
@@ -18,6 +18,7 @@ const createMockProps = (overrides = {}) => ({
   user: { uid: 'user1' },
   healthCheckVotes: {},
   setUserHealthCheckVotes: vi.fn(),
+  showNotification: vi.fn(),
   ...overrides
 });
 
@@ -81,6 +82,21 @@ describe('useHealthCheck', () => {
       const updaterFn = mockProps.setUserHealthCheckVotes.mock.calls[0][0];
       const newState = updaterFn({ teamwork: 3 });
       expect(newState).toEqual({ teamwork: 3, process: 5 });
+      expect(mockProps.showNotification).not.toHaveBeenCalled();
+    });
+
+    it('should show an error and keep the previous rating when the save fails', async () => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockImplementationOnce(() => Promise.reject(new Error('permission denied')));
+      const { result } = renderHook(() => useHealthCheck(mockProps));
+
+      await act(async () => {
+        result.current.submitHealthCheckVote('teamwork', 2);
+      });
+
+      expect(mockProps.showNotification).toHaveBeenCalledWith('Error saving your rating');
+      expect(mockProps.setUserHealthCheckVotes).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
     });
 
     it('should accept rating of 1 (minimum valid)', async () => {
@@ -239,6 +255,34 @@ describe('useHealthCheck', () => {
       expect(teamworkStats.distribution).toEqual([1, 1, 1, 1, 1]);
       expect(teamworkStats.average).toBe(3);
       expect(teamworkStats.totalVotes).toBe(5);
+    });
+  });
+
+  describe('resetHealthCheck', () => {
+    it('clears local answers without a toast on success', async () => {
+      const { result } = renderHook(() => useHealthCheck(mockProps));
+
+      await act(async () => {
+        await result.current.resetHealthCheck();
+      });
+
+      expect(remove).toHaveBeenCalled();
+      expect(mockProps.setUserHealthCheckVotes).toHaveBeenCalled();
+      expect(mockProps.showNotification).not.toHaveBeenCalled();
+    });
+
+    it('shows an error and keeps local answers when the reset fails', async () => {
+      remove.mockRejectedValueOnce(new Error('permission denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useHealthCheck(mockProps));
+
+      await act(async () => {
+        await result.current.resetHealthCheck();
+      });
+
+      expect(mockProps.setUserHealthCheckVotes).not.toHaveBeenCalled();
+      expect(mockProps.showNotification).toHaveBeenCalledWith("Couldn't clear the earlier health check answers");
+      consoleSpy.mockRestore();
     });
   });
 });

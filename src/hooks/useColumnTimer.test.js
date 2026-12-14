@@ -571,4 +571,43 @@ describe('useColumnTimer', () => {
       expect(remove).not.toHaveBeenCalled();
     });
   });
+
+  describe('error notifications', () => {
+    const running = { duration: 300, originalDuration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null };
+    const paused = { duration: 300, originalDuration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
+    const cases = [
+      ['startColumnTimer', set, (r) => r.startColumnTimer('col-1', 300), "Couldn't start the timer"],
+      ['pauseColumnTimer', set, (r) => r.pauseColumnTimer('col-1', running), "Couldn't update the timer"],
+      ['resumeColumnTimer', set, (r) => r.resumeColumnTimer('col-1', paused), "Couldn't update the timer"],
+      ['resetColumnTimer', remove, (r) => r.resetColumnTimer('col-1'), "Couldn't update the timer"],
+      ['restartColumnTimer', set, (r) => r.restartColumnTimer('col-1', running), "Couldn't update the timer"],
+      ['setColumnDefaultTimer (set)', set, (r) => r.setColumnDefaultTimer('col-1', 600), "Couldn't save the column's default timer"],
+      ['setColumnDefaultTimer (clear)', remove, (r) => r.setColumnDefaultTimer('col-1', null), "Couldn't save the column's default timer"]
+    ];
+
+    it.each(cases)('%s shows a toast when the write fails', async (_name, writeFn, run, message) => {
+      vi.mocked(writeFn).mockRejectedValueOnce(new Error('Firebase error'));
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useColumnTimer(createMockProps({ showNotification })));
+
+      await act(async () => {
+        run(result.current);
+      });
+
+      expect(showNotification).toHaveBeenCalledWith(message);
+      consoleErrorSpy.mockRestore();
+    });
+
+    it.each(cases)('%s shows no toast when the write succeeds', async (_name, _writeFn, run) => {
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useColumnTimer(createMockProps({ showNotification })));
+
+      await act(async () => {
+        run(result.current);
+      });
+
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -10,9 +10,10 @@ import { database } from '../utils/firebase';
  * @param {Object|null} params.user - Current Firebase user
  * @param {Object} params.pollVotes - All poll votes keyed by userId
  * @param {Function} params.setUserPollVote - Setter for current user's poll vote
+ * @param {Function} [params.showNotification] - Shows a toast when a rating save or reset fails
  * @returns {Object} Poll operations
  */
-export const usePoll = ({ boardId, user, pollVotes, setUserPollVote }) => {
+export const usePoll = ({ boardId, user, pollVotes, setUserPollVote, showNotification }) => {
   const submitPollVote = useCallback((rating) => {
     if (!boardId || !user || rating < 1 || rating > 5) {
       return;
@@ -23,8 +24,9 @@ export const usePoll = ({ boardId, user, pollVotes, setUserPollVote }) => {
       setUserPollVote(rating);
     }).catch(error => {
       console.error('Error submitting poll vote:', error);
+      showNotification?.('Error saving your rating');
     });
-  }, [boardId, user, setUserPollVote]);
+  }, [boardId, user, setUserPollVote, showNotification]);
 
   const getPollStats = useCallback(() => {
     const votes = Object.values(pollVotes);
@@ -55,8 +57,9 @@ export const usePoll = ({ boardId, user, pollVotes, setUserPollVote }) => {
       setUserPollVote(null);
     }).catch(error => {
       console.error('Error resetting poll:', error);
+      showNotification?.("Couldn't clear the earlier poll answers");
     });
-  }, [boardId, user, setUserPollVote]);
+  }, [boardId, user, setUserPollVote, showNotification]);
 
   return { submitPollVote, getPollStats, resetPoll };
 };

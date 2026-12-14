@@ -92,6 +92,8 @@ function countCards(columns) {
   );
 }
 
+const CREATE_ERROR_MESSAGE = "Couldn't create the board. Try again.";
+
 /**
  * Dashboard component — landing page shown when no board is active.
  * Displays recent/pinned boards, one-click board creation from templates, and joining by ID.
@@ -100,11 +102,15 @@ function countCards(columns) {
  * @param {Function} props.onOpenBoard - Called with boardId to navigate to a board
  * @param {boolean} props.darkMode - Current dark mode state
  * @param {Function} props.onToggleDarkMode - Toggle dark mode callback
+ * @param {boolean} [props.templateLinkFailed] - A ?template= link failed to create its board
+ * @param {Function} [props.onClearTemplateLinkError] - Clears templateLinkFailed
  */
-function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
+function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed = false, onClearTemplateLinkError }) {
   const { recentBoards, removeBoard, togglePin, updateBoardMeta, clearAll } = useRecentBoards();
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [createFailed, setCreateFailed] = useState(false);
+  const createError = createFailed || templateLinkFailed ? CREATE_ERROR_MESSAGE : '';
   const quickTemplates = useMemo(() => getQuickTemplates(getLastTemplateId()), []);
   const [joinBoardId, setJoinBoardId] = useState('');
   const [joinError, setJoinError] = useState('');
@@ -160,6 +166,8 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
   const handleCreateFromTemplate = useCallback(template => {
     if (isCreating) return;
     setIsCreating(true);
+    setCreateFailed(false);
+    onClearTemplateLinkError?.();
 
     const userPromise = user
       ? Promise.resolve(user)
@@ -178,9 +186,10 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
       })
       .catch(error => {
         console.error('Error creating board:', error);
+        setCreateFailed(true);
         setIsCreating(false);
       });
-  }, [isCreating, user, onOpenBoard]);
+  }, [isCreating, user, onOpenBoard, onClearTemplateLinkError]);
 
   // Navigate to a board
   const handleOpenBoard = (boardId) => {
@@ -253,6 +262,11 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
           <div className="dashboard-section-header">
             <h2>New board</h2>
           </div>
+          {createError && (
+            <p className="dashboard-create-error" role="alert">
+              {createError}
+            </p>
+          )}
           <div className="dashboard-template-tiles">
             {quickTemplates.map(template => (
               <TemplateLink
@@ -404,6 +418,7 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode }) {
         onClose={() => setIsTemplateModalOpen(false)}
         onSelectTemplate={handleCreateFromTemplate}
         disabled={isCreating}
+        error={createError}
       />
     </div>
   );

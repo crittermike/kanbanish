@@ -130,6 +130,44 @@ describe('useGroupOperations', () => {
     });
   });
 
+  describe('when saving a reaction fails', () => {
+    const react = async emoji => {
+      const { result } = renderHook(() => useGroupOperations(mockProps));
+      await act(async () => {
+        await result.current.addReaction({ stopPropagation: vi.fn() }, emoji);
+      });
+    };
+
+    it('shows an error when adding a reaction fails', async () => {
+      set.mockRejectedValueOnce(new Error('denied'));
+      await react('🎉');
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('shows an error when removing a reaction fails', async () => {
+      remove.mockRejectedValueOnce(new Error('denied'));
+      await react('👍');
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it('reverts the user marker when the count write fails after adding', async () => {
+      set.mockResolvedValueOnce().mockRejectedValueOnce(new Error('denied'));
+      await react('🎉');
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+
+    it('restores the user marker when the count write fails after removing', async () => {
+      set.mockRejectedValueOnce(new Error('denied'));
+      await react('👍');
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(set).toHaveBeenCalledTimes(2);
+      expect(set.mock.calls[1][1]).toBe(true);
+    });
+  });
+
   describe('Comment Operations', () => {
     it('should identify comment authorship correctly', () => {
       const { result } = renderHook(() => useGroupOperations(mockProps));
@@ -298,6 +336,76 @@ describe('useGroupOperations', () => {
         redo: [{ type: 'remove', path: commentPath }]
       });
       expect(remove).toHaveBeenCalled();
+    });
+
+    it('records an undoable add that removes the new comment', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      act(() => {
+        result.current.setNewComment('New comment');
+      });
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      const newPath = 'boards/board-123/columns/column-456/groups/group-789/comments/mock-id-123';
+      const commentData = set.mock.calls[0][1];
+      expect(commentData).toEqual(expect.objectContaining({ content: 'New comment', createdBy: 'user1' }));
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Comment added',
+        undo: [{ type: 'remove', path: newPath }],
+        redo: [{ type: 'set', path: newPath, value: commentData }]
+      });
+    });
+
+    it('does not record an add that fails to save', async () => {
+      const recordAction = vi.fn();
+      set.mockRejectedValueOnce(new Error('denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      act(() => {
+        result.current.setNewComment('New comment');
+      });
+      await act(async () => {
+        await result.current.addComment();
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error adding comment');
+      expect(result.current.newComment).toBe('New comment');
+      consoleSpy.mockRestore();
+    });
+
+    it('does not record an edit that fails to save', async () => {
+      const recordAction = vi.fn();
+      set.mockRejectedValueOnce(new Error('denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      await act(async () => {
+        await result.current.editComment('comment1', 'Updated');
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error updating comment');
+      consoleSpy.mockRestore();
+    });
+
+    it('does not record a delete that fails to save', async () => {
+      const recordAction = vi.fn();
+      remove.mockRejectedValueOnce(new Error('denied'));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+
+      await act(async () => {
+        await result.current.deleteComment('comment1');
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error deleting comment');
+      consoleSpy.mockRestore();
     });
 
     it('ignores edits and deletes from non-authors', async () => {

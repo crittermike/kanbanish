@@ -4,6 +4,7 @@ import { useBoardBackground } from '../hooks/useBoardBackground';
 import { useBoardSeries } from '../hooks/useBoardSeries';
 import { useBoardSettings } from '../hooks/useBoardSettings';
 import { useColumnTimer } from '../hooks/useColumnTimer';
+import { filterCurrentRunMarks, useDiscussedItems } from '../hooks/useDiscussedItems';
 import { useGroups } from '../hooks/useGroups';
 import { useHealthCheck, HEALTH_CHECK_QUESTIONS } from '../hooks/useHealthCheck';
 import { usePoll } from '../hooks/usePoll';
@@ -37,6 +38,14 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const [user, setUser] = useState(null);
   const [boardId, setBoardId] = useState(initialBoardId);
   const [boardTitle, setBoardTitle] = useState(DEFAULT_BOARD_TITLE);
+  // The board title as Firebase reports it (including our own pending writes, which Firebase
+  // applies locally right away): undefined until the first snapshot, null when absent
+  const dbTitleRef = useRef(undefined);
+  // A rename made before the first snapshot, saved once the baseline is known
+  const queuedTitleRef = useRef(null);
+  // Recent rename history entries, oldest first, so a failed save can be dropped from the chain
+  const titleActionsRef = useRef([]);
+  const saveBoardTitleRef = useRef(null);
   const [columns, setColumns] = useState({});
   const [sortByVotes, setSortByVotesState] = useState(false);
   const [votingEnabled, setVotingEnabled] = useState(false);
@@ -52,6 +61,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   // New workflow phase system
   const [workflowPhase, setWorkflowPhase] = useState(WORKFLOW_PHASES.CREATION);
   const [resultsViewIndex, setResultsViewIndex] = useState(0); // For navigating results
+  const [discussedMarks, setDiscussedMarks] = useState({}); // { runKey: { itemId: true } } shared Discuss progress
 
   // Closing poll state
   const [pollVotes, setPollVotes] = useState({}); // { userId: rating }
@@ -140,16 +150,26 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       // Reset initial workflow phase tracking for the new board
       initialWorkflowPhaseRef.current = null;
       setInitialWorkflowPhase(null);
+      dbTitleRef.current = undefined;
+      queuedTitleRef.current = null;
+      titleActionsRef.current = [];
 
       // Listen for changes to the board
       onValue(newBoardRef, snapshot => {
         const boardData = snapshot.val();
         if (boardData) {
-          if (typeof boardData.title === 'string') {
-            setBoardTitle(boardData.title);
+          const title = typeof boardData.title === 'string' ? boardData.title : null;
+          dbTitleRef.current = title;
+          const queuedTitle = queuedTitleRef.current;
+          if (queuedTitle !== null) {
+            queuedTitleRef.current = null;
+            saveBoardTitleRef.current?.(queuedTitle);
+          } else if (title !== null) {
+            setBoardTitle(title);
           }
           setColumns(boardData.columns || {});
           setColumnOrder(boardData.columnOrder || null);
+          setDiscussedMarks(boardData.discussedItems || {});
 
           // Set board owner
           if (boardData.owner) {
@@ -269,6 +289,9 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     getAllUsersAddingCards
   } = usePresence({ boardId, user, displayName, userColor });
 
+  // Notification hook (from NotificationContext, which wraps BoardProvider)
+  const { showNotification } = useNotification();
+
   // Update display name and color (persists to user prefs)
   const updateDisplayName = useCallback((newName) => {
     setDisplayName(newName);
@@ -276,12 +299,13 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
       get(userPrefsRef).then(snapshot => {
         const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-        set(userPrefsRef, { ...currentPrefs, displayName: newName });
+        return set(userPrefsRef, { ...currentPrefs, displayName: newName });
       }).catch(error => {
         console.error('Error saving display name:', error);
+        showNotification('Could not save your name. Please try again.');
       });
     }
-  }, [user]);
+  }, [user, showNotification]);
 
   const updateUserColor = useCallback((newColor) => {
     setUserColor(newColor);
@@ -289,12 +313,13 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
       get(userPrefsRef).then(snapshot => {
         const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-        set(userPrefsRef, { ...currentPrefs, userColor: newColor });
+        return set(userPrefsRef, { ...currentPrefs, userColor: newColor });
       }).catch(error => {
         console.error('Error saving user color:', error);
+        showNotification('Could not save your color. Please try again.');
       });
     }
-  }, [user]);
+  }, [user, showNotification]);
 
   // Clear display name (used when removing name)
   const clearDisplayName = useCallback(() => {
@@ -305,9 +330,10 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       get(userPrefsRef).then(snapshot => {
         const currentPrefs = snapshot.exists() ? snapshot.val() : {};
         const { displayName: _dn, userColor: _uc, ...rest } = currentPrefs;
-        set(userPrefsRef, rest);
+        return set(userPrefsRef, rest);
       }).catch(error => {
         console.error('Error clearing display name:', error);
+        showNotification('Could not save your name. Please try again.');
       });
       // Also clear from presence
       if (boardId) {
@@ -317,17 +343,16 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
           uid: user.uid,
           displayName: '',
           color: ''
+        }).catch(error => {
+          console.error('Error clearing presence name:', error);
         });
       }
     }
-  }, [user, boardId]);
-
-  // Notification hook (from NotificationContext, which wraps BoardProvider)
-  const { showNotification } = useNotification();
+  }, [user, boardId, showNotification]);
 
   // Undo/redo system
   const {
-    recordAction, undo, redo,
+    recordAction, discardAction, undo, redo,
     canUndo, canRedo, pastCount, futureCount
   } = useUndoRedo({ boardId, showNotification });
 
@@ -356,7 +381,8 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       setWorkflowPhase, setResultsViewIndex, setShowDisplayNames, setDetailNavigationHintsDismissed,
       setBackgroundId, setCustomBackgroundCss, setCustomBackgroundSize: setCustomBackgroundSizeState,
       setFlowStartedAt
-    }
+    },
+    showNotification
   });
 
   // Board background hook
@@ -368,11 +394,11 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
 
   // Poll and health check hooks
   const { submitPollVote, getPollStats, resetPoll } = usePoll({
-    boardId, user, pollVotes, setUserPollVote
+    boardId, user, pollVotes, setUserPollVote, showNotification
   });
 
   const { submitHealthCheckVote, getHealthCheckStats, resetHealthCheck } = useHealthCheck({
-    boardId, user, healthCheckVotes, setUserHealthCheckVotes
+    boardId, user, healthCheckVotes, setUserHealthCheckVotes, showNotification
   });
 
   // Voting operations
@@ -388,7 +414,13 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const {
     moveCard, createCardGroup, ungroupCards,
     removeAllGrouping, updateGroupName, toggleGroupExpanded
-  } = useGroups({ boardId, user, columns, recordAction });
+  } = useGroups({ boardId, user, columns, recordAction, showNotification });
+
+  const { markItemDiscussed, resetDiscussedItems } = useDiscussedItems({ boardId, user, flowStartedAt });
+  const discussedItems = useMemo(
+    () => filterCurrentRunMarks(discussedMarks, flowStartedAt),
+    [discussedMarks, flowStartedAt]
+  );
 
   // Workflow phase transitions and results navigation
   const {
@@ -396,21 +428,22 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     navigateResults, goToResult, getSortedItemsForResults
   } = useWorkflow({
     updateBoardSettings, columns, workflowPhase, retrospectiveMode,
-    resultsViewIndex, removeAllGrouping, flowStartedAt, resetPoll, resetHealthCheck
+    resultsViewIndex, removeAllGrouping, flowStartedAt, resetPoll, resetHealthCheck,
+    resetDiscussedItems, showNotification
   });
 
   // Per-column timer functions
   const {
     startColumnTimer, pauseColumnTimer, resumeColumnTimer, resetColumnTimer, restartColumnTimer, setColumnDefaultTimer
   } = useColumnTimer({
-    boardId, user, workflowPhase, columns
+    boardId, user, workflowPhase, columns, showNotification
   });
 
   // Global timer functions
   const {
     startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer
   } = useTimer({
-    boardId, user, timerData, setTimerData, workflowPhase, columns
+    boardId, user, timerData, setTimerData, workflowPhase, columns, showNotification
   });
   // Board series operations (link boards into an ordered chain)
   const {
@@ -511,18 +544,55 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       setBoardId(boardIdToOpen);
     };
 
+    // Save a board title. The undo entry is recorded right away so it keeps its place in
+    // history, and is dropped again if the save fails.
+    const saveBoardTitle = newTitle => {
+      const previousTitle = dbTitleRef.current;
+      if (newTitle === previousTitle) {
+        return;
+      }
+
+      const titlePath = `boards/${boardId}/title`;
+      const action = {
+        description: 'Board renamed',
+        // A title-less board shows the default title, so undo restores that
+        undo: [{ type: 'set', path: titlePath, value: previousTitle ?? DEFAULT_BOARD_TITLE }],
+        redo: [{ type: 'set', path: titlePath, value: newTitle }]
+      };
+      recordAction(action);
+      titleActionsRef.current = [...titleActionsRef.current.slice(-49), action];
+      dbTitleRef.current = newTitle;
+
+      set(ref(database, titlePath), newTitle).catch(error => {
+        console.error('Error updating board title:', error);
+        showNotification('Error renaming board');
+        // The next rename was recorded on top of this one; it now undoes to this one's baseline
+        const actions = titleActionsRef.current;
+        const index = actions.indexOf(action);
+        if (index !== -1 && index + 1 < actions.length) {
+          actions[index + 1].undo = action.undo;
+        }
+        titleActionsRef.current = actions.filter(a => a !== action);
+        discardAction(action);
+        // Firebase has already rolled back its local copy, so show what it holds now
+        setBoardTitle(dbTitleRef.current ?? DEFAULT_BOARD_TITLE);
+      });
+    };
+    saveBoardTitleRef.current = saveBoardTitle;
+
     // Update board title
     const updateBoardTitle = newTitle => {
       // Optimistically update the local state first for better UI responsiveness
       setBoardTitle(newTitle);
 
-      if (boardId && user) {
-        const titleRef = ref(database, `boards/${boardId}/title`);
-        set(titleRef, newTitle)
-          .catch(error => {
-            console.error('Error updating board title:', error);
-          });
+      if (!boardId || !user) {
+        return;
       }
+      if (dbTitleRef.current === undefined) {
+        queuedTitleRef.current = newTitle;
+        return;
+      }
+      saveBoardTitle(newTitle);
     };
 
     // Update dark mode preference
@@ -531,15 +601,12 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
         const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
         get(userPrefsRef).then(snapshot => {
           const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-          set(userPrefsRef, { ...currentPrefs, darkMode: enabled })
-            .then(() => {
-              setDarkMode(enabled);
-            })
-            .catch(error => {
-              console.error('Error updating dark mode preference:', error);
-            });
+          return set(userPrefsRef, { ...currentPrefs, darkMode: enabled });
+        }).then(() => {
+          setDarkMode(enabled);
         }).catch(error => {
-          console.error('Error reading preferences:', error);
+          console.error('Error updating dark mode preference:', error);
+          showNotification('Could not save your theme. Please try again.');
         });
       } else {
         setDarkMode(enabled);
@@ -575,6 +642,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     resultsViewIndex, setResultsViewIndex,
     startFlow, endFlow, flowStartedAt,
     goToPhase, navigateResults, goToResult, getSortedItemsForResults,
+    discussedItems, markItemDiscussed,
       // Poll system
     pollVotes, userPollVote, submitPollVote, getPollStats,
       // Health check system
@@ -637,6 +705,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     resultsViewIndex, setResultsViewIndex,
     startFlow, endFlow, flowStartedAt,
     goToPhase, navigateResults, goToResult, getSortedItemsForResults,
+    discussedItems, markItemDiscussed,
     pollVotes, userPollVote, submitPollVote, getPollStats,
     healthCheckVotes, userHealthCheckVotes, submitHealthCheckVote,
     getHealthCheckStats, resetHealthCheck,
@@ -644,7 +713,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     toggleGroupExpanded, upvoteGroup, downvoteGroup, usersAddingCards,
     startCardCreation, stopCardCreation, getUsersAddingCardsInColumn,
     getAllUsersAddingCards, startColumnTimer, pauseColumnTimer, resumeColumnTimer,
-    resetColumnTimer, restartColumnTimer, setColumnDefaultTimer, timerData, startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer, boardOwner, recordAction, undo, redo,
+    resetColumnTimer, restartColumnTimer, setColumnDefaultTimer, timerData, startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer, boardOwner, recordAction, discardAction, undo, redo, showNotification,
     canUndo, canRedo, pastCount, futureCount,
     initialWorkflowPhase,
     previousBoardId, nextBoardId, startNextBoard, linkToPreviousBoard, unlinkFromSeries,

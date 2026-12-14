@@ -22,7 +22,9 @@ describe('useWorkflow', () => {
   describe('startFlow / endFlow', () => {
     it('starts at Add with voting on, clears earlier answers, and records the start time', () => {
       vi.spyOn(Date, 'now').mockReturnValue(1000);
-      mockProps = createMockProps({ resetPoll: vi.fn(), resetHealthCheck: vi.fn() });
+      mockProps = createMockProps({
+        resetPoll: vi.fn(), resetHealthCheck: vi.fn(), resetDiscussedItems: vi.fn()
+      });
       const { result } = renderHook(() => useWorkflow(mockProps));
 
       act(() => {
@@ -38,6 +40,7 @@ describe('useWorkflow', () => {
       });
       expect(mockProps.resetPoll).toHaveBeenCalled();
       expect(mockProps.resetHealthCheck).toHaveBeenCalled();
+      expect(mockProps.resetDiscussedItems).toHaveBeenCalled();
       Date.now.mockRestore();
     });
 
@@ -76,7 +79,8 @@ describe('useWorkflow', () => {
       mockProps = createMockProps({
         workflowPhase: WORKFLOW_PHASES.HEALTH_CHECK_RESULTS,
         resetPoll: vi.fn(),
-        resetHealthCheck: vi.fn()
+        resetHealthCheck: vi.fn(),
+        resetDiscussedItems: vi.fn()
       });
       const { result } = renderHook(() => useWorkflow(mockProps));
 
@@ -85,6 +89,7 @@ describe('useWorkflow', () => {
       });
 
       expect(mockProps.resetHealthCheck).not.toHaveBeenCalled();
+      expect(mockProps.resetDiscussedItems).toHaveBeenCalled();
       expect(mockProps.updateBoardSettings).toHaveBeenCalledWith(expect.objectContaining({
         retrospectiveMode: true,
         workflowPhase: WORKFLOW_PHASES.CREATION
@@ -112,16 +117,40 @@ describe('useWorkflow', () => {
         workflowPhase: WORKFLOW_PHASES.INTERACTIONS,
         columns: { col1: { cards: {}, groups: { group1: { name: 'Group 1' } } } }
       });
+      mockProps.showNotification = vi.fn();
       const { result } = renderHook(() => useWorkflow(mockProps));
 
       await act(async () => {
         result.current.goToPhase(WORKFLOW_PHASES.CREATION);
       });
 
+      expect(mockProps.showNotification).not.toHaveBeenCalled();
       expect(window.confirm).toHaveBeenCalled();
       expect(mockProps.removeAllGrouping).toHaveBeenCalled();
       expect(mockProps.updateBoardSettings).toHaveBeenCalledWith({ workflowPhase: WORKFLOW_PHASES.CREATION });
       window.confirm.mockRestore();
+    });
+
+    it('shows an error and stays on the current step when undoing grouping fails', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockProps = createMockProps({
+        retrospectiveMode: true,
+        workflowPhase: WORKFLOW_PHASES.INTERACTIONS,
+        columns: { col1: { cards: {}, groups: { group1: { name: 'Group 1' } } } },
+        removeAllGrouping: vi.fn(() => Promise.reject(new Error('offline'))),
+        showNotification: vi.fn()
+      });
+      const { result } = renderHook(() => useWorkflow(mockProps));
+
+      await act(async () => {
+        result.current.goToPhase(WORKFLOW_PHASES.CREATION);
+      });
+
+      expect(mockProps.showNotification).toHaveBeenCalledWith(expect.stringContaining('Couldn\'t undo grouping'));
+      expect(mockProps.updateBoardSettings).not.toHaveBeenCalled();
+      window.confirm.mockRestore();
+      consoleError.mockRestore();
     });
 
     it('stays put when going back to Add is cancelled', () => {

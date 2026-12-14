@@ -15,9 +15,11 @@ import { hasCardAddedSince } from '../utils/workflowUtils';
  * @param {string|null} params.boardId - Current board ID
  * @param {Object|null} params.user - Current Firebase user
  * @param {Object} params.columns - Board columns data
+ * @param {Function|null} [params.recordAction] - Records an undoable action
+ * @param {Function|null} [params.showNotification] - Shows an error toast when a write fails
  * @returns {Object} Group operations
  */
-export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
+export const useGroups = ({ boardId, user, columns, recordAction = null, showNotification = null }) => {
   // Move a card between columns or into/out of groups
   const moveCard = useCallback((cardId, sourceColumnId, targetColumnId, targetGroupId = null) => {
     if (!boardId || !user) {
@@ -102,12 +104,10 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       removeFromSourceGroup();
     }
 
-    const promises = forward.map(op => (op.type === 'set'
+    // Issue the writes inside the callback so each retry re-sends them
+    return withRetry(() => Promise.all(forward.map(op => (op.type === 'set'
       ? set(ref(database, op.path), op.value)
-      : remove(ref(database, op.path))));
-
-    // Execute all operations atomically
-    return withRetry(() => Promise.all(promises), { operationName: 'Move card' })
+      : remove(ref(database, op.path))))), { operationName: 'Move card' })
       .then(() => {
         if (recordAction) {
           recordAction({ description: 'Card moved', undo, redo: forward });
@@ -141,15 +141,13 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       cardIds // Just store the card IDs, not the card data
     };
 
-    // Update each card to reference this group
-    const cardUpdatePromises = cardIds.map(cardId => {
-      const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`);
-      return set(cardRef, groupId);
-    });
-
+    // Create the group and point each card at it; writes are issued per attempt
     withRetry(() => Promise.all([
       set(groupRef, groupData),
-      ...cardUpdatePromises
+      ...cardIds.map(cardId => set(
+        ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`),
+        groupId
+      ))
     ]), { operationName: 'Create card group' })
       .then(() => {
         // Record undo after successful creation
@@ -175,10 +173,13 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       })
       .catch(error => {
         console.error('Error creating group:', error);
+        if (showNotification) {
+          showNotification('Error grouping cards');
+        }
       });
 
     return groupId;
-  }, [boardId, user, recordAction]);
+  }, [boardId, user, recordAction, showNotification]);
 
   // Ungroup cards (remove group and clear groupId from cards)
   const ungroupCards = useCallback((columnId, groupId) => {
@@ -191,19 +192,13 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       return;
     }
 
-    const updatePromises = [];
-
-    // Clear groupId from each card
-    groupData.cardIds.forEach(cardId => {
-      const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`);
-      updatePromises.push(remove(cardRef));
-    });
-
-    // Remove the group
     const groupRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}`);
 
+    // Clear groupId from each card and remove the group; writes are issued per attempt
     withRetry(() => Promise.all([
-      ...updatePromises,
+      ...groupData.cardIds.map(cardId => remove(
+        ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`)
+      )),
       remove(groupRef)
     ]), { operationName: 'Ungroup cards' })
       .then(() => {
@@ -230,8 +225,11 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       })
       .catch(error => {
         console.error('Error ungrouping cards:', error);
+        if (showNotification) {
+          showNotification('Error ungrouping cards');
+        }
       });
-  }, [boardId, user, columns, recordAction]);
+  }, [boardId, user, columns, recordAction, showNotification]);
 
   // Remove all grouping from the board
   // Removes every group, or with `since`, only groups that hold a card added at or after it
@@ -240,7 +238,7 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       return Promise.resolve();
     }
 
-    const promises = [];
+    const paths = [];
 
     Object.entries(columns).forEach(([columnId, column]) => {
       if (column.groups) {
@@ -251,19 +249,21 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
           if (group.cardIds) {
             // Clear groupId from each card in the group
             group.cardIds.forEach(cardId => {
-              const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`);
-              promises.push(remove(cardRef));
+              paths.push(`boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`);
             });
           }
 
           // Remove the group itself
-          const groupRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}`);
-          promises.push(remove(groupRef));
+          paths.push(`boards/${boardId}/columns/${columnId}/groups/${groupId}`);
         });
       }
     });
 
-    return withRetry(() => Promise.all(promises), { operationName: 'Remove all grouping' })
+    // Issue the removes inside the callback so each retry re-sends them
+    return withRetry(
+      () => Promise.all(paths.map(path => remove(ref(database, path)))),
+      { operationName: 'Remove all grouping' }
+    )
       .catch(error => {
         console.error('Error removing all grouping:', error);
         throw error;
@@ -297,8 +297,11 @@ export const useGroups = ({ boardId, user, columns, recordAction = null }) => {
       })
       .catch(error => {
         console.error('Error updating group name:', error);
+        if (showNotification) {
+          showNotification('Error renaming group');
+        }
       });
-  }, [boardId, user, columns, recordAction]);
+  }, [boardId, user, columns, recordAction, showNotification]);
 
   // Toggle group expanded state
   const toggleGroupExpanded = useCallback((columnId, groupId, expanded) => {

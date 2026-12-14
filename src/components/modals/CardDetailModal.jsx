@@ -161,6 +161,16 @@ const CardDetailModal = ({
   // Local state
   const [isEditingContent, setIsEditingContent] = useState(false);
   const [editContent, setEditContent] = useState('');
+  // Pending saves are tracked per card because navigation reuses this modal for another card.
+  const cardKey = `${columnId}/${cardId}`;
+  const currentCardKeyRef = useRef(cardKey);
+  const [savingCardKeys, setSavingCardKeys] = useState(() => new Set());
+  const savingCardKeysRef = useRef(new Set());
+  const isSavingContent = savingCardKeys.has(cardKey);
+  // Description saves lock too, so a later save's undo never restores an earlier, possibly rejected value.
+  const [savingDescriptionKeys, setSavingDescriptionKeys] = useState(() => new Set());
+  const savingDescriptionKeysRef = useRef(new Set());
+  const isSavingDescription = savingDescriptionKeys.has(cardKey);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showTagPicker, setShowTagPicker] = useState(false);
   const [showMoveMenu, setShowMoveMenu] = useState(false);
@@ -296,36 +306,87 @@ const CardDetailModal = ({
     setEditContent(cardData?.content || '');
   }, [cardData?.content, editingDisabled]);
 
-  const handleEditSave = useCallback(() => {
-    if (!editContent.trim()) return;
-    const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}`);
-    set(cardRef, {
+  const handleEditSave = useCallback(async () => {
+    const trimmedContent = editContent.trim();
+    const savingKey = cardKey;
+    if (!trimmedContent || savingCardKeysRef.current.has(savingKey)) return;
+    const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
+    const updatedCard = {
       ...cardData,
-      content: editContent.trim(),
+      content: trimmedContent,
       displayName: displayName || cardData.displayName || '',
       userColor: userColor || cardData.userColor || ''
-    }).catch(error => {
+    };
+    // Lock the editor while the write is pending so later keystrokes can't be hidden unsaved.
+    savingCardKeysRef.current.add(savingKey);
+    setSavingCardKeys(new Set(savingCardKeysRef.current));
+    try {
+      await set(ref(database, cardPath), updatedCard);
+    } catch (error) {
       console.error('Error saving card:', error);
-    });
-    setIsEditingContent(false);
-  }, [editContent, boardId, columnId, cardId, cardData, displayName, userColor]);
+      showNotification('Could not save the card. Please try again.');
+      return;
+    } finally {
+      savingCardKeysRef.current.delete(savingKey);
+      setSavingCardKeys(new Set(savingCardKeysRef.current));
+    }
+    if (recordAction && trimmedContent !== cardData.content) {
+      // Field-level ops so undo/redo never clobber votes, comments or other concurrent changes.
+      const changedFields = ['content', 'displayName', 'userColor']
+        .filter(field => updatedCard[field] !== cardData[field]);
+      const toOp = (field, value) => (value === undefined
+        ? { type: 'remove', path: `${cardPath}/${field}` }
+        : { type: 'set', path: `${cardPath}/${field}`, value });
+      recordAction({
+        description: 'Card edited',
+        undo: changedFields.map(field => toOp(field, cardData[field])),
+        redo: changedFields.map(field => toOp(field, updatedCard[field]))
+      });
+    }
+    if (currentCardKeyRef.current === savingKey) {
+      setIsEditingContent(false);
+    }
+  }, [editContent, cardKey, boardId, columnId, cardId, cardData, displayName, userColor, recordAction, showNotification]);
 
   const handleEditCancel = useCallback(() => {
     setIsEditingContent(false);
     setEditContent('');
   }, []);
 
-  const handleDescriptionSave = useCallback(() => {
+  const handleDescriptionSave = useCallback(async () => {
     const trimmed = description.trim();
     const original = cardData?.description || '';
-    if (trimmed === original) return;
-    const descRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/description`);
-    if (trimmed) {
-      set(descRef, trimmed);
-    } else {
-      remove(descRef);
+    const savingKey = cardKey;
+    if (trimmed === original || savingDescriptionKeysRef.current.has(savingKey)) return;
+    const descPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/description`;
+    const descRef = ref(database, descPath);
+    savingDescriptionKeysRef.current.add(savingKey);
+    setSavingDescriptionKeys(new Set(savingDescriptionKeysRef.current));
+    try {
+      if (trimmed) {
+        await set(descRef, trimmed);
+      } else {
+        await remove(descRef);
+      }
+    } catch (error) {
+      console.error('Error saving card description:', error);
+      showNotification('Could not save the description. Please try again.');
+      return;
+    } finally {
+      savingDescriptionKeysRef.current.delete(savingKey);
+      setSavingDescriptionKeys(new Set(savingDescriptionKeysRef.current));
     }
-  }, [description, cardData?.description, boardId, columnId, cardId]);
+    if (recordAction) {
+      const toOp = value => (value
+        ? { type: 'set', path: descPath, value }
+        : { type: 'remove', path: descPath });
+      recordAction({
+        description: 'Card description edited',
+        undo: [toOp(original)],
+        redo: [toOp(trimmed)]
+      });
+    }
+  }, [description, cardData?.description, cardKey, boardId, columnId, cardId, recordAction, showNotification]);
 
   useEffect(() => {
     setIsEditingContent(false);
@@ -339,6 +400,10 @@ const CardDetailModal = ({
   useEffect(() => {
     setShowMoveMenu(false);
   }, [cardId, columnId]);
+
+  useEffect(() => {
+    currentCardKeyRef.current = cardKey;
+  }, [cardKey]);
 
   const handleKeyDown = useCallback((e) => {
     const isInInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
@@ -521,6 +586,8 @@ const CardDetailModal = ({
                     className="card-detail-content-edit"
                     value={editContent}
                     onChange={(e) => setEditContent(e.target.value)}
+                    readOnly={isSavingContent}
+                    aria-busy={isSavingContent}
                     autoFocus
                     placeholder="Enter card content..."
                   />
@@ -530,9 +597,9 @@ const CardDetailModal = ({
                     <button
                       className="btn success-btn"
                       onClick={handleEditSave}
-                      disabled={!editContent.trim()}
+                      disabled={!editContent.trim() || isSavingContent}
                     >
-                      Save
+                      {isSavingContent ? 'Saving…' : 'Save'}
                     </button>
                     <span className="card-detail-edit-hint">
                       {editContent.length} chars • Ctrl+Enter to save
@@ -581,6 +648,8 @@ const CardDetailModal = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 onBlur={handleDescriptionSave}
+                readOnly={isSavingDescription}
+                aria-busy={isSavingDescription}
                 disabled={editingDisabled}
               />
             </div>
