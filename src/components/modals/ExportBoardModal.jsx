@@ -23,7 +23,9 @@ const FORMAT_OPTIONS = [
 const ExportBoardModal = ({ isOpen, onClose }) => {
   const [format, setFormat] = useState('markdown');
   const [exportedContent, setExportedContent] = useState('');
-  const { boardTitle, columns, user, workflowPhase, retrospectiveMode } = useBoardContext();
+  const {
+    boardTitle, columns, user, workflowPhase, retrospectiveMode, getHealthCheckStats, getPollStats
+  } = useBoardContext();
   const { showNotification } = useNotification();
   const modalRef = useRef(null);
   useFocusTrap(modalRef, isOpen, { onClose });
@@ -221,12 +223,54 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     return boardData;
   }, [columns, boardTitle, user, workflowPhase, retrospectiveMode]);
 
+  /**
+   * Aggregate health check and poll results (never individual ratings)
+   * @returns {{ healthCheck: Array, poll: object|null }} Answered questions and the poll, if answered
+   */
+  const getRatingsSummary = useCallback(() => {
+    const healthCheck = (getHealthCheckStats?.() || [])
+      .filter(question => question.totalVotes > 0)
+      .map(question => ({
+        id: question.id,
+        label: question.label,
+        average: roundAverage(question.average),
+        responses: question.totalVotes
+      }));
+    const pollStats = getPollStats?.();
+    const poll = pollStats?.totalVotes > 0
+      ? { average: roundAverage(pollStats.average), responses: pollStats.totalVotes }
+      : null;
+    return { healthCheck, poll };
+  }, [getHealthCheckStats, getPollStats]);
+
+  /**
+   * Health check and poll sections shared by the Markdown and plain text exports
+   * @param {Function} heading - Formats a section heading
+   * @returns {string} The sections, or '' when nothing has been answered
+   */
+  const formatRatingsSections = useCallback(heading => {
+    const { healthCheck, poll } = getRatingsSummary();
+    let text = '';
+    if (healthCheck.length > 0) {
+      text += heading('Health check');
+      healthCheck.forEach(question => {
+        text += `- ${question.label}: ${formatRating(question)}\n`;
+      });
+      text += '\n';
+    }
+    if (poll) {
+      text += `${heading('Poll')}Poll: ${formatRating(poll)}\n\n`;
+    }
+    return text;
+  }, [getRatingsSummary]);
+
   const generateMarkdownExport = useCallback(() => {
     const boardData = getBoardStructure();
+    const ratings = formatRatingsSections(title => `## ${title}\n\n`);
     let markdown = `# ${boardData.title}\n\n`;
 
     if (boardData.columns.length === 0) {
-      return `${markdown}No columns found.`;
+      return ratings ? `${markdown}No columns found.\n\n${ratings}` : `${markdown}No columns found.`;
     }
 
     boardData.columns.forEach(column => {
@@ -326,15 +370,16 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       markdown += '\n';
     });
 
-    return markdown;
-  }, [getBoardStructure]);
+    return markdown + ratings;
+  }, [getBoardStructure, formatRatingsSections]);
 
   const generatePlainTextExport = useCallback(() => {
     const boardData = getBoardStructure();
     let text = `${boardData.title}\n\n`;
+    const ratings = formatRatingsSections(title => `${title}\n${'='.repeat(title.length)}\n\n`);
 
     if (boardData.columns.length === 0) {
-      return `${text}No columns found.`;
+      return ratings ? `${text}No columns found.\n\n${ratings}` : `${text}No columns found.`;
     }
 
     boardData.columns.forEach(column => {
@@ -428,8 +473,8 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       text += '\n';
     });
 
-    return text;
-  }, [getBoardStructure]);
+    return text + ratings;
+  }, [getBoardStructure, formatRatingsSections]);
 
   const generateCsvExport = useCallback(() => {
     const boardData = getBoardStructure();
@@ -493,8 +538,15 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
   const generateJsonExport = useCallback(() => {
     const boardData = getBoardStructure();
+    const { healthCheck, poll } = getRatingsSummary();
+    if (healthCheck.length > 0) {
+      boardData.healthCheck = healthCheck;
+    }
+    if (poll) {
+      boardData.poll = poll;
+    }
     return JSON.stringify(boardData, null, 2);
-  }, [getBoardStructure]);
+  }, [getBoardStructure, getRatingsSummary]);
 
   // Generate export content when modal is opened or format changes
   useEffect(() => {
@@ -633,6 +685,15 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     </div>
   );
 };
+
+function roundAverage(average) {
+  return Math.round(average * 10) / 10;
+}
+
+/** e.g. `4.2 / 5 (6 responses)` */
+function formatRating({ average, responses }) {
+  return `${average.toFixed(1)} / 5 (${responses} ${responses === 1 ? 'response' : 'responses'})`;
+}
 
 /**
  * Split card or comment text into its first line and the remaining lines,
