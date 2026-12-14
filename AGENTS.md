@@ -91,6 +91,7 @@ src/
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── cardColors.js            # CARD_COLORS — named card color palette shared by CardColorPicker/SearchFilterBar
+│   ├── groupCollapse.js         # Per-board localStorage of which groups each person collapsed (CardGroup toggle)
 │   ├── workflowUtils.js         # WORKFLOW_PHASES enum, phase permission checks
 │   └── retrospectiveModeUtils.js # Reveal phase logic
 │
