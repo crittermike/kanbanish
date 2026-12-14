@@ -104,12 +104,10 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       removeFromSourceGroup();
     }
 
-    const promises = forward.map(op => (op.type === 'set'
+    // Issue the writes inside the callback so each retry re-sends them
+    return withRetry(() => Promise.all(forward.map(op => (op.type === 'set'
       ? set(ref(database, op.path), op.value)
-      : remove(ref(database, op.path))));
-
-    // Execute all operations atomically
-    return withRetry(() => Promise.all(promises), { operationName: 'Move card' })
+      : remove(ref(database, op.path))))), { operationName: 'Move card' })
       .then(() => {
         if (recordAction) {
           recordAction({ description: 'Card moved', undo, redo: forward });
@@ -143,15 +141,13 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       cardIds // Just store the card IDs, not the card data
     };
 
-    // Update each card to reference this group
-    const cardUpdatePromises = cardIds.map(cardId => {
-      const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`);
-      return set(cardRef, groupId);
-    });
-
+    // Create the group and point each card at it; writes are issued per attempt
     withRetry(() => Promise.all([
       set(groupRef, groupData),
-      ...cardUpdatePromises
+      ...cardIds.map(cardId => set(
+        ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`),
+        groupId
+      ))
     ]), { operationName: 'Create card group' })
       .then(() => {
         // Record undo after successful creation
@@ -196,19 +192,13 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       return;
     }
 
-    const updatePromises = [];
-
-    // Clear groupId from each card
-    groupData.cardIds.forEach(cardId => {
-      const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`);
-      updatePromises.push(remove(cardRef));
-    });
-
-    // Remove the group
     const groupRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}`);
 
+    // Clear groupId from each card and remove the group; writes are issued per attempt
     withRetry(() => Promise.all([
-      ...updatePromises,
+      ...groupData.cardIds.map(cardId => remove(
+        ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`)
+      )),
       remove(groupRef)
     ]), { operationName: 'Ungroup cards' })
       .then(() => {
@@ -248,7 +238,7 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       return Promise.resolve();
     }
 
-    const promises = [];
+    const paths = [];
 
     Object.entries(columns).forEach(([columnId, column]) => {
       if (column.groups) {
@@ -259,19 +249,21 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
           if (group.cardIds) {
             // Clear groupId from each card in the group
             group.cardIds.forEach(cardId => {
-              const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`);
-              promises.push(remove(cardRef));
+              paths.push(`boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`);
             });
           }
 
           // Remove the group itself
-          const groupRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}`);
-          promises.push(remove(groupRef));
+          paths.push(`boards/${boardId}/columns/${columnId}/groups/${groupId}`);
         });
       }
     });
 
-    return withRetry(() => Promise.all(promises), { operationName: 'Remove all grouping' })
+    // Issue the removes inside the callback so each retry re-sends them
+    return withRetry(
+      () => Promise.all(paths.map(path => remove(ref(database, path)))),
+      { operationName: 'Remove all grouping' }
+    )
       .catch(error => {
         console.error('Error removing all grouping:', error);
         throw error;
