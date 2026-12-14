@@ -4,6 +4,7 @@ import { useBoardBackground } from '../hooks/useBoardBackground';
 import { useBoardSeries } from '../hooks/useBoardSeries';
 import { useBoardSettings } from '../hooks/useBoardSettings';
 import { useColumnTimer } from '../hooks/useColumnTimer';
+import { filterCurrentRunMarks, useDiscussedItems } from '../hooks/useDiscussedItems';
 import { useGroups } from '../hooks/useGroups';
 import { useHealthCheck, HEALTH_CHECK_QUESTIONS } from '../hooks/useHealthCheck';
 import { usePoll } from '../hooks/usePoll';
@@ -60,6 +61,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   // New workflow phase system
   const [workflowPhase, setWorkflowPhase] = useState(WORKFLOW_PHASES.CREATION);
   const [resultsViewIndex, setResultsViewIndex] = useState(0); // For navigating results
+  const [discussedMarks, setDiscussedMarks] = useState({}); // { runKey: { itemId: true } } shared Discuss progress
 
   // Closing poll state
   const [pollVotes, setPollVotes] = useState({}); // { userId: rating }
@@ -165,6 +167,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
             setBoardTitle(title);
           }
           setColumns(boardData.columns || {});
+          setDiscussedMarks(boardData.discussedItems || {});
 
           // Set board owner
           if (boardData.owner) {
@@ -411,13 +414,20 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     removeAllGrouping, updateGroupName, toggleGroupExpanded
   } = useGroups({ boardId, user, columns, recordAction, showNotification });
 
+  const { markItemDiscussed, resetDiscussedItems } = useDiscussedItems({ boardId, user, flowStartedAt });
+  const discussedItems = useMemo(
+    () => filterCurrentRunMarks(discussedMarks, flowStartedAt),
+    [discussedMarks, flowStartedAt]
+  );
+
   // Workflow phase transitions and results navigation
   const {
     startFlow, endFlow, goToPhase,
     navigateResults, goToResult, getSortedItemsForResults
   } = useWorkflow({
     updateBoardSettings, columns, workflowPhase, retrospectiveMode,
-    resultsViewIndex, removeAllGrouping, flowStartedAt, resetPoll, resetHealthCheck, showNotification
+    resultsViewIndex, removeAllGrouping, flowStartedAt, resetPoll, resetHealthCheck,
+    resetDiscussedItems, showNotification
   });
 
   // Per-column timer functions
@@ -630,6 +640,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     resultsViewIndex, setResultsViewIndex,
     startFlow, endFlow, flowStartedAt,
     goToPhase, navigateResults, goToResult, getSortedItemsForResults,
+    discussedItems, markItemDiscussed,
       // Poll system
     pollVotes, userPollVote, submitPollVote, getPollStats,
       // Health check system
@@ -692,6 +703,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     resultsViewIndex, setResultsViewIndex,
     startFlow, endFlow, flowStartedAt,
     goToPhase, navigateResults, goToResult, getSortedItemsForResults,
+    discussedItems, markItemDiscussed,
     pollVotes, userPollVote, submitPollVote, getPollStats,
     healthCheckVotes, userHealthCheckVotes, submitHealthCheckVote,
     getHealthCheckStats, resetHealthCheck,
