@@ -138,6 +138,7 @@ describe('CardGroup Component', () => {
     downvotingEnabled: true
   };  beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     useBoardContext.mockReturnValue(mockBoardContext);
     
     // Set up default mock for useGroupOperations
@@ -210,6 +211,61 @@ describe('CardGroup Component', () => {
 
     // Cards should be hidden (test the preview mode instead)
     expect(screen.queryByTestId('card-content')).not.toBeInTheDocument();
+  });
+
+  test('remembers a collapsed group across remounts without touching Firebase', () => {
+    const { unmount } = render(<CardGroup {...mockProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /Test Group group, collapse/ }));
+    unmount();
+
+    render(<CardGroup {...mockProps} />);
+    expect(screen.getByRole('button', { name: /Test Group group, expand/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('card-content')).not.toBeInTheDocument();
+    expect(mockBoardContext.updateGroupName).not.toHaveBeenCalled();
+  });
+
+  test('remembers an expanded group even when the group data says collapsed', () => {
+    const collapsed = { ...mockGroupData, expanded: false };
+    const { unmount } = render(<CardGroup {...mockProps} groupData={collapsed} />);
+    fireEvent.click(screen.getByRole('button', { name: /Test Group group, expand/ }));
+    unmount();
+
+    render(<CardGroup {...mockProps} groupData={collapsed} />);
+    expect(screen.getByRole('button', { name: /Test Group group, collapse/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('keeps collapsed state separate per group and per board', () => {
+    const { unmount } = render(<CardGroup {...mockProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /Test Group group, collapse/ }));
+    unmount();
+
+    const { unmount: unmountOther } = render(<CardGroup {...mockProps} groupId="other-group" />);
+    expect(screen.getByRole('button', { name: /Test Group group, collapse/ })).toBeInTheDocument();
+    unmountOther();
+
+    useBoardContext.mockReturnValue({ ...mockBoardContext, boardId: 'another-board' });
+    render(<CardGroup {...mockProps} />);
+    expect(screen.getByRole('button', { name: /Test Group group, collapse/ })).toBeInTheDocument();
+  });
+
+  test.each([
+    ['corrupt JSON', '{not json'],
+    ['a non-object value', '[1,2]'],
+    ['a non-boolean entry', '{"group123":"no"}']
+  ])('falls back to expanded when stored state is %s', (_label, stored) => {
+    localStorage.setItem('kanbanish-group-expanded-test-board-123', stored);
+    render(<CardGroup {...mockProps} />);
+    expect(screen.getByRole('button', { name: /Test Group group, collapse/ })).toBeInTheDocument();
+  });
+
+  test('ignores unavailable storage', () => {
+    const getItem = vi.spyOn(window.Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    const setItem = vi.spyOn(window.Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
+    render(<CardGroup {...mockProps} />);
+    fireEvent.click(screen.getByRole('button', { name: /Test Group group, collapse/ }));
+    expect(screen.getByRole('button', { name: /Test Group group, expand/ })).toBeInTheDocument();
+    getItem.mockRestore();
+    setItem.mockRestore();
   });
 
   test('handles group name editing', async () => {

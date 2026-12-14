@@ -3,6 +3,7 @@ import { useDrop } from 'react-dnd';
 import { ChevronDown, ChevronRight, Layers, Edit2, MessageSquare } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { useGroupOperations } from '../hooks/useGroupOperations';
+import { getStoredGroupExpanded, storeGroupExpanded } from '../utils/groupCollapse';
 import {
   filterVisibleInteractionData,
   getDisabledReason,
@@ -77,7 +78,14 @@ function CardGroup({
     recordAction
   });
 
-  const [isExpanded, setIsExpanded] = useState(groupData.expanded !== false); // Default to expanded
+  const [isExpanded, setIsExpanded] = useState(
+    () => getStoredGroupExpanded(boardId, groupId, groupData.expanded !== false)
+  );
+  const toggleExpanded = () => {
+    const next = !isExpanded;
+    setIsExpanded(next);
+    storeGroupExpanded(boardId, groupId, next);
+  };
   const [isEditingName, setIsEditingName] = useState(autoEditName);
   const [editedName, setEditedName] = useState(groupData.name || 'Unnamed Group');
   const groupRef = useRef(null);
@@ -210,8 +218,8 @@ function CardGroup({
     >
       <div
         className="card-group-header"
-        onClick={() => setIsExpanded(!isExpanded)}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setIsExpanded(!isExpanded); } }}
+        onClick={toggleExpanded}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpanded(); } }}
         role="button"
         tabIndex={0}
         aria-expanded={isExpanded}
