@@ -3,6 +3,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { database } from '../utils/firebase';
 import { generateId } from '../utils/ids';
+import { toggleReaction } from '../utils/reactionToggle';
 import { areCommentsAllowed, areReactionsAllowed } from '../utils/workflowUtils';
 
 /**
@@ -49,16 +50,6 @@ export function useGroupOperations({
             groupData.reactions[emoji].users[user?.uid]);
   }, [groupData.reactions, user?.uid]);
 
-  const getReactionCount = useCallback(emoji => {
-    return groupData.reactions?.[emoji]?.count || 0;
-  }, [groupData.reactions]);
-
-  const getReactionRefs = useCallback(emoji => {
-    const userRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/reactions/${emoji}/users/${user?.uid}`);
-    const countRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/reactions/${emoji}/count`);
-    return { userRef, countRef };
-  }, [boardId, columnId, groupId, user?.uid]);
-
   const addReaction = useCallback(async (e, emoji) => {
     e.stopPropagation();
 
@@ -71,35 +62,14 @@ export function useGroupOperations({
       return;
     }
 
-    const { userRef, countRef } = getReactionRefs(emoji);
-    const hasUserReacted = hasUserReactedWithEmoji(emoji);
-
-    let markerWritten = false;
     try {
-      if (hasUserReacted) {
-        await remove(userRef);
-        markerWritten = true;
-        const newCount = Math.max(0, getReactionCount(emoji) - 1);
-        await set(countRef, newCount);
-      } else {
-        await set(userRef, true);
-        markerWritten = true;
-        const newCount = getReactionCount(emoji) + 1;
-        await set(countRef, newCount);
-      }
+      const reactionRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/reactions/${emoji}`);
+      await toggleReaction(reactionRef, user.uid);
     } catch (error) {
       console.error('Error managing reaction:', error);
       showNotification('Error saving reaction');
-      if (markerWritten) {
-        // Count write failed after the marker changed: best-effort restore the marker so they agree
-        try {
-          await (hasUserReacted ? set(userRef, true) : remove(userRef));
-        } catch (rollbackError) {
-          console.error('Error reverting reaction:', rollbackError);
-        }
-      }
     }
-  }, [boardId, user, getReactionRefs, hasUserReactedWithEmoji, getReactionCount, showNotification, isReactionDisabled]);
+  }, [boardId, columnId, groupId, user, showNotification, isReactionDisabled]);
 
   // Comment operations
   const addComment = useCallback(async () => {

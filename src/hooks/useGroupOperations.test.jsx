@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { remove, set } from 'firebase/database';
+import { ref, remove, runTransaction, set } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { areReactionsAllowed } from '../utils/workflowUtils';
 import { useGroupOperations } from './useGroupOperations';
@@ -12,7 +12,8 @@ vi.mock('../utils/firebase', () => ({
 vi.mock('firebase/database', () => ({
   ref: vi.fn(),
   set: vi.fn(),
-  remove: vi.fn()
+  remove: vi.fn(),
+  runTransaction: vi.fn()
 }));
 
 // Mock utilities
@@ -55,9 +56,17 @@ const mockProps = {
 };
 
 describe('useGroupOperations', () => {
+  // Simulated server copy of the reaction node, so each transaction sees the latest reactors
+  let serverReaction;
+
   beforeEach(() => {
     vi.clearAllMocks();
     areReactionsAllowed.mockReturnValue(true);
+    serverReaction = null;
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverReaction = update(serverReaction === null ? null : JSON.parse(JSON.stringify(serverReaction)));
+      return { committed: true };
+    });
   });
 
   describe('Initial State', () => {
@@ -101,70 +110,70 @@ describe('useGroupOperations', () => {
       expect(mockShowNotification).toHaveBeenCalledWith('Reactions are disabled until cards are revealed');
     });
 
+    const reactAs = async (uid, groupData = {}) => {
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, groupData, user: { uid } }));
+      await act(async () => {
+        await result.current.addReaction({ stopPropagation: vi.fn() }, '👍');
+      });
+    };
+
     it('allows reactions during review phases', async () => {
-      const props = {
+      const { result } = renderHook(() => useGroupOperations({
         ...mockProps,
         retrospectiveMode: true,
         workflowPhase: 'RESULTS',
         groupData: {}
-      };
-      const { result } = renderHook(() => useGroupOperations(props));
+      }));
 
       await act(async () => {
         await result.current.addReaction({ stopPropagation: vi.fn() }, '👍');
       });
 
-      expect(set).toHaveBeenCalled();
+      expect(serverReaction).toEqual({ count: 1, users: { user1: true } });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
-    it('removes an existing reaction', async () => {
-      const { result } = renderHook(() => useGroupOperations(mockProps));
+    it('saves the marker and count together in one transaction on the reaction node', async () => {
+      await reactAs('user1');
 
-      await act(async () => {
-        await result.current.addReaction({ stopPropagation: vi.fn() }, '👍');
-      });
-
-      expect(remove).toHaveBeenCalled();
-      expect(mockShowNotification).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('when saving a reaction fails', () => {
-    const react = async emoji => {
-      const { result } = renderHook(() => useGroupOperations(mockProps));
-      await act(async () => {
-        await result.current.addReaction({ stopPropagation: vi.fn() }, emoji);
-      });
-    };
-
-    it('shows an error when adding a reaction fails', async () => {
-      set.mockRejectedValueOnce(new Error('denied'));
-      await react('🎉');
-      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(ref).toHaveBeenCalledWith(expect.anything(), 'boards/board-123/columns/column-456/groups/group-789/reactions/👍');
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(set).not.toHaveBeenCalled();
       expect(remove).not.toHaveBeenCalled();
     });
 
-    it('shows an error when removing a reaction fails', async () => {
-      remove.mockRejectedValueOnce(new Error('denied'));
-      await react('👍');
+    it('counts both people when two react at once from the same stale snapshot', async () => {
+      await reactAs('alice');
+      await reactAs('bob');
+      expect(serverReaction).toEqual({ count: 2, users: { alice: true, bob: true } });
+
+      await reactAs('alice', { reactions: { '👍': { count: 1, users: { alice: true } } } });
+      expect(serverReaction).toEqual({ count: 1, users: { bob: true } });
+      expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('never makes the count negative when toggling off', async () => {
+      serverReaction = { count: 0, users: { user1: true, user2: true } };
+      await reactAs('user1');
+      await reactAs('user2');
+      expect(serverReaction).toEqual({ count: 0, users: {} });
+    });
+
+    it('retries a transaction the SDK cancels for an overlapping local write', async () => {
+      runTransaction.mockRejectedValueOnce(new Error('set'));
+      await reactAs('user1');
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverReaction).toEqual({ count: 1, users: { user1: true } });
+    });
+
+    it('shows an error and leaves the reaction unchanged when the save fails', async () => {
+      serverReaction = { count: 1, users: { user1: true } };
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
+      await reactAs('user1');
       expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(serverReaction).toEqual({ count: 1, users: { user1: true } });
       expect(set).not.toHaveBeenCalled();
-    });
-
-    it('reverts the user marker when the count write fails after adding', async () => {
-      set.mockResolvedValueOnce().mockRejectedValueOnce(new Error('denied'));
-      await react('🎉');
-      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
-      expect(remove).toHaveBeenCalledTimes(1);
-    });
-
-    it('restores the user marker when the count write fails after removing', async () => {
-      set.mockRejectedValueOnce(new Error('denied'));
-      await react('👍');
-      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
-      expect(set).toHaveBeenCalledTimes(2);
-      expect(set.mock.calls[1][1]).toBe(true);
+      expect(remove).not.toHaveBeenCalled();
     });
   });
 
