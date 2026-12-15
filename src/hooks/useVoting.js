@@ -1,10 +1,18 @@
-import { ref, runTransaction, set } from 'firebase/database';
+import { ref, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { database } from '../utils/firebase';
-import { withRetry } from '../utils/firebaseRetry';
 
 const MAX_CANCELLED_VOTE_RETRIES = 3;
+
+// Transaction update for a vote reset: leaves a missing item missing and keeps every other field
+const clearVotes = item => {
+  if (item === null) {
+    return item;
+  }
+  const { voters: _voters, ...rest } = item;
+  return { ...rest, votes: 0 };
+};
 
 /**
  * Hook for voting operations across cards and groups.
@@ -100,40 +108,36 @@ export const useVoting = ({
       return false;
     }
 
+    // Clear only votes and voters on each item's latest value, so changes made since this render
+    // (comments, edits, deletes, moves) are kept and deleted or moved items are not recreated
+    const resetItem = async (path, label) => {
+      const itemRef = ref(database, path);
+      try {
+        // The SDK cancels a pending transaction with Error('set') when this client writes an
+        // overlapping path; retry those instead of failing
+        for (let attempt = 0; ; attempt++) {
+          try {
+            return await runTransaction(itemRef, clearVotes);
+          } catch (error) {
+            if (error?.message !== 'set' || attempt >= MAX_CANCELLED_VOTE_RETRIES) {
+              throw error;
+            }
+          }
+        }
+      } catch (error) {
+        console.error(`Error resetting votes for ${label}:`, error);
+        throw error;
+      }
+    };
+
     const writes = [];
-
-    // Loop through all columns and cards
     Object.entries(columns).forEach(([columnId, column]) => {
-      if (column.cards) {
-        Object.entries(column.cards).forEach(([cardId, card]) => {
-          // Reset votes to 0 and clear all voters
-          const cardRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}`);
-          const updatedCard = { ...card, votes: 0, voters: {} };
-          writes.push(
-            withRetry(() => set(cardRef, updatedCard), { operationName: 'Reset card votes' })
-              .catch(error => {
-                console.error(`Error resetting votes for card ${cardId}:`, error);
-                throw error;
-              })
-          );
-        });
-      }
-
-      // Also reset group votes
-      if (column.groups) {
-        Object.entries(column.groups).forEach(([groupId, group]) => {
-          // Reset group votes to 0 and clear all voters
-          const groupRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}`);
-          const updatedGroup = { ...group, votes: 0, voters: {} };
-          writes.push(
-            withRetry(() => set(groupRef, updatedGroup), { operationName: 'Reset group votes' })
-              .catch(error => {
-                console.error(`Error resetting votes for group ${groupId}:`, error);
-                throw error;
-              })
-          );
-        });
-      }
+      Object.keys(column.cards || {}).forEach(cardId => {
+        writes.push(resetItem(`boards/${boardId}/columns/${columnId}/cards/${cardId}`, `card ${cardId}`));
+      });
+      Object.keys(column.groups || {}).forEach(groupId => {
+        writes.push(resetItem(`boards/${boardId}/columns/${columnId}/groups/${groupId}`, `group ${groupId}`));
+      });
     });
 
     // One toast for the whole reset, not one per failed write

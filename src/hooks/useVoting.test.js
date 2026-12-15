@@ -9,17 +9,17 @@ vi.mock('../utils/firebase', () => ({
 }));
 
 vi.mock('firebase/database', () => ({
-  ref: vi.fn(() => 'mock-ref'),
+  ref: vi.fn((_db, path) => path),
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve()),
   runTransaction: vi.fn()
 }));
 
 const GROUP_PATH = 'boards/board-123/columns/col1/groups/group1';
+const CARD_PATH = 'boards/board-123/columns/col1/cards/card1';
 // Server-side data for runTransaction, keyed by path; the updater always runs on the latest value
 let serverData;
-const runServerTransaction = async (_ref, update) => {
-  const path = GROUP_PATH;
+const runServerTransaction = async (path, update) => {
   const current = serverData[path] === undefined ? null : JSON.parse(JSON.stringify(serverData[path]));
   const next = update(current);
   if (next === undefined) {
@@ -313,7 +313,7 @@ describe('useVoting', () => {
 
       const returned = result.current.resetAllVotes();
       expect(returned).toBe(false);
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should return false when user is null', () => {
@@ -322,7 +322,7 @@ describe('useVoting', () => {
 
       const returned = result.current.resetAllVotes();
       expect(returned).toBe(false);
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should return false when user cancels confirm dialog', () => {
@@ -339,13 +339,14 @@ describe('useVoting', () => {
 
       const returned = result.current.resetAllVotes();
       expect(returned).toBe(false);
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
 
       window.confirm.mockRestore();
     });
 
-    it('should reset card votes when user confirms', () => {
+    it('should clear card votes and voters while keeping other fields', async () => {
       vi.spyOn(window, 'confirm').mockReturnValue(true);
+      serverData[CARD_PATH] = { content: 'test', votes: 3, voters: { user1: 3 } };
 
       const props = createMockProps({
         columns: {
@@ -358,44 +359,44 @@ describe('useVoting', () => {
       });
       const { result } = renderHook(() => useVoting(props));
 
-      const returned = result.current.resetAllVotes();
-      expect(returned).toBe(true);
-      expect(set).toHaveBeenCalledWith('mock-ref', {
-        content: 'test',
-        votes: 0,
-        voters: {}
+      expect(result.current.resetAllVotes()).toBe(true);
+      await vi.waitFor(() => {
+        expect(serverData[CARD_PATH]).toEqual({ content: 'test', votes: 0 });
       });
+      expect(set).not.toHaveBeenCalled();
 
       window.confirm.mockRestore();
     });
 
-    it('should reset group votes when user confirms', () => {
+    it('should clear group votes and voters while keeping other fields', async () => {
       vi.spyOn(window, 'confirm').mockReturnValue(true);
+      serverData[GROUP_PATH] = { name: 'Group 1', cardIds: ['card1'], votes: 5, voters: { user1: 5 } };
 
       const props = createMockProps({
         columns: {
           col1: {
             groups: {
-              group1: { name: 'Group 1', votes: 5, voters: { user1: 5 } }
+              group1: { name: 'Group 1', cardIds: ['card1'], votes: 5, voters: { user1: 5 } }
             }
           }
         }
       });
       const { result } = renderHook(() => useVoting(props));
 
-      const returned = result.current.resetAllVotes();
-      expect(returned).toBe(true);
-      expect(set).toHaveBeenCalledWith('mock-ref', {
-        name: 'Group 1',
-        votes: 0,
-        voters: {}
+      expect(result.current.resetAllVotes()).toBe(true);
+      await vi.waitFor(() => {
+        expect(serverData[GROUP_PATH]).toEqual({ name: 'Group 1', cardIds: ['card1'], votes: 0 });
       });
 
       window.confirm.mockRestore();
     });
 
-    it('should reset both card and group votes across all columns', () => {
+    it('should reset both card and group votes across all columns', async () => {
       vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const card2Path = 'boards/board-123/columns/col2/cards/card2';
+      serverData[CARD_PATH] = { votes: 2, voters: { user1: 2 } };
+      serverData[GROUP_PATH] = { votes: 3, voters: { user1: 3 } };
+      serverData[card2Path] = { votes: 1, voters: { user2: 1 } };
 
       const props = createMockProps({
         columns: {
@@ -410,10 +411,91 @@ describe('useVoting', () => {
       });
       const { result } = renderHook(() => useVoting(props));
 
-      const returned = result.current.resetAllVotes();
-      expect(returned).toBe(true);
-      // 3 calls: card1 + group1 + card2
-      expect(set).toHaveBeenCalledTimes(3);
+      expect(result.current.resetAllVotes()).toBe(true);
+      expect(runTransaction).toHaveBeenCalledTimes(3);
+      await vi.waitFor(() => {
+        expect(serverData).toEqual({
+          [CARD_PATH]: { votes: 0 },
+          [GROUP_PATH]: { votes: 0 },
+          [card2Path]: { votes: 0 }
+        });
+      });
+
+      window.confirm.mockRestore();
+    });
+
+    it('should keep changes made after the render-time snapshot', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      // A comment and a vote landed on the server after this render
+      serverData[CARD_PATH] = {
+        content: 'edited',
+        votes: 4,
+        voters: { user1: 3, bob: 1 },
+        comments: { c1: { content: 'new comment', createdBy: 'bob' } }
+      };
+
+      const props = createMockProps({
+        columns: {
+          col1: { cards: { card1: { content: 'test', votes: 3, voters: { user1: 3 } } } }
+        }
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      result.current.resetAllVotes();
+      await vi.waitFor(() => {
+        expect(serverData[CARD_PATH]).toEqual({
+          content: 'edited',
+          votes: 0,
+          comments: { c1: { content: 'new comment', createdBy: 'bob' } }
+        });
+      });
+
+      window.confirm.mockRestore();
+    });
+
+    it('should not recreate cards or groups deleted or moved after the snapshot', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      // card1 and group1 are in the render-time snapshot but are gone from the server
+
+      const props = createMockProps({
+        columns: {
+          col1: {
+            cards: { card1: { content: 'test', votes: 2, voters: { user1: 2 } } },
+            groups: { group1: { name: 'G', cardIds: ['card1'], votes: 3, voters: { user1: 3 } } }
+          }
+        }
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      result.current.resetAllVotes();
+      await vi.waitFor(() => {
+        expect(runTransaction).toHaveBeenCalledTimes(2);
+      });
+      await new Promise(resolve => setTimeout(resolve, 0));
+
+      expect(serverData).toEqual({});
+      expect(set).not.toHaveBeenCalled();
+      expect(mockShowNotification).not.toHaveBeenCalled();
+
+      window.confirm.mockRestore();
+    });
+
+    it('should retry a reset the SDK cancels for an overlapping local write', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      serverData[CARD_PATH] = { votes: 2, voters: { user1: 2 } };
+      runTransaction.mockRejectedValueOnce(new Error('set'));
+
+      const props = createMockProps({
+        columns: { col1: { cards: { card1: { votes: 2, voters: { user1: 2 } } } } }
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      result.current.resetAllVotes();
+      await vi.waitFor(() => {
+        expect(serverData[CARD_PATH]).toEqual({ votes: 0 });
+      });
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(mockShowNotification).not.toHaveBeenCalled();
 
       window.confirm.mockRestore();
     });
@@ -421,9 +503,9 @@ describe('useVoting', () => {
     it('should show exactly one notification when a write fails', async () => {
       vi.spyOn(window, 'confirm').mockReturnValue(true);
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      set
-        .mockImplementationOnce(() => Promise.reject(new Error('PERMISSION_DENIED')))
-        .mockImplementationOnce(() => Promise.reject(new Error('PERMISSION_DENIED')));
+      runTransaction
+        .mockRejectedValueOnce(new Error('PERMISSION_DENIED'))
+        .mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
 
       const props = createMockProps({
         columns: {
@@ -493,7 +575,7 @@ describe('useVoting', () => {
 
       const returned = result.current.resetAllVotes();
       expect(returned).toBe(true);
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
 
       window.confirm.mockRestore();
     });
