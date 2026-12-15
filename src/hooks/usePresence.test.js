@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { ref, set, remove, onValue, off } from 'firebase/database';
+import { ref, set, remove, onValue, off, onDisconnect } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { usePresence } from './usePresence';
 
@@ -12,7 +12,8 @@ vi.mock('firebase/database', () => ({
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve()),
   onValue: vi.fn(),
-  off: vi.fn()
+  off: vi.fn(),
+  onDisconnect: vi.fn(() => ({ remove: vi.fn(() => Promise.resolve()) }))
 }));
 
 const createMockProps = (overrides = {}) => ({
@@ -44,6 +45,18 @@ describe('usePresence', () => {
         columnId: 'column-456',
         uid: 'user1'
       }));
+    });
+
+    it('should register server-side removal on disconnect', () => {
+      mockProps = createMockProps();
+      const { result } = renderHook(() => usePresence(mockProps));
+
+      act(() => {
+        result.current.startCardCreation('column-456');
+      });
+
+      expect(onDisconnect).toHaveBeenCalledWith('mock-ref');
+      expect(onDisconnect.mock.results[0].value.remove).toHaveBeenCalled();
     });
 
     it('should do nothing when boardId is null', () => {
@@ -137,9 +150,9 @@ describe('usePresence', () => {
         cardCreationCallback({
           exists: () => true,
           val: () => ({
-            user2: { columnId: 'col-a', uid: 'user2', lastUpdated: 123 },
-            user3: { columnId: 'col-b', uid: 'user3', lastUpdated: 456 },
-            user4: { columnId: 'col-a', uid: 'user4', lastUpdated: 789 }
+            user2: { columnId: 'col-a', uid: 'user2', lastUpdated: Date.now() },
+            user3: { columnId: 'col-b', uid: 'user3', lastUpdated: Date.now() },
+            user4: { columnId: 'col-a', uid: 'user4', lastUpdated: Date.now() }
           })
         });
       });
@@ -158,6 +171,49 @@ describe('usePresence', () => {
     });
   });
 
+  describe('stale card creation activity', () => {
+    it('hides stale entries from users not in presence and keeps active ones', () => {
+      mockProps = createMockProps();
+
+      const callbacks = [];
+      onValue.mockImplementation((refArg, callback) => {
+        callbacks.push(callback);
+      });
+
+      const { result } = renderHook(() => usePresence(mockProps));
+      const [presenceCallback, cardCreationCallback] = callbacks;
+
+      const now = Date.now();
+      act(() => {
+        presenceCallback({
+          exists: () => true,
+          val: () => ({
+            user1: { lastSeen: now, uid: 'user1' },
+            active: { lastSeen: now, uid: 'active' },
+            gone: { lastSeen: now - 120000, uid: 'gone' }
+          })
+        });
+        cardCreationCallback({
+          exists: () => true,
+          val: () => ({
+            // Form opened long ago but user still present: still shown
+            active: { columnId: 'col-a', uid: 'active', lastUpdated: now - 600000 },
+            // Left without a clean unload: hidden
+            gone: { columnId: 'col-a', uid: 'gone', lastUpdated: now - 120000 },
+            // Never seen in presence and stale: hidden
+            ghost: { columnId: 'col-b', uid: 'ghost', lastUpdated: now - 60000 },
+            // Just opened, presence not synced yet: shown
+            fresh: { columnId: 'col-b', uid: 'fresh', lastUpdated: now }
+          })
+        });
+      });
+
+      expect(result.current.getAllUsersAddingCards().map(u => u.userId)).toEqual(['active', 'fresh']);
+      expect(result.current.getUsersAddingCardsInColumn('col-a').map(u => u.userId)).toEqual(['active']);
+      expect(Object.keys(result.current.usersAddingCards)).toEqual(['active', 'fresh']);
+    });
+  });
+
   describe('getAllUsersAddingCards', () => {
     it('should return all users adding cards', () => {
       mockProps = createMockProps();
@@ -173,8 +229,8 @@ describe('usePresence', () => {
         cardCreationCallback({
           exists: () => true,
           val: () => ({
-            user2: { columnId: 'col-a', uid: 'user2', lastUpdated: 123 },
-            user3: { columnId: 'col-b', uid: 'user3', lastUpdated: 456 }
+            user2: { columnId: 'col-a', uid: 'user2', lastUpdated: Date.now() },
+            user3: { columnId: 'col-b', uid: 'user3', lastUpdated: Date.now() }
           })
         });
       });
