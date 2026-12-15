@@ -282,6 +282,10 @@ export const useBoardSeries = ({ boardId, user }) => {
    * together so the rest of the series stays intact; at either end, the lone
    * neighbour's reciprocal pointer is simply removed.
    *
+   * The pointer writes are not atomic, so if any of them fails the writes
+   * already made are reverted (best effort) and the original error is
+   * rethrown, leaving the series as it was.
+   *
    * @returns {Promise<void>}
    */
   const unlinkFromSeries = useCallback(async () => {
@@ -291,34 +295,60 @@ export const useBoardSeries = ({ boardId, user }) => {
     const currentData = currentSnapshot.val() || {};
     const { previousBoardId, nextBoardId } = currentData;
 
+    // Each step writes one pointer path: a value to set, or null to remove.
+    const steps = [];
     if (previousBoardId && nextBoardId) {
       // Middle of the chain: splice the neighbours together.
-      await withRetry(
-        () => set(ref(database, `boards/${previousBoardId}/nextBoardId`), nextBoardId),
-        { operationName: 'Splice previous neighbour forward' }
-      );
-      await withRetry(
-        () => set(ref(database, `boards/${nextBoardId}/previousBoardId`), previousBoardId),
-        { operationName: 'Splice next neighbour backward' }
+      steps.push(
+        { path: `boards/${previousBoardId}/nextBoardId`, value: nextBoardId, operationName: 'Splice previous neighbour forward' },
+        { path: `boards/${nextBoardId}/previousBoardId`, value: previousBoardId, operationName: 'Splice next neighbour backward' }
       );
     } else if (previousBoardId) {
-      await withRetry(
-        () => remove(ref(database, `boards/${previousBoardId}/nextBoardId`)),
-        { operationName: 'Unlink previous neighbour' }
-      );
+      steps.push({ path: `boards/${previousBoardId}/nextBoardId`, value: null, operationName: 'Unlink previous neighbour' });
     } else if (nextBoardId) {
-      await withRetry(
-        () => remove(ref(database, `boards/${nextBoardId}/previousBoardId`)),
-        { operationName: 'Unlink next neighbour' }
-      );
+      steps.push({ path: `boards/${nextBoardId}/previousBoardId`, value: null, operationName: 'Unlink next neighbour' });
     }
+    steps.push(
+      { path: `boards/${boardId}/previousBoardId`, value: null, operationName: 'Remove own previous pointer', previousValue: previousBoardId ?? null },
+      { path: `boards/${boardId}/nextBoardId`, value: null, operationName: 'Remove own next pointer', previousValue: nextBoardId ?? null }
+    );
 
-    await withRetry(() => remove(ref(database, `boards/${boardId}/previousBoardId`)), {
-      operationName: 'Remove own previous pointer'
-    });
-    await withRetry(() => remove(ref(database, `boards/${boardId}/nextBoardId`)), {
-      operationName: 'Remove own next pointer'
-    });
+    const writePointer = (path, value) =>
+      value === null || value === undefined
+        ? remove(ref(database, path))
+        : set(ref(database, path), value);
+
+    const completed = [];
+    try {
+      for (const step of steps) {
+        let previousValue = step.previousValue;
+        if (previousValue === undefined) {
+          const previousSnapshot = await get(ref(database, step.path));
+          previousValue = previousSnapshot.val() ?? null;
+        }
+        await withRetry(() => writePointer(step.path, step.value), {
+          operationName: step.operationName
+        });
+        completed.push({ path: step.path, value: step.value ?? null, previousValue });
+      }
+    } catch (error) {
+      // Undo in reverse order; a failed revert must not mask the original error.
+      // Restore a pointer only while it still holds what this unlink wrote, so
+      // a collaborator's concurrent relink is kept. The SDK may first run the
+      // update against an uncached null; returning it unchanged lets the
+      // transaction rerun with the server value.
+      for (const { path, value, previousValue } of completed.reverse()) {
+        try {
+          await runTransaction(ref(database, path), current => {
+            if ((current ?? null) === value) return previousValue;
+            return current === null ? null : undefined;
+          });
+        } catch {
+          // Best effort.
+        }
+      }
+      throw error;
+    }
   }, [boardId, user]);
 
   return {
