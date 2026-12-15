@@ -222,7 +222,11 @@ function CardGroup({
       <div
         className="card-group-header"
         onClick={toggleExpanded}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpanded(); } }}
+        onKeyDown={e => {
+          // Let nested controls (rename, ungroup, hover actions) handle their own keys.
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpanded(); }
+        }}
         role="button"
         tabIndex={0}
         aria-expanded={isExpanded}
