@@ -1,4 +1,4 @@
-import { ref, get, set, remove } from 'firebase/database';
+import { ref, get, set, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
 import { refreshBoardTitleDate } from '../utils/boardTitle';
 import { database } from '../utils/firebase';
@@ -88,41 +88,55 @@ export const useBoardSeries = ({ boardId, user }) => {
       operationName: 'Create next board in series'
     });
 
-    const oldNextId = currentData.nextBoardId;
-    let detachedOldNext = false;
-    try {
-      // If the current board already had a successor, detach its back-pointer so
-      // it doesn't keep claiming this board as its predecessor.
-      if (oldNextId) {
-        await withRetry(
-          () => remove(ref(database, `boards/${oldNextId}/previousBoardId`)),
-          { operationName: 'Detach replaced next board' }
-        );
-        detachedOldNext = true;
+    const removeNewBoard = async () => {
+      try {
+        await remove(ref(database, `boards/${newBoardId}`));
+      } catch {
+        // Ignore: best effort, so the original error reaches the caller.
       }
+    };
 
-      // Link the current board forward to the new one.
+    // Link the current board forward to the new one. Nothing else has been
+    // changed yet, so a failure only needs the new board removed.
+    try {
       await withRetry(
         () => set(ref(database, `boards/${boardId}/nextBoardId`), newBoardId),
         { operationName: 'Link board to next' }
       );
     } catch (error) {
-      // Best-effort rollback so a failed link leaves no orphan board and the
-      // existing series stays intact. Rollback failures are swallowed so the
-      // original error reaches the caller.
-      if (detachedOldNext) {
+      await removeNewBoard();
+      throw error;
+    }
+
+    // If the current board already had a successor, detach its back-pointer so
+    // it doesn't keep claiming this board as its predecessor.
+    const oldNextId = currentData.nextBoardId;
+    if (oldNextId) {
+      try {
+        await withRetry(
+          () => remove(ref(database, `boards/${oldNextId}/previousBoardId`)),
+          { operationName: 'Detach replaced next board' }
+        );
+      } catch (error) {
+        // The old successor still points back here, so point this board at it
+        // again, but only while the forward link is still ours: if a
+        // collaborator has since linked another next board, keep theirs.
         try {
-          await set(ref(database, `boards/${oldNextId}/previousBoardId`), boardId);
+          await runTransaction(
+            ref(database, `boards/${boardId}/nextBoardId`),
+            // The SDK may first run this against an uncached null; returning
+            // it unchanged lets the transaction rerun with the server value.
+            current => {
+              if (current === newBoardId) return oldNextId;
+              return current === null ? null : undefined;
+            }
+          );
         } catch {
           // Ignore: best effort.
         }
+        await removeNewBoard();
+        throw error;
       }
-      try {
-        await remove(ref(database, `boards/${newBoardId}`));
-      } catch {
-        // Ignore: best effort.
-      }
-      throw error;
     }
 
     return newBoardId;
