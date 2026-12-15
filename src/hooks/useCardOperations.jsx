@@ -1,6 +1,7 @@
 import { ref, set, remove, runTransaction } from 'firebase/database';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNotification } from '../context/NotificationContext';
+import { saveCardEdit } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
 import {
@@ -128,18 +129,13 @@ export function useCardOperations({
         return;
       }
 
-      await set(cardRef, {
-        ...cardData,
+      const { undo: undoOps, redo: redoOps } = await saveCardEdit(cardPath, cardData, {
         content: trimmedContent,
         displayName: displayName || cardData.displayName || '',
         userColor: userColor || cardData.userColor || ''
       });
       if (recordAction && trimmedContent !== cardData.content) {
-        recordAction({
-          description: 'Card edited',
-          undo: [{ type: 'set', path: cardPath, value: cardData }],
-          redo: [{ type: 'set', path: cardPath, value: { ...cardData, content: trimmedContent } }]
-        });
+        recordAction({ description: 'Card edited', undo: undoOps, redo: redoOps });
       }
       setIsEditing(false);
     } catch (error) {

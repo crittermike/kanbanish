@@ -694,20 +694,13 @@ describe('CardDetailModal', () => {
       editText('Updated card');
 
       await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
-      const updated = { ...card, content: 'Updated card', displayName: '', userColor: '' };
-      expect(set).toHaveBeenCalledWith(undefined, updated);
+      // Only the edited field is written, never the cached card with its (possibly optimistic) votes
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledWith(undefined, 'Updated card');
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card edited',
-        undo: [
-          { type: 'set', path: `${cardPath}/content`, value: card.content },
-          { type: 'remove', path: `${cardPath}/displayName` },
-          { type: 'remove', path: `${cardPath}/userColor` }
-        ],
-        redo: [
-          { type: 'set', path: `${cardPath}/content`, value: 'Updated card' },
-          { type: 'set', path: `${cardPath}/displayName`, value: '' },
-          { type: 'set', path: `${cardPath}/userColor`, value: '' }
-        ]
+        undo: [{ type: 'set', path: `${cardPath}/content`, value: card.content }],
+        redo: [{ type: 'set', path: `${cardPath}/content`, value: 'Updated card' }]
       });
       expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument();
       expect(mockShowNotification).not.toHaveBeenCalled();

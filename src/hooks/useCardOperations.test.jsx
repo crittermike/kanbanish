@@ -1,4 +1,4 @@
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
@@ -337,12 +337,8 @@ describe('useCardOperations', () => {
         await result.current.saveCardChanges();
       });
 
-      expect(set).toHaveBeenCalledWith('mock-ref', {
-        ...mockProps.cardData,
-        content: 'Updated content',
-        displayName: '',
-        userColor: ''
-      });
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledWith('mock-ref', 'Updated content');
       expect(mockShowNotification).not.toHaveBeenCalled();
       expect(result.current.isEditing).toBe(false);
     });
@@ -625,6 +621,44 @@ describe('useCardOperations', () => {
       expect(runTransaction).toHaveBeenCalledTimes(2);
       expect(serverCard).toMatchObject({ votes: 1, voters: { user1: 1 }, reactions: { '👍': { count: 1 } } });
       expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('does not persist queued optimistic votes when an edit cancels and retries them', async () => {
+      // Two upvotes are pending; the cache already shows their optimistic values
+      const optimisticCard = { ...mockProps.cardData, votes: 2, voters: { user1: 2 } };
+      const props = { ...mockProps, cardData: optimisticCard, multipleVotesAllowed: true };
+      const { result } = renderHook(() => useCardOperations(props));
+      const applyToServer = runTransaction.getMockImplementation();
+      const queued = [];
+      runTransaction.mockImplementation((r, update) => new Promise((resolve, reject) => {
+        queued.push({ update, resolve, reject });
+      }));
+      let votes;
+      act(() => {
+        votes = Promise.all([
+          result.current.upvoteCard({ stopPropagation: vi.fn() }),
+          result.current.upvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+      await waitFor(() => expect(queued).toHaveLength(2));
+      act(() => {
+        result.current.setEditedContent('Edited');
+      });
+      // A whole-card write replaces the server card; a field write changes only `content`
+      set.mockImplementationOnce(async (_ref, value) => {
+        serverCard = typeof value === 'object' ? value : { ...serverCard, content: value };
+      });
+
+      await act(async () => {
+        await result.current.saveCardChanges();
+        // The edit's write cancels both pending vote transactions, which then retry
+        runTransaction.mockImplementation(applyToServer);
+        queued.forEach(({ reject }) => reject(new Error('set')));
+        await votes;
+      });
+
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(serverCard).toMatchObject({ content: 'Edited', votes: 2, voters: { user1: 2 } });
     });
 
     it('does not recreate a card that was deleted', async () => {
@@ -1428,6 +1462,9 @@ describe('useCardOperations', () => {
   describe('Key Press Handling', () => {
     it('should call saveCardChanges on Enter key', async () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
+      act(() => {
+        result.current.setEditedContent('Changed');
+      });
 
       await act(async () => {
         result.current.handleKeyPress({
