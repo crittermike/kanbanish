@@ -2,6 +2,7 @@ import { memo, useEffect, useState, useRef } from 'react';
 import { useDrop } from 'react-dnd';
 import { ChevronDown, ChevronRight, Layers, Edit2, MessageSquare } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
+import { useNotification } from '../context/NotificationContext';
 import { useGroupOperations } from '../hooks/useGroupOperations';
 import { getStoredGroupExpanded, storeGroupExpanded } from '../utils/groupCollapse';
 import {
@@ -63,6 +64,7 @@ function CardGroup({
     userColor,
     recordAction
   } = useBoardContext();
+  const { showNotification } = useNotification();
 
   // Initialize group operations hook
   const groupOperations = useGroupOperations({
@@ -124,14 +126,15 @@ function CardGroup({
     drop: item => {
       // Allow dropping cards from any column, as long as the card is not already in this group
       if (!groupData.cardIds?.includes(item.cardId) && item.groupId !== groupId) {
-        moveCard(item.cardId, item.columnId, columnId, groupId);
+        Promise.resolve(moveCard(item.cardId, item.columnId, columnId, groupId))
+          .catch(() => showNotification('Could not move the card. Please try again.'));
         return { handled: true }; // Signal that this drop was handled
       }
     },
     collect: monitor => ({
       isOver: !!monitor.isOver()
     })
-  }), [columnId, groupId, groupData.cardIds, moveCard]);
+  }), [columnId, groupId, groupData.cardIds, moveCard, showNotification]);
 
   // Apply the drop ref to group element
   drop(groupRef);
@@ -209,7 +212,9 @@ function CardGroup({
     }
   };
 
-  const cardCount = groupData.cardIds ? groupData.cardIds.length : 0;
+  // Count only cards that still exist: a deleted card's ID stays in cardIds so Undo can restore it
+  const groupCards = sortedCards();
+  const cardCount = groupCards.length;
 
   return (
     <div
@@ -219,7 +224,11 @@ function CardGroup({
       <div
         className="card-group-header"
         onClick={toggleExpanded}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpanded(); } }}
+        onKeyDown={e => {
+          // Let nested controls (rename, ungroup, hover actions) handle their own keys.
+          if (e.target !== e.currentTarget) return;
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpanded(); }
+        }}
         role="button"
         tabIndex={0}
         aria-expanded={isExpanded}
@@ -387,13 +396,13 @@ function CardGroup({
 
       {isExpanded && (
         <div className="card-group-content">
-          {sortedCards().length === 0 ? (
+          {groupCards.length === 0 ? (
             <div className="empty-group-placeholder">
               <span>No cards in this group</span>
               <span>Drag cards here to add them</span>
             </div>
           ) : (
-            sortedCards().map(card => (
+            groupCards.map(card => (
               <Card
                 key={card.id}
                 cardId={card.id}
@@ -424,13 +433,13 @@ function CardGroup({
                 '0 2px 8px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.1)'
             }}
           >
-            {shouldObfuscateCards(workflowPhase, retrospectiveMode) && sortedCards()[0]?.createdBy !== user?.uid ? (
+            {shouldObfuscateCards(workflowPhase, retrospectiveMode) && groupCards[0]?.createdBy !== user?.uid ? (
               <div className="card-preview-content card-content obfuscated" role="img" aria-label="Hidden card">
                 <span className="card-skeleton-line" style={{ width: '60%' }} />
               </div>
             ) : (
               <div className="card-preview-content">
-                <MarkdownContent content={sortedCards()[0]?.content} />
+                <MarkdownContent content={groupCards[0]?.content} />
               </div>
             )}
           </div>

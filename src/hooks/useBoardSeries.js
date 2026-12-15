@@ -1,4 +1,4 @@
-import { ref, get, set, remove } from 'firebase/database';
+import { ref, get, set, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
 import { refreshBoardTitleDate } from '../utils/boardTitle';
 import { database } from '../utils/firebase';
@@ -37,6 +37,31 @@ function cloneColumnStructure(sourceColumns) {
   });
 
   return columnsObj;
+}
+
+// Firebase drops empty objects and nulls, so normalize them away before comparing.
+function withoutEmpty(value) {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value !== 'object') return value;
+  const result = {};
+  Object.entries(value).forEach(([key, child]) => {
+    const normalized = withoutEmpty(child);
+    if (normalized !== undefined) result[key] = normalized;
+  });
+  return Object.keys(result).length ? result : undefined;
+}
+
+function isSameNormalized(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && isSameNormalized(a[key], b[key]));
+}
+
+// True when stored board data still matches what was written, as Firebase would store it.
+function isSameData(stored, written) {
+  return isSameNormalized(withoutEmpty(stored), withoutEmpty(written));
 }
 
 /**
@@ -88,21 +113,72 @@ export const useBoardSeries = ({ boardId, user }) => {
       operationName: 'Create next board in series'
     });
 
+    // The forward link is published to local listeners before the server
+    // confirms it, so this user (or, once confirmed, collaborators) may already
+    // have followed Next and used the new board: added cards, started its
+    // successor or opened it. Delete it only while it is still exactly as
+    // created; otherwise keep it so nobody's work is lost. Resolves to whether
+    // it was deleted.
+    const removeNewBoardIfUnused = async () => {
+      try {
+        const result = await runTransaction(
+          ref(database, `boards/${newBoardId}`),
+          // A null (uncached first run or already gone) stays null, which
+          // lets the transaction rerun with the server value if it differs.
+          current => (current === null || isSameData(current, initialData) ? null : undefined)
+        );
+        return result.committed;
+      } catch {
+        // Ignore: best effort, so the original error reaches the caller, and
+        // keep the board when unsure.
+        return false;
+      }
+    };
+
+    // Link the current board forward to the new one. Nothing else has been
+    // changed yet, so a failure only needs the (unused) new board removed.
+    try {
+      await withRetry(
+        () => set(ref(database, `boards/${boardId}/nextBoardId`), newBoardId),
+        { operationName: 'Link board to next' }
+      );
+    } catch (error) {
+      await removeNewBoardIfUnused();
+      throw error;
+    }
+
     // If the current board already had a successor, detach its back-pointer so
     // it doesn't keep claiming this board as its predecessor.
     const oldNextId = currentData.nextBoardId;
     if (oldNextId) {
-      await withRetry(
-        () => remove(ref(database, `boards/${oldNextId}/previousBoardId`)),
-        { operationName: 'Detach replaced next board' }
-      );
+      try {
+        await withRetry(
+          () => remove(ref(database, `boards/${oldNextId}/previousBoardId`)),
+          { operationName: 'Detach replaced next board' }
+        );
+      } catch (error) {
+        // Keep a new board someone already used, and the link to it.
+        if (await removeNewBoardIfUnused()) {
+          // The old successor still points back here, so point this board at
+          // it again, but only while the forward link is still ours: if a
+          // collaborator has since linked another next board, keep theirs.
+          try {
+            await runTransaction(
+              ref(database, `boards/${boardId}/nextBoardId`),
+              // The SDK may first run this against an uncached null; returning
+              // it unchanged lets the transaction rerun with the server value.
+              current => {
+                if (current === newBoardId) return oldNextId;
+                return current === null ? null : undefined;
+              }
+            );
+          } catch {
+            // Ignore: best effort.
+          }
+        }
+        throw error;
+      }
     }
-
-    // Link the current board forward to the new one.
-    await withRetry(
-      () => set(ref(database, `boards/${boardId}/nextBoardId`), newBoardId),
-      { operationName: 'Link board to next' }
-    );
 
     return newBoardId;
   }, [boardId, user]);
@@ -113,7 +189,9 @@ export const useBoardSeries = ({ boardId, user }) => {
    *
    * Refuses links that would create a cycle (the current board already appears
    * earlier in the target's chain), and detaches any pointers the new link
-   * replaces so no dangling back-references are left behind.
+   * replaces so no dangling back-references are left behind. If a write
+   * fails, the pointers already changed are restored (best effort) and the
+   * original error is rethrown.
    *
    * @param {string} previousBoardId - The board ID to link as the previous board
    * @returns {Promise<boolean>} True when linked, false on invalid input/missing board/cycle
@@ -140,37 +218,58 @@ export const useBoardSeries = ({ boardId, user }) => {
         ancestorId = ancestorSnapshot.val();
       }
 
-      // If this board already had a different predecessor, detach that board's
-      // forward pointer so it no longer claims this board as its successor.
-      const oldPreviousSnapshot = await get(
-        ref(database, `boards/${boardId}/previousBoardId`)
-      );
-      const oldPreviousId = oldPreviousSnapshot.val();
-      if (oldPreviousId && oldPreviousId !== trimmed) {
-        await withRetry(
-          () => remove(ref(database, `boards/${oldPreviousId}/nextBoardId`)),
-          { operationName: 'Detach replaced previous board' }
+      // Each completed write pushes its undo, so a failure part-way through
+      // can put the series back the way it was.
+      const undo = [];
+      try {
+        // If this board already had a different predecessor, detach that
+        // board's forward pointer so it no longer claims this board as its
+        // successor.
+        const oldPreviousSnapshot = await get(
+          ref(database, `boards/${boardId}/previousBoardId`)
         );
-      }
+        const oldPreviousId = oldPreviousSnapshot.val();
+        if (oldPreviousId && oldPreviousId !== trimmed) {
+          await withRetry(
+            () => remove(ref(database, `boards/${oldPreviousId}/nextBoardId`)),
+            { operationName: 'Detach replaced previous board' }
+          );
+          undo.push(() => set(ref(database, `boards/${oldPreviousId}/nextBoardId`), boardId));
+        }
 
-      // If the target already had a different successor, detach its
-      // back-pointer for the same reason.
-      const oldTargetNextId = targetData.nextBoardId;
-      if (oldTargetNextId && oldTargetNextId !== boardId) {
+        // If the target already had a different successor, detach its
+        // back-pointer for the same reason.
+        const oldTargetNextId = targetData.nextBoardId;
+        if (oldTargetNextId && oldTargetNextId !== boardId) {
+          await withRetry(
+            () => remove(ref(database, `boards/${oldTargetNextId}/previousBoardId`)),
+            { operationName: "Detach target's replaced next board" }
+          );
+          undo.push(() => set(ref(database, `boards/${oldTargetNextId}/previousBoardId`), trimmed));
+        }
+
         await withRetry(
-          () => remove(ref(database, `boards/${oldTargetNextId}/previousBoardId`)),
-          { operationName: "Detach target's replaced next board" }
+          () => set(ref(database, `boards/${boardId}/previousBoardId`), trimmed),
+          { operationName: 'Link board to previous' }
         );
-      }
+        undo.push(() => (oldPreviousId
+          ? set(ref(database, `boards/${boardId}/previousBoardId`), oldPreviousId)
+          : remove(ref(database, `boards/${boardId}/previousBoardId`))));
 
-      await withRetry(
-        () => set(ref(database, `boards/${boardId}/previousBoardId`), trimmed),
-        { operationName: 'Link board to previous' }
-      );
-      await withRetry(
-        () => set(ref(database, `boards/${trimmed}/nextBoardId`), boardId),
-        { operationName: 'Link previous board forward' }
-      );
+        await withRetry(
+          () => set(ref(database, `boards/${trimmed}/nextBoardId`), boardId),
+          { operationName: 'Link previous board forward' }
+        );
+      } catch (error) {
+        for (const step of undo.reverse()) {
+          try {
+            await step();
+          } catch {
+            // Ignore: rollback is best effort, so the original error reaches the caller.
+          }
+        }
+        throw error;
+      }
 
       return true;
     },
@@ -183,6 +282,10 @@ export const useBoardSeries = ({ boardId, user }) => {
    * together so the rest of the series stays intact; at either end, the lone
    * neighbour's reciprocal pointer is simply removed.
    *
+   * The pointer writes are not atomic, so if any of them fails the writes
+   * already made are reverted (best effort) and the original error is
+   * rethrown, leaving the series as it was.
+   *
    * @returns {Promise<void>}
    */
   const unlinkFromSeries = useCallback(async () => {
@@ -192,34 +295,60 @@ export const useBoardSeries = ({ boardId, user }) => {
     const currentData = currentSnapshot.val() || {};
     const { previousBoardId, nextBoardId } = currentData;
 
+    // Each step writes one pointer path: a value to set, or null to remove.
+    const steps = [];
     if (previousBoardId && nextBoardId) {
       // Middle of the chain: splice the neighbours together.
-      await withRetry(
-        () => set(ref(database, `boards/${previousBoardId}/nextBoardId`), nextBoardId),
-        { operationName: 'Splice previous neighbour forward' }
-      );
-      await withRetry(
-        () => set(ref(database, `boards/${nextBoardId}/previousBoardId`), previousBoardId),
-        { operationName: 'Splice next neighbour backward' }
+      steps.push(
+        { path: `boards/${previousBoardId}/nextBoardId`, value: nextBoardId, operationName: 'Splice previous neighbour forward' },
+        { path: `boards/${nextBoardId}/previousBoardId`, value: previousBoardId, operationName: 'Splice next neighbour backward' }
       );
     } else if (previousBoardId) {
-      await withRetry(
-        () => remove(ref(database, `boards/${previousBoardId}/nextBoardId`)),
-        { operationName: 'Unlink previous neighbour' }
-      );
+      steps.push({ path: `boards/${previousBoardId}/nextBoardId`, value: null, operationName: 'Unlink previous neighbour' });
     } else if (nextBoardId) {
-      await withRetry(
-        () => remove(ref(database, `boards/${nextBoardId}/previousBoardId`)),
-        { operationName: 'Unlink next neighbour' }
-      );
+      steps.push({ path: `boards/${nextBoardId}/previousBoardId`, value: null, operationName: 'Unlink next neighbour' });
     }
+    steps.push(
+      { path: `boards/${boardId}/previousBoardId`, value: null, operationName: 'Remove own previous pointer', previousValue: previousBoardId ?? null },
+      { path: `boards/${boardId}/nextBoardId`, value: null, operationName: 'Remove own next pointer', previousValue: nextBoardId ?? null }
+    );
 
-    await withRetry(() => remove(ref(database, `boards/${boardId}/previousBoardId`)), {
-      operationName: 'Remove own previous pointer'
-    });
-    await withRetry(() => remove(ref(database, `boards/${boardId}/nextBoardId`)), {
-      operationName: 'Remove own next pointer'
-    });
+    const writePointer = (path, value) =>
+      value === null || value === undefined
+        ? remove(ref(database, path))
+        : set(ref(database, path), value);
+
+    const completed = [];
+    try {
+      for (const step of steps) {
+        let previousValue = step.previousValue;
+        if (previousValue === undefined) {
+          const previousSnapshot = await get(ref(database, step.path));
+          previousValue = previousSnapshot.val() ?? null;
+        }
+        await withRetry(() => writePointer(step.path, step.value), {
+          operationName: step.operationName
+        });
+        completed.push({ path: step.path, value: step.value ?? null, previousValue });
+      }
+    } catch (error) {
+      // Undo in reverse order; a failed revert must not mask the original error.
+      // Restore a pointer only while it still holds what this unlink wrote, so
+      // a collaborator's concurrent relink is kept. The SDK may first run the
+      // update against an uncached null; returning it unchanged lets the
+      // transaction rerun with the server value.
+      for (const { path, value, previousValue } of completed.reverse()) {
+        try {
+          await runTransaction(ref(database, path), current => {
+            if ((current ?? null) === value) return previousValue;
+            return current === null ? null : undefined;
+          });
+        } catch {
+          // Best effort.
+        }
+      }
+      throw error;
+    }
   }, [boardId, user]);
 
   return {

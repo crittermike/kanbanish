@@ -113,16 +113,18 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
 
       if (item.columnId !== columnId) {
         // Moving card between different columns
-        moveCard(item.cardId, item.columnId, columnId);
+        Promise.resolve(moveCard(item.cardId, item.columnId, columnId))
+          .catch(() => showNotification('Could not move the card. Please try again.'));
       } else if (item.groupId) {
         // Moving card from group to column (ungrouping)
-        moveCard(item.cardId, item.columnId, columnId, null);
+        Promise.resolve(moveCard(item.cardId, item.columnId, columnId, null))
+          .catch(() => showNotification('Could not move the card. Please try again.'));
       }
     },
     collect: monitor => ({
       isOver: !!monitor.isOver()
     })
-  }), [columnId, moveCard]);
+  }), [columnId, moveCard, showNotification]);
 
   // Apply the drop ref to column content
   drop(columnRef);
