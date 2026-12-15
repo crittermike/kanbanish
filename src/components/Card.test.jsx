@@ -14,7 +14,7 @@ vi.mock('firebase/database', () => {
     ref: vi.fn(),
     set: vi.fn().mockResolvedValue(),
     remove: vi.fn().mockResolvedValue(),
-    runTransaction: vi.fn().mockResolvedValue({ committed: true }),
+    runTransaction: vi.fn().mockResolvedValue({ committed: true, snapshot: { exists: () => true } }),
     getDatabase: vi.fn().mockReturnValue(mockDatabase)
   };
 });
@@ -130,7 +130,7 @@ describe('Card Component', () => {
     // Wait for the async operations to complete
     await waitFor(() => {
       expect(ref).toHaveBeenCalled();
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });
@@ -368,10 +368,10 @@ describe('Card Component', () => {
   });
 
   test('handles keyboard shortcuts for editing', async () => {
-    // Mock the set function to update the cardData
-    set.mockImplementationOnce(() => {
+    // Mock the edit transaction to update the cardData
+    runTransaction.mockImplementationOnce(() => {
       mockCardData.content = 'Updated content';
-      return Promise.resolve();
+      return Promise.resolve({ committed: true, snapshot: { exists: () => true } });
     });
 
     render(<Card {...mockProps} />);
@@ -389,7 +389,7 @@ describe('Card Component', () => {
 
     // Verify changes were saved
     await waitFor(() => {
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 

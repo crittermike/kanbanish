@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { set, remove } from 'firebase/database';
+import { set, remove, runTransaction } from 'firebase/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../../context/BoardContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
@@ -47,7 +47,11 @@ vi.mock('../../utils/firebase', () => ({
 vi.mock('firebase/database', () => ({
   ref: vi.fn(),
   set: vi.fn(() => Promise.resolve()),
-  remove: vi.fn(() => Promise.resolve())
+  remove: vi.fn(() => Promise.resolve()),
+  runTransaction: vi.fn((_ref, update) => Promise.resolve({
+    committed: true,
+    snapshot: { exists: () => update({ content: 'Server card' }) !== null }
+  }))
 }));
 
 vi.mock('../CardTimerControls', () => ({
@@ -694,13 +698,17 @@ describe('CardDetailModal', () => {
       editText('Updated card');
 
       await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
-      // Only the edited field is written, never the cached card with its (possibly optimistic) votes
-      expect(set).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledWith(undefined, 'Updated card');
+      // Only the edited field is merged into the current card, never the cached card with its
+      // (possibly optimistic) votes
+      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      const applyEdit = runTransaction.mock.calls[0][1];
+      expect(applyEdit({ content: card.content, votes: 2 })).toEqual({ content: 'Updated card', votes: 2 });
+      expect(applyEdit(null)).toBeNull();
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card edited',
-        undo: [{ type: 'set', path: `${cardPath}/content`, value: card.content }],
-        redo: [{ type: 'set', path: `${cardPath}/content`, value: 'Updated card' }]
+        undo: [{ type: 'patch', path: cardPath, values: { content: card.content } }],
+        redo: [{ type: 'patch', path: cardPath, values: { content: 'Updated card' } }]
       });
       expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument();
       expect(mockShowNotification).not.toHaveBeenCalled();
@@ -713,13 +721,13 @@ describe('CardDetailModal', () => {
 
       await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
       const { undo, redo } = recordAction.mock.calls[0][0];
-      expect(undo).toEqual([{ type: 'set', path: `${cardPath}/content`, value: originalCard.content }]);
-      expect(redo).toEqual([{ type: 'set', path: `${cardPath}/content`, value: 'Updated card' }]);
+      expect(undo).toEqual([{ type: 'patch', path: cardPath, values: { content: originalCard.content } }]);
+      expect(redo).toEqual([{ type: 'patch', path: cardPath, values: { content: 'Updated card' } }]);
     });
 
     it('shows an error, keeps the editor open and records nothing when the text save fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      set.mockRejectedValueOnce(new Error('denied'));
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
       const { recordAction } = renderEditable();
 
       editText('Updated card');
@@ -731,7 +739,9 @@ describe('CardDetailModal', () => {
 
     it('locks the editor while the text save is pending', async () => {
       let resolveSave;
-      set.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
+      runTransaction.mockImplementationOnce(() => new Promise(resolve => {
+        resolveSave = () => resolve({ committed: true, snapshot: { exists: () => true } });
+      }));
       renderEditable();
 
       editText('Updated card');
@@ -741,7 +751,7 @@ describe('CardDetailModal', () => {
       const savingButton = screen.getByRole('button', { name: 'Saving…' });
       expect(savingButton).toBeDisabled();
       fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
-      expect(set).toHaveBeenCalledTimes(1);
+      expect(runTransaction).toHaveBeenCalledTimes(1);
 
       resolveSave();
       await waitFor(() => expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument());
@@ -749,7 +759,9 @@ describe('CardDetailModal', () => {
 
     it('keeps a pending text save scoped to its card after navigating to another card', async () => {
       let resolveSave;
-      set.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
+      runTransaction.mockImplementationOnce(() => new Promise(resolve => {
+        resolveSave = () => resolve({ committed: true, snapshot: { exists: () => true } });
+      }));
       const recordAction = vi.fn();
       useBoardContext.mockReturnValue({
         ...baseContext,

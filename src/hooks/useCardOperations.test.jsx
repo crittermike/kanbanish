@@ -76,10 +76,22 @@ const createMockProps = (overrides = {}) => ({
 
 describe('useCardOperations', () => {
   let mockProps;
+  // Simulated server copy of the card; each transaction runs against its latest value in order,
+  // the way the Firebase SDK queues transactions on one location
+  let serverCard;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockProps = createMockProps();
+    serverCard = { ...mockProps.cardData };
+    runTransaction.mockImplementation(async (_ref, update) => {
+      const next = update(serverCard === null ? null : JSON.parse(JSON.stringify(serverCard)));
+      if (next === undefined) {
+        return { committed: false, snapshot: { exists: () => serverCard !== null } };
+      }
+      serverCard = next;
+      return { committed: true, snapshot: { exists: () => serverCard !== null } };
+    });
     areCommentsAllowed.mockReturnValue(true);
     areReactionsAllowed.mockReturnValue(true);
     isCardMetadataEditingAllowed.mockReturnValue(true);
@@ -321,26 +333,70 @@ describe('useCardOperations', () => {
   });
 
   describe('Save Card Changes', () => {
-    it('should save trimmed content via Firebase set()', async () => {
-      const { result } = renderHook(() => useCardOperations(mockProps));
-      const mockEvent = { stopPropagation: vi.fn() };
-
-      // Enter edit mode and change content
+    const cardPath = 'boards/board-123/columns/column-456/cards/card-789';
+    const saveEdit = async (props, content) => {
+      const { result } = renderHook(() => useCardOperations(props));
       act(() => {
-        result.current.toggleEditMode(mockEvent);
+        result.current.setEditedContent(content);
       });
-      act(() => {
-        result.current.setEditedContent('Updated content');
-      });
-
       await act(async () => {
         await result.current.saveCardChanges();
       });
+      return result;
+    };
 
-      expect(set).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledWith('mock-ref', 'Updated content');
+    it('should merge the trimmed content into the current card', async () => {
+      const recordAction = vi.fn();
+      // Someone else voted since this view rendered; the edit must keep their vote
+      serverCard = { ...mockProps.cardData, votes: 1, voters: { other: 1 } };
+
+      const result = await saveEdit({ ...mockProps, recordAction }, '  Updated content  ');
+
+      expect(set).not.toHaveBeenCalled();
+      expect(serverCard).toMatchObject({ content: 'Updated content', votes: 1, voters: { other: 1 }, createdBy: 'user1' });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card edited',
+        undo: [{ type: 'patch', path: cardPath, values: { content: 'Test card content' } }],
+        redo: [{ type: 'patch', path: cardPath, values: { content: 'Updated content' } }]
+      });
       expect(mockShowNotification).not.toHaveBeenCalled();
       expect(result.current.isEditing).toBe(false);
+    });
+
+    it('records changed author metadata, undoing a previously absent field with null', async () => {
+      const recordAction = vi.fn();
+      const props = { ...mockProps, recordAction, displayName: 'Ann', userColor: '#123456' };
+
+      await saveEdit(props, 'Updated content');
+
+      expect(serverCard).toMatchObject({ content: 'Updated content', displayName: 'Ann', userColor: '#123456' });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card edited',
+        undo: [{ type: 'patch', path: cardPath, values: { content: 'Test card content', displayName: null, userColor: null } }],
+        redo: [{ type: 'patch', path: cardPath, values: { content: 'Updated content', displayName: 'Ann', userColor: '#123456' } }]
+      });
+    });
+
+    it('writes and records nothing when the edit changes nothing', async () => {
+      const recordAction = vi.fn();
+
+      const result = await saveEdit({ ...mockProps, recordAction }, 'Test card content');
+
+      expect(runTransaction).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(result.current.isEditing).toBe(false);
+    });
+
+    it('does not recreate a card another participant deleted or moved', async () => {
+      const recordAction = vi.fn();
+      serverCard = null;
+
+      await saveEdit({ ...mockProps, recordAction }, 'Updated content');
+
+      expect(serverCard).toBeNull();
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving card');
     });
 
     it('should delete card when content is empty', async () => {
@@ -371,26 +427,11 @@ describe('useCardOperations', () => {
   });
 
   describe('Voting', () => {
-    // Simulated server copy of the card; each transaction runs against its latest value in order,
-    // the way the Firebase SDK queues transactions on one location
-    let serverCard;
     const vote = async (result, direction = 'up') => {
       await act(async () => {
         await result.current[direction === 'up' ? 'upvoteCard' : 'downvoteCard']({ stopPropagation: vi.fn() });
       });
     };
-
-    beforeEach(() => {
-      serverCard = { ...mockProps.cardData };
-      runTransaction.mockImplementation(async (_ref, update) => {
-        const next = update(serverCard === null ? null : JSON.parse(JSON.stringify(serverCard)));
-        if (next === undefined) {
-          return { committed: false };
-        }
-        serverCard = next;
-        return { committed: true };
-      });
-    });
 
     it('commits the total and voter entry together when upvoting', async () => {
       const mockEvent = { stopPropagation: vi.fn() };
@@ -623,7 +664,7 @@ describe('useCardOperations', () => {
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
-    it('does not persist queued optimistic votes when an edit cancels and retries them', async () => {
+    it('does not persist queued optimistic votes when the card is edited meanwhile', async () => {
       // Two upvotes are pending; the cache already shows their optimistic values
       const optimisticCard = { ...mockProps.cardData, votes: 2, voters: { user1: 2 } };
       const props = { ...mockProps, cardData: optimisticCard, multipleVotesAllowed: true };
@@ -644,20 +685,16 @@ describe('useCardOperations', () => {
       act(() => {
         result.current.setEditedContent('Edited');
       });
-      // A whole-card write replaces the server card; a field write changes only `content`
-      set.mockImplementationOnce(async (_ref, value) => {
-        serverCard = typeof value === 'object' ? value : { ...serverCard, content: value };
-      });
 
       await act(async () => {
-        await result.current.saveCardChanges();
-        // The edit's write cancels both pending vote transactions, which then retry
+        // The edit is its own transaction on the server card, so it never writes the cached votes
         runTransaction.mockImplementation(applyToServer);
-        queued.forEach(({ reject }) => reject(new Error('set')));
+        await result.current.saveCardChanges();
+        queued.forEach(({ update, resolve }) => resolve(applyToServer(null, update)));
         await votes;
       });
 
-      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).not.toHaveBeenCalled();
       expect(serverCard).toMatchObject({ content: 'Edited', votes: 2, voters: { user1: 2 } });
     });
 
@@ -1355,7 +1392,7 @@ describe('useCardOperations', () => {
 
       it('shows an error and records no undo when saving an edit fails', async () => {
         const recordAction = vi.fn();
-        set.mockRejectedValueOnce(new Error('denied'));
+        runTransaction.mockRejectedValueOnce(new Error('denied'));
         const { result } = renderHook(() => useCardOperations(createMockProps({ recordAction })));
 
         act(() => {
@@ -1474,8 +1511,8 @@ describe('useCardOperations', () => {
         });
       });
 
-      // saveCardChanges is called, which triggers set()
-      expect(set).toHaveBeenCalled();
+      // saveCardChanges is called, which saves the edit in a transaction
+      expect(runTransaction).toHaveBeenCalled();
     });
 
     it('should not save on Shift+Enter', () => {

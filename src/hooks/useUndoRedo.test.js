@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { set, remove } from 'firebase/database';
+import { set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, test, beforeEach, afterEach, expect } from 'vitest';
 import { useUndoRedo } from './useUndoRedo';
 
@@ -10,7 +10,8 @@ vi.mock('../utils/firebase', () => ({
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
   set: vi.fn(() => Promise.resolve()),
-  remove: vi.fn(() => Promise.resolve())
+  remove: vi.fn(() => Promise.resolve()),
+  runTransaction: vi.fn()
 }));
 
 describe('useUndoRedo', () => {
@@ -594,6 +595,57 @@ describe('useUndoRedo', () => {
     });
 
     expect(result.current.pastCount).toBe(0);
+  });
+
+  describe('patch operations', () => {
+    const cardPath = 'boards/board-1/columns/col-1/cards/card-1';
+    const editAction = {
+      description: 'Card edited',
+      undo: [{ type: 'patch', path: cardPath, values: { content: 'Old', displayName: null } }],
+      redo: [{ type: 'patch', path: cardPath, values: { content: 'New', displayName: 'Ann' } }]
+    };
+    let serverCard;
+
+    beforeEach(() => {
+      runTransaction.mockImplementation(async (_ref, update) => {
+        serverCard = update(serverCard);
+        return { committed: true, snapshot: { exists: () => serverCard !== null } };
+      });
+    });
+
+    test('undo merges the old values into the current card, removing fields that were absent', async () => {
+      serverCard = { content: 'New', displayName: 'Ann', createdBy: 'user-1', votes: 2 };
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));
+      act(() => {
+        result.current.recordAction(editAction);
+      });
+
+      await act(async () => {
+        await result.current.undo();
+      });
+
+      expect(serverCard).toEqual({ content: 'Old', createdBy: 'user-1', votes: 2 });
+      expect(set).not.toHaveBeenCalled();
+      expect(result.current.futureCount).toBe(1);
+    });
+
+    test('undo does not recreate a card another participant deleted or moved', async () => {
+      serverCard = null;
+      const showNotification = vi.fn();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+      act(() => {
+        result.current.recordAction(editAction);
+      });
+
+      await act(async () => {
+        await result.current.undo();
+      });
+
+      expect(serverCard).toBeNull();
+      expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      expect(result.current.pastCount).toBe(1);
+    });
   });
 
   test('remove operations are executed correctly', async () => {
