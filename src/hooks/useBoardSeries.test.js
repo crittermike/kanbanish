@@ -45,6 +45,8 @@ const createProps = (overrides = {}) => ({
 describe('useBoardSeries', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    set.mockImplementation(() => Promise.resolve());
+    remove.mockImplementation(() => Promise.resolve());
     idCounter = 0;
   });
 
@@ -340,6 +342,65 @@ describe('useBoardSeries', () => {
       expect(remove).toHaveBeenCalledWith('boards/board-next/previousBoardId');
       expect(remove).toHaveBeenCalledWith('boards/board-current/nextBoardId');
       expect(set).not.toHaveBeenCalled();
+    });
+
+    it('reverts the splice and rethrows when the next neighbour update fails', async () => {
+      mockGetByPath({
+        'boards/board-current': { previousBoardId: 'board-prev', nextBoardId: 'board-next' },
+        'boards/board-prev/nextBoardId': 'board-current',
+        'boards/board-next/previousBoardId': 'board-current'
+      });
+      const failure = new Error('write failed');
+      set.mockImplementation((path) =>
+        path === 'boards/board-next/previousBoardId' ? Promise.reject(failure) : Promise.resolve()
+      );
+      const { result } = renderHook(() => useBoardSeries(createProps()));
+      await act(async () => {
+        await expect(result.current.unlinkFromSeries()).rejects.toBe(failure);
+      });
+      // The previous neighbour points back at this board again.
+      expect(set).toHaveBeenLastCalledWith('boards/board-prev/nextBoardId', 'board-current');
+      // This board's own pointers were never touched.
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('restores own and neighbour pointers when removing an own pointer fails', async () => {
+      mockGetByPath({
+        'boards/board-current': { previousBoardId: 'board-prev', nextBoardId: 'board-next' },
+        'boards/board-prev/nextBoardId': 'board-current',
+        'boards/board-next/previousBoardId': 'board-current'
+      });
+      const failure = new Error('remove failed');
+      remove.mockImplementation((path) =>
+        path === 'boards/board-current/nextBoardId' ? Promise.reject(failure) : Promise.resolve()
+      );
+      const { result } = renderHook(() => useBoardSeries(createProps()));
+      await act(async () => {
+        await expect(result.current.unlinkFromSeries()).rejects.toBe(failure);
+      });
+      expect(set).toHaveBeenCalledWith('boards/board-current/previousBoardId', 'board-prev');
+      expect(set).toHaveBeenCalledWith('boards/board-next/previousBoardId', 'board-current');
+      expect(set).toHaveBeenLastCalledWith('boards/board-prev/nextBoardId', 'board-current');
+    });
+
+    it('rethrows the original error even when the rollback also fails', async () => {
+      mockGetByPath({
+        'boards/board-current': { previousBoardId: 'board-prev', nextBoardId: 'board-next' },
+        'boards/board-prev/nextBoardId': 'board-current'
+      });
+      const failure = new Error('write failed');
+      let prevWrites = 0;
+      set.mockImplementation((path) => {
+        if (path === 'boards/board-next/previousBoardId') return Promise.reject(failure);
+        if (path === 'boards/board-prev/nextBoardId' && ++prevWrites > 1) {
+          return Promise.reject(new Error('rollback failed'));
+        }
+        return Promise.resolve();
+      });
+      const { result } = renderHook(() => useBoardSeries(createProps()));
+      await act(async () => {
+        await expect(result.current.unlinkFromSeries()).rejects.toBe(failure);
+      });
     });
   });
 });
