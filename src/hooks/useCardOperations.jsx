@@ -196,8 +196,24 @@ export function useCardOperations({
     }
   }, [saveCardChanges, cardData.content]);
 
-  // The user's vote on this card that is saving or not yet reflected in cardData.voters
-  const pendingVoteRef = useRef(null);
+  // Votes that are saving or not yet reflected in cardData.voters, keyed by card and user so a
+  // hook reused across cards (CardDetailModal paging) tracks each card separately
+  const pendingVotesRef = useRef(new Map());
+  const pendingVoteKey = user?.uid ? `${boardId}/${columnId}/${cardId}/${user.uid}` : null;
+  const observedUserVote = (user?.uid && cardData.voters?.[user.uid]) || 0;
+
+  useEffect(() => {
+    const pendingVote = pendingVoteKey && pendingVotesRef.current.get(pendingVoteKey);
+    if (!pendingVote || pendingVote.baseVote === observedUserVote) {
+      return;
+    }
+    // The voter entry refreshed; later changes (e.g. Reset all votes) must not re-block voting
+    if (pendingVote.saving) {
+      pendingVote.refreshed = true;
+    } else {
+      pendingVotesRef.current.delete(pendingVoteKey);
+    }
+  }, [pendingVoteKey, observedUserVote]);
 
   // Voting operations
   const updateVotes = useCallback(async (delta, e) => {
@@ -207,14 +223,16 @@ export function useCardOperations({
       return;
     }
 
+    const pendingVotes = pendingVotesRef.current;
+    const voteKey = `${boardId}/${columnId}/${cardId}/${user.uid}`;
     const userVoteBeforeSave = cardData.voters?.[user.uid] || 0;
-    const pendingVote = pendingVoteRef.current;
+    const pendingVote = pendingVotes.get(voteKey);
     // Ignore repeat clicks until the previous vote is saved and the voter entry refreshes;
     // otherwise both increment the total but write the same voter entry
-    if (pendingVote && (pendingVote.saving || pendingVote.baseVote === userVoteBeforeSave)) {
+    if (pendingVote && (pendingVote.saving || (!pendingVote.refreshed && pendingVote.baseVote === userVoteBeforeSave))) {
       return;
     }
-    pendingVoteRef.current = null;
+    pendingVotes.delete(voteKey);
 
     // Check if interactions are disabled
     if (isInteractionDisabled()) {
@@ -263,8 +281,8 @@ export function useCardOperations({
 
     const votesRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/votes`);
     let totalWritten = false;
-    const thisVote = { baseVote: userCurrentVote, saving: true };
-    pendingVoteRef.current = thisVote;
+    const thisVote = { baseVote: userCurrentVote, saving: true, refreshed: false };
+    pendingVotes.set(voteKey, thisVote);
     try {
       // Apply the change atomically on the server so concurrent votes from others are preserved
       await set(votesRef, increment(delta));
@@ -293,6 +311,9 @@ export function useCardOperations({
         await set(voterRef, newUserVote);
       }
       thisVote.saving = false;
+      if (thisVote.refreshed && pendingVotes.get(voteKey) === thisVote) {
+        pendingVotes.delete(voteKey);
+      }
     } catch (error) {
       console.error('Error updating votes:', error);
       showNotification('Error saving vote');
@@ -305,8 +326,8 @@ export function useCardOperations({
           console.error('Error reverting vote total:', rollbackError);
         }
       }
-      if (pendingVoteRef.current === thisVote) {
-        pendingVoteRef.current = null;
+      if (pendingVotes.get(voteKey) === thisVote) {
+        pendingVotes.delete(voteKey);
       }
     }
   }, [boardId, columnId, cardId, cardData.votes, cardData.voters, showNotification, multipleVotesAllowed, user, isInteractionDisabled, workflowPhase, retrospectiveMode, votesPerUser, getUserVoteCount]);
