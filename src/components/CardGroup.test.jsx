@@ -213,6 +213,29 @@ describe('CardGroup Component', () => {
     expect(screen.queryByTestId('card-content')).not.toBeInTheDocument();
   });
 
+  test('toggles expanded state with Enter and Space on the header itself', () => {
+    render(<CardGroup {...mockProps} />);
+    const header = screen.getByRole('button', { name: /Test Group group, collapse/ });
+
+    fireEvent.keyDown(header, { key: 'Enter' });
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.keyDown(header, { key: ' ' });
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('Enter on a nested header button does not toggle the group', () => {
+    useBoardContext.mockReturnValue({ ...mockBoardContext, workflowPhase: 'GROUPING', retrospectiveMode: true });
+    render(<CardGroup {...mockProps} />);
+    const header = screen.getByRole('button', { name: /Test Group group, collapse/ });
+
+    const editButton = screen.getByRole('button', { name: 'Edit group name' });
+    const notCanceled = fireEvent.keyDown(editButton, { key: 'Enter' });
+
+    expect(notCanceled).toBe(true);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+  });
+
   test('remembers a collapsed group across remounts without touching Firebase', () => {
     const { unmount } = render(<CardGroup {...mockProps} />);
     fireEvent.click(screen.getByRole('button', { name: /Test Group group, collapse/ }));
