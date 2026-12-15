@@ -2,6 +2,7 @@ import { memo, useEffect, useState, useRef } from 'react';
 import { useDrop } from 'react-dnd';
 import { ChevronDown, ChevronRight, Layers, Edit2, MessageSquare } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
+import { useNotification } from '../context/NotificationContext';
 import { useGroupOperations } from '../hooks/useGroupOperations';
 import { getStoredGroupExpanded, storeGroupExpanded } from '../utils/groupCollapse';
 import {
@@ -63,6 +64,7 @@ function CardGroup({
     userColor,
     recordAction
   } = useBoardContext();
+  const { showNotification } = useNotification();
 
   // Initialize group operations hook
   const groupOperations = useGroupOperations({
@@ -124,14 +126,15 @@ function CardGroup({
     drop: item => {
       // Allow dropping cards from any column, as long as the card is not already in this group
       if (!groupData.cardIds?.includes(item.cardId) && item.groupId !== groupId) {
-        moveCard(item.cardId, item.columnId, columnId, groupId);
+        Promise.resolve(moveCard(item.cardId, item.columnId, columnId, groupId))
+          .catch(() => showNotification('Could not move the card. Please try again.'));
         return { handled: true }; // Signal that this drop was handled
       }
     },
     collect: monitor => ({
       isOver: !!monitor.isOver()
     })
-  }), [columnId, groupId, groupData.cardIds, moveCard]);
+  }), [columnId, groupId, groupData.cardIds, moveCard, showNotification]);
 
   // Apply the drop ref to group element
   drop(groupRef);

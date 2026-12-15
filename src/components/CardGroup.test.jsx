@@ -554,6 +554,19 @@ describe('CardGroup Component', () => {
     expect(mockShowNotification).not.toHaveBeenCalled();
   });
 
+  test('shows an error when dropping a card into the group fails', async () => {
+    const { useDrop } = await import('react-dnd');
+    const moveCard = vi.fn().mockRejectedValue(new Error('denied'));
+    useBoardContext.mockReturnValue({ ...mockBoardContext, moveCard });
+
+    render(<CardGroup {...mockProps} />);
+    const spec = useDrop.mock.calls[useDrop.mock.calls.length - 1][0]();
+    spec.drop({ cardId: 'card4', columnId: 'column2', groupId: null });
+
+    expect(moveCard).toHaveBeenCalledWith('card4', 'column2', 'column1', 'group123');
+    await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not move the card. Please try again.'));
+  });
+
   test('displays comment toggle button with correct count', () => {
     const groupWithComments = {
       ...mockGroupData,
