@@ -574,6 +574,59 @@ describe('useCardOperations', () => {
       expect(serverCard).toMatchObject({ votes: 1, voters: { user1: 1 } });
     });
 
+    it('does not record a downvote when two stale "Remove vote" clicks outrun the upvote', async () => {
+      // Downvotes are off, so the down arrow only removes this user's upvote; both clicks see it
+      const cardData = { ...mockProps.cardData, votes: 2, voters: { user1: 1, other: 1 } };
+      serverCard = cardData;
+      const props = createMockProps({ multipleVotesAllowed: true, downvotingEnabled: false, cardData });
+      const { result } = renderHook(() => useCardOperations(props));
+
+      await act(async () => {
+        await Promise.all([
+          result.current.downvoteCard({ stopPropagation: vi.fn() }),
+          result.current.downvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+
+      expect(serverCard).toMatchObject({ votes: 1, voters: { other: 1 } });
+      expect(serverCard.voters).not.toHaveProperty('user1');
+    });
+
+    it('rechecks the vote limit against the latest entry when two views spend the last vote', async () => {
+      // 2 of 3 votes are on other items; both views still see room for one more
+      const props = createMockProps({ multipleVotesAllowed: true, getUserVoteCount: vi.fn(() => 2) });
+      const inline = renderHook(() => useCardOperations(props));
+      const modal = renderHook(() => useCardOperations(props));
+
+      await act(async () => {
+        await Promise.all([
+          inline.result.current.upvoteCard({ stopPropagation: vi.fn() }),
+          modal.result.current.upvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+
+      expect(serverCard).toMatchObject({ votes: 1, voters: { user1: 1 } });
+      expect(mockShowNotification).toHaveBeenCalledWith("You've reached your vote limit (3 votes)");
+    });
+
+    it('retries a vote the SDK cancelled because this client wrote the card meanwhile', async () => {
+      // e.g. a reaction or comment from this client overlaps the pending transaction
+      const applyToServer = runTransaction.getMockImplementation();
+      runTransaction.mockImplementationOnce(async (ref, update) => {
+        update(JSON.parse(JSON.stringify(serverCard)));
+        serverCard = { ...serverCard, reactions: { '👍': { count: 1, users: { user1: true } } } };
+        throw new Error('set');
+      });
+      runTransaction.mockImplementationOnce(applyToServer);
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      await vote(result);
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverCard).toMatchObject({ votes: 1, voters: { user1: 1 }, reactions: { '👍': { count: 1 } } });
+      expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
     it('does not recreate a card that was deleted', async () => {
       serverCard = null;
       const { result } = renderHook(() => useCardOperations(mockProps));

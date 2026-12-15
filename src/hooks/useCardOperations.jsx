@@ -11,6 +11,8 @@ import {
   isCardMetadataEditingAllowed
 } from '../utils/workflowUtils';
 
+const MAX_CANCELLED_VOTE_RETRIES = 3;
+
 export function useCardOperations({
   boardId,
   columnId,
@@ -18,6 +20,7 @@ export function useCardOperations({
   cardData,
   user,
   multipleVotesAllowed = false, // pass this from the Card component
+  downvotingEnabled = true,
   retrospectiveMode = false,
   workflowPhase = 'CREATION',
   votesPerUser = 0, // maximum votes per user
@@ -238,6 +241,11 @@ export function useCardOperations({
       }
     }
 
+    // With downvotes off, the down arrow only removes one of the user's own upvotes
+    if (delta < 0 && !downvotingEnabled && userCurrentVote <= 0) {
+      return;
+    }
+
     // With single votes, clicking either arrow after voting clears the existing vote
     const displayedDelta = !multipleVotesAllowed && userCurrentVote !== 0 ? -userCurrentVote : delta;
 
@@ -249,37 +257,65 @@ export function useCardOperations({
 
     // Commit the total and this user's voter entry together against the server's current card, so
     // concurrent votes (other people, other open views of this card, or a vote reset) can never
-    // leave them out of step or the total below zero, and a failed write leaves nothing to undo
-    let wouldGoNegative = false;
+    // leave them out of step or the total below zero, and a failed write leaves nothing to undo.
+    // Votes on other items come from the cached count, minus this card's cached entry, so the vote
+    // limit is rechecked against this card's latest entry.
+    const otherItemsUsage = Math.max(0, getUserVoteCount(user.uid) - Math.abs(userCurrentVote));
+    let rejection = null;
+    const applyVote = card => {
+      rejection = null;
+      if (card === null) {
+        return card;
+      }
+      const total = card.votes || 0;
+      const userVote = card.voters?.[user.uid] || 0;
+      if (delta < 0 && !downvotingEnabled && userVote <= 0) {
+        rejection = 'noVoteToRemove';
+        return undefined;
+      }
+      const change = !multipleVotesAllowed && userVote !== 0 ? -userVote : delta;
+      if (total + change < 0) {
+        rejection = 'negative';
+        return undefined;
+      }
+      const newUserVote = userVote + change;
+      if (delta > 0 && votesPerUser > 0 && Math.abs(newUserVote) > Math.abs(userVote) &&
+        otherItemsUsage + Math.abs(newUserVote) > votesPerUser) {
+        rejection = 'limit';
+        return undefined;
+      }
+      const voters = { ...card.voters };
+      if (newUserVote === 0) {
+        delete voters[user.uid];
+      } else {
+        voters[user.uid] = newUserVote;
+      }
+      return { ...card, votes: total + change, voters };
+    };
     try {
-      const { committed } = await runTransaction(cardRef, card => {
-        if (card === null) {
-          return card;
+      let result;
+      // The SDK cancels a pending transaction with Error('set') when this client writes an
+      // overlapping path (a card edit, reaction, comment or vote reset); retry those instead of failing
+      for (let attempt = 0; ; attempt++) {
+        try {
+          result = await runTransaction(cardRef, applyVote);
+          break;
+        } catch (error) {
+          if (error?.message !== 'set' || attempt >= MAX_CANCELLED_VOTE_RETRIES) {
+            throw error;
+          }
         }
-        const total = card.votes || 0;
-        const userVote = card.voters?.[user.uid] || 0;
-        const change = !multipleVotesAllowed && userVote !== 0 ? -userVote : delta;
-        wouldGoNegative = total + change < 0;
-        if (wouldGoNegative) {
-          return undefined;
-        }
-        const newUserVote = userVote + change;
-        const voters = { ...card.voters };
-        if (newUserVote === 0) {
-          delete voters[user.uid];
-        } else {
-          voters[user.uid] = newUserVote;
-        }
-        return { ...card, votes: total + change, voters };
-      });
-      if (!committed && wouldGoNegative) {
+      }
+      if (!result.committed && rejection === 'negative') {
         showNotification("Can't have negative votes");
+      } else if (!result.committed && rejection === 'limit') {
+        showNotification(`You've reached your vote limit (${votesPerUser} votes)`);
       }
     } catch (error) {
       console.error('Error updating votes:', error);
       showNotification('Error saving vote');
     }
-  }, [boardId, user, cardRef, cardData.votes, cardData.voters, showNotification, multipleVotesAllowed, isInteractionDisabled, workflowPhase, retrospectiveMode, votesPerUser, getUserVoteCount]);
+  }, [boardId, user, cardRef, cardData.votes, cardData.voters, showNotification, multipleVotesAllowed, downvotingEnabled, isInteractionDisabled, workflowPhase, retrospectiveMode, votesPerUser, getUserVoteCount]);
 
   const upvoteCard = useCallback(e => {
     updateVotes(1, e);

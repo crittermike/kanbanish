@@ -146,6 +146,7 @@ const CardDetailModal = ({
     cardData: cardData || {},
     user,
     multipleVotesAllowed,
+    downvotingEnabled,
     retrospectiveMode,
     workflowPhase,
     votesPerUser,
