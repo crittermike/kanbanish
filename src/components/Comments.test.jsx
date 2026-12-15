@@ -120,6 +120,34 @@ describe('Comments', () => {
       expect(screen.getByText('First comment')).toBeInTheDocument();
     });
 
+    describe('links in your own comment', () => {
+      const linkComments = {
+        c1: { content: 'See https://example.com for details', createdBy: 'user1', timestamp: 1 }
+      };
+
+      it('lets Enter on a link follow it instead of opening the editor', () => {
+        renderComments({ comments: linkComments });
+        const link = screen.getByRole('link', { name: 'https://example.com' });
+
+        expect(fireEvent.keyDown(link, { key: 'Enter' })).toBe(true);
+        expect(screen.queryByRole('textbox', { name: 'Edit comment' })).not.toBeInTheDocument();
+      });
+
+      it('does not open the editor when the link is clicked', () => {
+        renderComments({ comments: linkComments });
+        fireEvent.click(screen.getByRole('link', { name: 'https://example.com' }));
+
+        expect(screen.queryByRole('textbox', { name: 'Edit comment' })).not.toBeInTheDocument();
+      });
+
+      it('still opens the editor from the comment text', () => {
+        renderComments({ comments: linkComments });
+        fireEvent.keyDown(screen.getByRole('button', { name: /See/ }), { key: 'Enter' });
+
+        expect(screen.getByRole('textbox', { name: 'Edit comment' })).toBeInTheDocument();
+      });
+    });
+
     it('alerts and does not open the editor while cards are not revealed', () => {
       renderComments({ interactionsDisabled: true, disabledReason: 'cards-not-revealed' });
       fireEvent.click(screen.getByText('First comment'));
