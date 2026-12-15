@@ -19,7 +19,8 @@ vi.mock('../utils/firebase', () => ({
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
   set: vi.fn(() => Promise.resolve()),
-  remove: vi.fn(() => Promise.resolve())
+  remove: vi.fn(() => Promise.resolve()),
+  increment: vi.fn(delta => ({ increment: delta }))
 }));
 
 // Mock utilities
@@ -417,7 +418,7 @@ describe('useCardOperations', () => {
         await result.current.upvoteCard(mockEvent);
       });
 
-      expect(set).toHaveBeenCalledWith(expect.anything(), 0);
+      expect(set).toHaveBeenCalledWith(expect.anything(), { increment: -1 });
       expect(remove).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
@@ -561,8 +562,37 @@ describe('useCardOperations', () => {
         await result.current.upvoteCard({ stopPropagation: vi.fn() });
       });
 
-      expect(set.mock.calls.map(call => call[1])).toEqual([3, 1, 2]);
+      // The rollback is a relative decrement, so votes others saved meanwhile are kept
+      expect(set.mock.calls.map(call => call[1])).toEqual([{ increment: 1 }, 1, { increment: -1 }]);
       expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      console.error.mockRestore();
+    });
+
+    it('should keep another participant\'s vote saved before the rollback', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let serverTotal = 2;
+      let call = 0;
+      set.mockImplementation((_ref, value) => {
+        call += 1;
+        if (value && typeof value.increment === 'number') {
+          serverTotal += value.increment;
+          // Another participant's vote lands right after ours (total 3 -> 4)
+          if (call === 1) serverTotal += 1;
+          return Promise.resolve();
+        }
+        return Promise.reject(new Error('PERMISSION_DENIED'));
+      });
+      const props = createMockProps({
+        cardData: { ...createMockProps().cardData, votes: 2 }
+      });
+      const { result } = renderHook(() => useCardOperations(props));
+
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(serverTotal).toBe(3);
+      set.mockImplementation(() => Promise.resolve());
       console.error.mockRestore();
     });
 
@@ -578,7 +608,7 @@ describe('useCardOperations', () => {
         await result.current.upvoteCard({ stopPropagation: vi.fn() });
       });
 
-      expect(set.mock.calls.map(call => call[1])).toEqual([0, 1]);
+      expect(set.mock.calls.map(call => call[1])).toEqual([{ increment: -1 }, { increment: 1 }]);
       expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
       console.error.mockRestore();
     });

@@ -1,4 +1,4 @@
-import { ref, set, remove } from 'firebase/database';
+import { ref, set, remove, increment } from 'firebase/database';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { database } from '../utils/firebase';
@@ -252,10 +252,8 @@ export function useCardOperations({
     const votesRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/votes`);
     let totalWritten = false;
     try {
-      const newVotes = currentVotes + delta;
-
-      // Update the total vote count
-      await set(votesRef, newVotes);
+      // Apply the change atomically on the server so concurrent votes from others are preserved
+      await set(votesRef, increment(delta));
       totalWritten = true;
 
       // Record the user's vote
@@ -285,9 +283,10 @@ export function useCardOperations({
       console.error('Error updating votes:', error);
       showNotification('Error saving vote');
       if (totalWritten) {
-        // Voter write failed after the total changed: best-effort restore the total so they agree
+        // Voter write failed after the total changed: best-effort undo only this change,
+        // keeping any votes others saved in the meantime
         try {
-          await set(votesRef, currentVotes);
+          await set(votesRef, increment(-delta));
         } catch (rollbackError) {
           console.error('Error reverting vote total:', rollbackError);
         }

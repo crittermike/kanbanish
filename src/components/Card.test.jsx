@@ -14,6 +14,7 @@ vi.mock('firebase/database', () => {
     ref: vi.fn(),
     set: vi.fn().mockResolvedValue(),
     remove: vi.fn().mockResolvedValue(),
+    increment: vi.fn(delta => ({ increment: delta })),
     getDatabase: vi.fn().mockReturnValue(mockDatabase)
   };
 });
