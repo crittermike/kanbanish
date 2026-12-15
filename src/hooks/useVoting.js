@@ -1,8 +1,10 @@
-import { ref, set } from 'firebase/database';
+import { ref, runTransaction, set } from 'firebase/database';
 import { useCallback } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
+
+const MAX_CANCELLED_VOTE_RETRIES = 3;
 
 /**
  * Hook for voting operations across cards and groups.
@@ -144,8 +146,70 @@ export const useVoting = ({
     return true;
   }, [boardId, user, columns, showNotification]);
 
+  // Commit a group vote's total and this user's voter entry together against the server's current
+  // group, so concurrent votes (other people, double clicks or a vote reset) are never lost, the
+  // total never goes below zero, and the single-vote toggle and vote limit use the latest entry.
+  const applyGroupVote = useCallback(async (columnId, groupId, delta, cachedUserVote) => {
+    const userId = user.uid;
+    // Votes on other items come from the cached count, minus this group's cached entry
+    const otherItemsUsage = Math.max(0, getUserVoteCount(userId) - Math.abs(cachedUserVote));
+    let rejection = null;
+    const applyVote = group => {
+      rejection = null;
+      if (group === null) {
+        return group;
+      }
+      const total = group.votes || 0;
+      const userVote = group.voters?.[userId] || 0;
+      // With single votes, clicking again after voting clears the existing vote
+      const change = !multipleVotesAllowed && userVote !== 0 ? -userVote : delta;
+      if (total + change < 0) {
+        rejection = 'negative';
+        return undefined;
+      }
+      const newUserVote = userVote + change;
+      if (delta > 0 && votesPerUser > 0 && Math.abs(newUserVote) > Math.abs(userVote) &&
+        otherItemsUsage + Math.abs(newUserVote) > votesPerUser) {
+        rejection = 'limit';
+        return undefined;
+      }
+      const voters = { ...group.voters };
+      if (newUserVote === 0) {
+        delete voters[userId];
+      } else {
+        voters[userId] = newUserVote;
+      }
+      return { ...group, votes: total + change, voters };
+    };
+
+    const groupRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}`);
+    try {
+      let result;
+      // The SDK cancels a pending transaction with Error('set') when this client writes an
+      // overlapping path (a rename, reaction, comment or vote reset); retry those instead of failing
+      for (let attempt = 0; ; attempt++) {
+        try {
+          result = await runTransaction(groupRef, applyVote);
+          break;
+        } catch (error) {
+          if (error?.message !== 'set' || attempt >= MAX_CANCELLED_VOTE_RETRIES) {
+            throw error;
+          }
+        }
+      }
+      if (!result.committed && rejection === 'negative') {
+        showNotification("Can't have negative votes");
+      } else if (!result.committed && rejection === 'limit') {
+        showNotification(`You've reached your vote limit (${votesPerUser} votes)`);
+      }
+    } catch (error) {
+      console.error('Error updating group votes:', error);
+      showNotification('Error saving vote');
+    }
+  }, [boardId, user, multipleVotesAllowed, votesPerUser, getUserVoteCount, showNotification]);
+
   // Upvote a group
-  const upvoteGroup = useCallback((columnId, groupId, currentVotes = 0) => {
+  const upvoteGroup = useCallback((columnId, groupId) => {
     if (!boardId || !user) {
       return;
     }
@@ -155,12 +219,11 @@ export const useVoting = ({
       return;
     }
 
-    const currentVoters = currentGroup.voters || {};
-    const userId = user.uid;
+    const userCurrentVote = currentGroup.voters?.[user.uid] || 0;
 
     // Check vote limit - skip if votesPerUser is 0 (unlimited)
     if (votesPerUser > 0) {
-      const currentUserVotes = getUserVoteCount(userId);
+      const currentUserVotes = getUserVoteCount(user.uid);
       
       // For multiple votes allowed, check if adding this vote would exceed the limit
       if (multipleVotesAllowed) {
@@ -170,7 +233,6 @@ export const useVoting = ({
         }
       } else {
         // For single votes, check if user has already cast the maximum votes
-        const userCurrentVote = currentVoters[userId] || 0;
         if (userCurrentVote === 0 && currentUserVotes >= votesPerUser) {
           showNotification(`You've reached your vote limit (${votesPerUser} votes)`);
           return;
@@ -178,28 +240,11 @@ export const useVoting = ({
       }
     }
 
-    // With single votes, clicking again after voting clears the existing vote
-    const delta = !multipleVotesAllowed && currentVoters[userId] ? -currentVoters[userId] : 1;
-    const newVotes = currentVotes + delta;
-    const newVoters = {
-      ...currentVoters,
-      [userId]: (currentVoters[userId] || 0) + delta
-    };
-
-    const groupVotesRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/votes`);
-    const groupVotersRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/voters`);
-
-    withRetry(() => Promise.all([
-      set(groupVotesRef, newVotes),
-      set(groupVotersRef, newVoters)
-    ]), { operationName: 'Upvote group' }).catch(error => {
-      console.error('Error updating group votes:', error);
-      showNotification('Error saving vote');
-    });
-  }, [boardId, user, columns, multipleVotesAllowed, votesPerUser, getUserVoteCount, showNotification]);
+    return applyGroupVote(columnId, groupId, 1, userCurrentVote);
+  }, [boardId, user, columns, multipleVotesAllowed, votesPerUser, getUserVoteCount, showNotification, applyGroupVote]);
 
   // Downvote a group
-  const downvoteGroup = useCallback((columnId, groupId, currentVotes = 0) => {
+  const downvoteGroup = useCallback((columnId, groupId) => {
     if (!boardId || !user) {
       return;
     }
@@ -209,28 +254,8 @@ export const useVoting = ({
       return;
     }
 
-    const currentVoters = currentGroup.voters || {};
-    const userId = user.uid;
-
-    // With single votes, clicking again after voting clears the existing vote
-    const delta = !multipleVotesAllowed && currentVoters[userId] ? -currentVoters[userId] : -1;
-    const newVotes = currentVotes + delta;
-    const newVoters = {
-      ...currentVoters,
-      [userId]: (currentVoters[userId] || 0) + delta
-    };
-
-    const groupVotesRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/votes`);
-    const groupVotersRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/voters`);
-
-    withRetry(() => Promise.all([
-      set(groupVotesRef, newVotes),
-      set(groupVotersRef, newVoters)
-    ]), { operationName: 'Downvote group' }).catch(error => {
-      console.error('Error updating group votes:', error);
-      showNotification('Error saving vote');
-    });
-  }, [boardId, user, columns, multipleVotesAllowed, showNotification]);
+    return applyGroupVote(columnId, groupId, -1, currentGroup.voters?.[user.uid] || 0);
+  }, [boardId, user, columns, applyGroupVote]);
 
   return {
     resetAllVotes,
