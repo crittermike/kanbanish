@@ -56,6 +56,10 @@ describe('addColumn', () => {
     expect(set).toHaveBeenLastCalledWith('mock-ref', expect.objectContaining({ order: 5 }));
   });
 
+  it('resolves with the generated column ID', async () => {
+    await expect(addColumn('board-1')).resolves.toBe('mock-id-123');
+  });
+
   it('custom title is passed through', async () => {
     await addColumn('board-1', 'To Do');
 

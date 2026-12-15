@@ -12,7 +12,7 @@ import { WORKFLOW_PHASES } from './workflowUtils';
  * @param {string} boardId - The ID of the board
  * @param {string} title - The title of the column (default: 'New Column')
  * @param {Object} [columns] - The board's current columns, used to place the new column last
- * @returns {Promise} - A promise that resolves when the column is added
+ * @returns {Promise<string>} - A promise that resolves with the new column ID when the column is added
  */
 export function addColumn(boardId, title = 'New Column', columns = {}) {
   if (!boardId) {
@@ -30,7 +30,7 @@ export function addColumn(boardId, title = 'New Column', columns = {}) {
   const columnRef = ref(database, `boards/${boardId}/columns/${columnId}`);
 
   // Return the promise for the caller to handle notifications
-  return set(columnRef, columnData);
+  return set(columnRef, columnData).then(() => columnId);
 }
 
 /**

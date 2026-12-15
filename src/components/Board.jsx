@@ -8,6 +8,7 @@ import { useKeyboardShortcutsHelp } from '../hooks/useKeyboardShortcutsHelp';
 import { useSearchFilter } from '../hooks/useSearchFilter';
 import { addColumn } from '../utils/boardUtils';
 import { copyText } from '../utils/clipboard';
+import { getNextColumnOrder } from '../utils/columnOrder';
 import { parseUrlSettings } from '../utils/urlSettings';
 import { isCardCreationAllowed, WORKFLOW_PHASES } from '../utils/workflowUtils';
 import BoardHeader from './BoardHeader';
@@ -84,7 +85,8 @@ function Board({ onNavigateToBoard }) {
     nextBoardId,
     startNextBoard,
     linkToPreviousBoard,
-    unlinkFromSeries
+    unlinkFromSeries,
+    recordAction
   } = useBoardContext();
 
   useAddCardShortcut(isCardCreationAllowed(workflowPhase, retrospectiveMode));
@@ -173,9 +175,21 @@ function Board({ onNavigateToBoard }) {
       return;
     }
 
+    const order = getNextColumnOrder(columns);
     addColumn(boardId, undefined, columns)
-      .catch(() => {
-        // Error adding column - silent fallback
+      .then(columnId => {
+        if (recordAction) {
+          const columnPath = `boards/${boardId}/columns/${columnId}`;
+          recordAction({
+            description: 'Column added',
+            undo: [{ type: 'remove', path: columnPath }],
+            redo: [{ type: 'set', path: columnPath, value: { title: 'New Column', cards: {}, order } }]
+          });
+        }
+      })
+      .catch(error => {
+        console.error('Error adding column:', error);
+        showNotification('Error adding column');
       });
   };
 
