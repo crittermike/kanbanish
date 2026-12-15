@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { computeHealthCheckStats } from '../hooks/useHealthCheck';
 import ExportBoardModal from './modals/ExportBoardModal';
 
 // Mock the BoardContext
@@ -1049,5 +1050,102 @@ describe('ExportBoardModal - multi-line cards', () => {
 
   test('plain text keeps votes on the first line of a grouped card and indents later lines under the bullet', () => {
     expect(renderPlainText()).toContain('  • Grouped first (2 votes)\n    Grouped second\n    Comments:\n');
+  });
+});
+
+describe('ExportBoardModal - health check and poll results', () => {
+  const mockProps = { isOpen: true, onClose: vi.fn() };
+  const healthCheckVotes = {
+    teamwork: { 'user-a': 5, 'user-b': 4, 'user-c': 4 },
+    fun: { 'user-a': 2 }
+  };
+  const pollVotes = { 'user-a': 4, 'user-b': 3, 'user-c': 4, 'user-d': 4, 'user-e': 4 };
+  const ratedContext = {
+    ...mockBoardContext,
+    getHealthCheckStats: () => computeHealthCheckStats(healthCheckVotes),
+    getPollStats: () => ({ average: 3.8, distribution: [0, 0, 1, 4, 0], totalVotes: 5 })
+  };
+
+  const exportIn = formatName => {
+    fireEvent.click(screen.getByRole('radio', { name: formatName }));
+    return screen.getByRole('textbox').value;
+  };
+
+  afterEach(() => {
+    boardContext = mockBoardContext;
+  });
+
+  test('adds Markdown sections after the columns for answered questions and the poll', () => {
+    boardContext = ratedContext;
+    render(<ExportBoardModal {...mockProps} />);
+
+    const content = exportIn(/markdown/i);
+    expect(content).toMatch(/Tagged card[\s\S]*## Health check\n\n- Teamwork: 4.3 \/ 5 \(3 responses\)\n- Fun: 2.0 \/ 5 \(1 response\)\n\n## Poll\n\nPoll: 3.8 \/ 5 \(5 responses\)\n/);
+    expect(content).not.toContain('Process');
+  });
+
+  test('adds plain text sections', () => {
+    boardContext = ratedContext;
+    render(<ExportBoardModal {...mockProps} />);
+
+    const content = exportIn(/plain text/i);
+    expect(content).toContain('Health check\n============\n\n- Teamwork: 4.3 / 5 (3 responses)\n- Fun: 2.0 / 5 (1 response)\n\n');
+    expect(content).toContain('Poll\n====\n\nPoll: 3.8 / 5 (5 responses)\n');
+  });
+
+  test('adds aggregate healthCheck and poll fields to JSON', () => {
+    boardContext = ratedContext;
+    render(<ExportBoardModal {...mockProps} />);
+
+    const parsed = JSON.parse(exportIn(/json/i));
+    expect(parsed.healthCheck).toEqual([
+      { id: 'teamwork', label: 'Teamwork', average: 4.3, responses: 3 },
+      { id: 'fun', label: 'Fun', average: 2, responses: 1 }
+    ]);
+    expect(parsed.poll).toEqual({ average: 3.8, responses: 5 });
+  });
+
+  test('includes the sections even when the board has no columns', () => {
+    boardContext = { ...ratedContext, columns: {} };
+    render(<ExportBoardModal {...mockProps} />);
+
+    expect(exportIn(/markdown/i)).toContain('No columns found.\n\n## Health check\n\n- Teamwork');
+  });
+
+  test('never exports user IDs or individual ratings, and leaves CSV unchanged', () => {
+    const { unmount } = render(<ExportBoardModal {...mockProps} />);
+    const csvBefore = exportIn(/csv/i);
+    unmount();
+
+    boardContext = { ...ratedContext, healthCheckVotes, pollVotes };
+    render(<ExportBoardModal {...mockProps} />);
+    expect(exportIn(/csv/i)).toBe(csvBefore);
+    [/markdown/i, /plain text/i, /json/i].forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).not.toContain('user-a');
+      expect(content).not.toContain('distribution');
+    });
+  });
+
+  test('matches today\'s export when nothing has been answered', () => {
+    const outputs = {};
+    const formats = [/markdown/i, /plain text/i, /csv/i, /json/i];
+    const { unmount } = render(<ExportBoardModal {...mockProps} />);
+    formats.forEach(formatName => {
+      outputs[formatName] = exportIn(formatName);
+    });
+    unmount();
+
+    boardContext = {
+      ...mockBoardContext,
+      getHealthCheckStats: () => computeHealthCheckStats({}),
+      getPollStats: () => ({ average: 0, distribution: [0, 0, 0, 0, 0], totalVotes: 0 })
+    };
+    render(<ExportBoardModal {...mockProps} />);
+    formats.forEach(formatName => {
+      const content = exportIn(formatName);
+      expect(content).toBe(outputs[formatName]);
+      expect(content).not.toMatch(/Health check|Poll/);
+    });
   });
 });
