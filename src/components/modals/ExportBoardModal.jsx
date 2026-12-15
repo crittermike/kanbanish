@@ -243,7 +243,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           if (group.comments.length > 0) {
             markdown += '**Group Comments:**\n';
             group.comments.forEach(comment => {
-              markdown += `- ${comment}\n`;
+              markdown += `${markdownListItem('- ', comment)}\n`;
             });
             markdown += '\n';
           }
@@ -261,13 +261,17 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           group.cards.forEach(card => {
             const voteCount = card.votes;
             const tagsStr = card.tags && card.tags.length > 0 ? ` [${card.tags.join('] [')}]` : '';
-            markdown += `- **${card.content}** ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n`;
+            // Bold only the first line so `**` never spans a line break
+            const [firstLine, moreLines] = splitLines(card.content);
+            // Trim so the bold never ends in whitespace, which Markdown won't close
+            const cardItem = [`**${firstLine.trim()}** ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`, ...moreLines].join('\n');
+            markdown += `${markdownListItem('- ', cardItem)}\n`;
 
             // Comments - indented under the list item
             if (card.comments.length > 0) {
               markdown += '  - **Comments:**\n';
               card.comments.forEach(comment => {
-                markdown += `    - ${comment}\n`;
+                markdown += `${markdownListItem('    - ', comment)}\n`;
               });
             }
 
@@ -293,14 +297,18 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         const voteCount = card.votes;
         const tagsStr = card.tags && card.tags.length > 0 ? ` [${card.tags.join('] [')}]` : '';
 
-        // Use content as heading/title
-        markdown += `### ${card.content} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n\n`;
+        // The first line is the heading; any further lines follow as body text
+        const [firstLine, moreLines] = splitLines(card.content);
+        markdown += `### ${firstLine} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n\n`;
+        if (moreLines.length > 0) {
+          markdown += `${moreLines.join('\n')}\n\n`;
+        }
 
         // Comments
         if (card.comments.length > 0) {
           markdown += '**Comments:**\n\n';
           card.comments.forEach(comment => {
-            markdown += `- ${comment}\n`;
+            markdown += `${markdownListItem('- ', comment)}\n`;
           });
           markdown += '\n';
         }
@@ -625,6 +633,32 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     </div>
   );
 };
+
+/**
+ * Split card or comment text into its first line and the remaining lines,
+ * dropping blank lines at the start and end.
+ */
+function splitLines(text) {
+  const lines = String(text ?? '').split(/\r\n|\r|\n/);
+  while (lines.length > 1 && lines[0].trim() === '') {
+    lines.shift();
+  }
+  while (lines.length > 1 && lines[lines.length - 1].trim() === '') {
+    lines.pop();
+  }
+  const [first, ...rest] = lines;
+  return [first, rest];
+}
+
+/**
+ * Markdown list item whose continuation lines are indented under the bullet,
+ * so multi-line text stays inside the item.
+ */
+function markdownListItem(bullet, text) {
+  const [first, rest] = splitLines(text);
+  const indent = ' '.repeat(bullet.length);
+  return [`${bullet}${first}`, ...rest.map(line => (line.trim() ? `${indent}${line}` : ''))].join('\n');
+}
 
 // Includes full-width variants, which some locales also treat as formula starts
 const FORMULA_PREFIX = /^[=+\-@\t\r\uFF1D\uFF0B\uFF0D\uFF20]/;

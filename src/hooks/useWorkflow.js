@@ -23,16 +23,20 @@ const isHealthOrPoll = phase => [
  * @param {number|null} params.flowStartedAt - When the current run started
  * @param {Function} params.resetPoll - Clears poll answers
  * @param {Function} params.resetHealthCheck - Clears health check answers
+ * @param {Function} params.resetDiscussedItems - Clears the Discuss step's discussed marks
+ * @param {Function} [params.showNotification] - Shows an error toast when a write fails
  * @returns {Object} Workflow operations
  */
 export const useWorkflow = ({
   updateBoardSettings, columns, workflowPhase, retrospectiveMode = false,
-  resultsViewIndex, removeAllGrouping, flowStartedAt = null, resetPoll, resetHealthCheck
+  resultsViewIndex, removeAllGrouping, flowStartedAt = null, resetPoll, resetHealthCheck,
+  resetDiscussedItems, showNotification
 }) => {
-  // A new run starts without earlier health check and poll answers
+  // A new run starts without earlier health check and poll answers or discussed marks
   const startFlow = useCallback((phase = WORKFLOW_PHASES.CREATION) => {
     resetHealthCheck?.();
     resetPoll?.();
+    resetDiscussedItems?.();
     updateBoardSettings({
       retrospectiveMode: true,
       votingEnabled: true,
@@ -40,7 +44,7 @@ export const useWorkflow = ({
       resultsViewIndex: 0,
       flowStartedAt: Date.now()
     });
-  }, [updateBoardSettings, resetHealthCheck, resetPoll]);
+  }, [updateBoardSettings, resetHealthCheck, resetPoll, resetDiscussedItems]);
 
   // Groups and votes stay on the board
   const endFlow = useCallback(() => {
@@ -56,6 +60,7 @@ export const useWorkflow = ({
     if (!retrospectiveMode) {
       // A health check opened by a template carries on into the steps with its answers
       if (isHealthOrPoll(workflowPhase)) {
+        resetDiscussedItems?.();
         updateBoardSettings({
           retrospectiveMode: true,
           votingEnabled: true,
@@ -93,12 +98,18 @@ export const useWorkflow = ({
     if (!window.confirm('Going back to Add will undo grouping. This cannot be undone. Continue?')) {
       return;
     }
-    removeAllGrouping(flowStartedAt)
-      .then(() => updateBoardSettings({ workflowPhase: phase }))
-      .catch(error => {
+    // Settings write failures are reported by updateBoardSettings, so only grouping failures are toasted here
+    removeAllGrouping(flowStartedAt).then(
+      () => updateBoardSettings({ workflowPhase: phase }),
+      error => {
         console.error('Failed to remove grouping:', error);
-      });
-  }, [retrospectiveMode, workflowPhase, columns, flowStartedAt, startFlow, updateBoardSettings, removeAllGrouping]);
+        showNotification?.('Couldn\'t undo grouping. Still on the current step — please try again.');
+      }
+    );
+  }, [
+    retrospectiveMode, workflowPhase, columns, flowStartedAt, startFlow, updateBoardSettings,
+    removeAllGrouping, resetDiscussedItems, showNotification
+  ]);
 
   // Get sorted items (cards and groups) for results view
   const getSortedItemsForResults = useCallback(() => {

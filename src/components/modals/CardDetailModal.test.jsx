@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { set, remove } from 'firebase/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../../context/BoardContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
@@ -641,6 +642,233 @@ describe('CardDetailModal', () => {
       await Promise.resolve();
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByPlaceholderText('Enter card content...')).toBeInTheDocument();
+    });
+  });
+
+  describe('saving edits', () => {
+    const defaultImplementation = useCardOperations.getMockImplementation();
+    const cardPath = 'boards/board-1/columns/col-1/cards/card-1';
+    const descPath = `${cardPath}/description`;
+    const originalCard = baseContext.columns['col-1'].cards['card-1'];
+
+    // A stable hook result keeps the card-change reset effect from re-running on every render
+    beforeEach(() => {
+      useCardOperations.mockReturnValue(defaultImplementation());
+    });
+
+    afterEach(() => {
+      useCardOperations.mockImplementation(defaultImplementation);
+    });
+
+    const renderEditable = (cardOverrides = {}) => {
+      const recordAction = vi.fn();
+      const card = { ...originalCard, ...cardOverrides };
+      useBoardContext.mockReturnValue({
+        ...baseContext,
+        retrospectiveMode: false,
+        recordAction,
+        columns: {
+          ...baseContext.columns,
+          'col-1': { ...baseContext.columns['col-1'], cards: { ...baseContext.columns['col-1'].cards, 'card-1': card } }
+        }
+      });
+      renderModal();
+      return { recordAction, card };
+    };
+
+    const editText = (value) => {
+      fireEvent.click(document.getElementById('card-detail-title'));
+      fireEvent.change(screen.getByPlaceholderText('Enter card content...'), { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    };
+
+    const editDescription = (value) => {
+      const textarea = screen.getByPlaceholderText('Add a more detailed description...');
+      fireEvent.change(textarea, { target: { value } });
+      fireEvent.blur(textarea);
+    };
+
+    it('records an undoable edit when the card text saves', async () => {
+      const { recordAction, card } = renderEditable();
+
+      editText('Updated card');
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      const updated = { ...card, content: 'Updated card', displayName: '', userColor: '' };
+      expect(set).toHaveBeenCalledWith(undefined, updated);
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card edited',
+        undo: [
+          { type: 'set', path: `${cardPath}/content`, value: card.content },
+          { type: 'remove', path: `${cardPath}/displayName` },
+          { type: 'remove', path: `${cardPath}/userColor` }
+        ],
+        redo: [
+          { type: 'set', path: `${cardPath}/content`, value: 'Updated card' },
+          { type: 'set', path: `${cardPath}/displayName`, value: '' },
+          { type: 'set', path: `${cardPath}/userColor`, value: '' }
+        ]
+      });
+      expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument();
+      expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('records only changed fields so undo keeps votes and comments added after the save', async () => {
+      const { recordAction } = renderEditable({ displayName: 'Ann', userColor: '#123456', votes: 3 });
+
+      editText('Updated card');
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      const { undo, redo } = recordAction.mock.calls[0][0];
+      expect(undo).toEqual([{ type: 'set', path: `${cardPath}/content`, value: originalCard.content }]);
+      expect(redo).toEqual([{ type: 'set', path: `${cardPath}/content`, value: 'Updated card' }]);
+    });
+
+    it('shows an error, keeps the editor open and records nothing when the text save fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockRejectedValueOnce(new Error('denied'));
+      const { recordAction } = renderEditable();
+
+      editText('Updated card');
+
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not save the card. Please try again.'));
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(screen.getByPlaceholderText('Enter card content...')).toHaveValue('Updated card');
+    });
+
+    it('locks the editor while the text save is pending', async () => {
+      let resolveSave;
+      set.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
+      renderEditable();
+
+      editText('Updated card');
+
+      const textarea = screen.getByPlaceholderText('Enter card content...');
+      expect(textarea).toHaveAttribute('readonly');
+      const savingButton = screen.getByRole('button', { name: 'Saving…' });
+      expect(savingButton).toBeDisabled();
+      fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true });
+      expect(set).toHaveBeenCalledTimes(1);
+
+      resolveSave();
+      await waitFor(() => expect(screen.queryByPlaceholderText('Enter card content...')).not.toBeInTheDocument());
+    });
+
+    it('keeps a pending text save scoped to its card after navigating to another card', async () => {
+      let resolveSave;
+      set.mockImplementationOnce(() => new Promise(resolve => { resolveSave = resolve; }));
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({
+        ...baseContext,
+        retrospectiveMode: false,
+        recordAction,
+        columns: {
+          ...baseContext.columns,
+          'col-1': {
+            ...baseContext.columns['col-1'],
+            cards: {
+              'card-1': originalCard,
+              'card-2': { ...baseContext.columns['col-1'].cards['card-2'], createdBy: 'user-1' }
+            }
+          }
+        }
+      });
+      const modal = (cardId) => (
+        <CardDetailModal isOpen={true} onClose={vi.fn()} cardId={cardId} columnId="col-1" onNavigateCard={vi.fn()} />
+      );
+      const { rerender } = render(modal('card-1'));
+
+      editText('Updated card');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      rerender(modal('card-2'));
+      fireEvent.click(document.getElementById('card-detail-title'));
+
+      const textarea = screen.getByPlaceholderText('Enter card content...');
+      expect(textarea).not.toHaveAttribute('readonly');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+      resolveSave();
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      expect(screen.getByPlaceholderText('Enter card content...')).toBeInTheDocument();
+    });
+
+    it('records an undoable edit that restores the previous description', async () => {
+      const { recordAction } = renderEditable({ description: 'Old notes' });
+
+      editDescription('  New notes  ');
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      expect(set).toHaveBeenCalledWith(undefined, 'New notes');
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card description edited',
+        undo: [{ type: 'set', path: descPath, value: 'Old notes' }],
+        redo: [{ type: 'set', path: descPath, value: 'New notes' }]
+      });
+    });
+
+    it('undoes a first description by removing it', async () => {
+      const { recordAction } = renderEditable();
+
+      editDescription('Fresh notes');
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card description edited',
+        undo: [{ type: 'remove', path: descPath }],
+        redo: [{ type: 'set', path: descPath, value: 'Fresh notes' }]
+      }));
+    });
+
+    it('undoes a cleared description by restoring it', async () => {
+      const { recordAction } = renderEditable({ description: 'Old notes' });
+
+      editDescription('   ');
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card description edited',
+        undo: [{ type: 'set', path: descPath, value: 'Old notes' }],
+        redo: [{ type: 'remove', path: descPath }]
+      }));
+      expect(remove).toHaveBeenCalled();
+    });
+
+    it('locks the description while a save is pending so a later save undoes to the confirmed value', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let rejectSave;
+      set.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
+      const { recordAction } = renderEditable({ description: 'Old notes' });
+      const textarea = screen.getByPlaceholderText('Add a more detailed description...');
+
+      editDescription('Notes A');
+      expect(textarea).toHaveAttribute('readonly');
+      expect(textarea).toHaveAttribute('aria-busy', 'true');
+      editDescription('Notes B');
+      expect(set).toHaveBeenCalledTimes(1);
+
+      rejectSave(new Error('denied'));
+      await waitFor(() => expect(textarea).not.toHaveAttribute('readonly'));
+      expect(mockShowNotification).toHaveBeenCalledWith('Could not save the description. Please try again.');
+
+      editDescription('Notes B');
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card description edited',
+        undo: [{ type: 'set', path: descPath, value: 'Old notes' }],
+        redo: [{ type: 'set', path: descPath, value: 'Notes B' }]
+      });
+    });
+
+    it.each([
+      ['set', 'New notes', { description: 'Old notes' }],
+      ['remove', '', { description: 'Old notes' }]
+    ])('shows an error and records nothing when the description %s fails', async (method, value, overrides) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      (method === 'set' ? set : remove).mockRejectedValueOnce(new Error('denied'));
+      const { recordAction } = renderEditable(overrides);
+
+      editDescription(value);
+
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not save the description. Please try again.'));
+      expect(recordAction).not.toHaveBeenCalled();
     });
   });
 });

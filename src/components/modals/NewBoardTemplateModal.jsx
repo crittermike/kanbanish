@@ -43,7 +43,7 @@ const highlightMatch = (text, query) => {
  * Full template picker behind the dashboard's "More…" chip.
  * Clicking a template creates the board immediately.
  */
-const NewBoardTemplateModal = ({ isOpen, onClose, onSelectTemplate, disabled = false }) => {
+const NewBoardTemplateModal = ({ isOpen, onClose, onSelectTemplate, disabled = false, error = '' }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const modalRef = useRef(null);
   const searchInputRef = useRef(null);
@@ -110,6 +110,12 @@ const NewBoardTemplateModal = ({ isOpen, onClose, onSelectTemplate, disabled = f
             aria-label="Search templates"
             ref={searchInputRef}
           />
+
+          {error && (
+            <p className="template-create-error" role="alert">
+              {error}
+            </p>
+          )}
 
           {filteredTemplates.length === 0 ? (
             <div className="no-results">No matches</div>

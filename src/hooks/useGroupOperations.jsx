@@ -74,18 +74,30 @@ export function useGroupOperations({
     const { userRef, countRef } = getReactionRefs(emoji);
     const hasUserReacted = hasUserReactedWithEmoji(emoji);
 
+    let markerWritten = false;
     try {
       if (hasUserReacted) {
         await remove(userRef);
+        markerWritten = true;
         const newCount = Math.max(0, getReactionCount(emoji) - 1);
         await set(countRef, newCount);
       } else {
         await set(userRef, true);
+        markerWritten = true;
         const newCount = getReactionCount(emoji) + 1;
         await set(countRef, newCount);
       }
     } catch (error) {
       console.error('Error managing reaction:', error);
+      showNotification('Error saving reaction');
+      if (markerWritten) {
+        // Count write failed after the marker changed: best-effort restore the marker so they agree
+        try {
+          await (hasUserReacted ? set(userRef, true) : remove(userRef));
+        } catch (rollbackError) {
+          console.error('Error reverting reaction:', rollbackError);
+        }
+      }
     }
   }, [boardId, user, getReactionRefs, hasUserReactedWithEmoji, getReactionCount, showNotification, isReactionDisabled]);
 
@@ -102,8 +114,8 @@ export function useGroupOperations({
     }
 
     const commentId = generateId();
-    const commentRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`);
-    
+    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+
     const commentData = {
       content: newComment.trim(),
       createdBy: user.uid,
@@ -113,13 +125,20 @@ export function useGroupOperations({
     };
 
     try {
-      await set(commentRef, commentData);
+      await set(ref(database, commentPath), commentData);
+      if (recordAction) {
+        recordAction({
+          description: 'Comment added',
+          undo: [{ type: 'remove', path: commentPath }],
+          redo: [{ type: 'set', path: commentPath, value: commentData }]
+        });
+      }
       setNewComment('');
     } catch (error) {
       console.error('Error adding comment:', error);
       showNotification('Error adding comment');
     }
-  }, [boardId, columnId, groupId, newComment, user, showNotification, isCommentingAllowed, displayName, userColor]);
+  }, [boardId, columnId, groupId, newComment, user, showNotification, isCommentingAllowed, displayName, userColor, recordAction]);
 
   const isCommentAuthor = useCallback((comment) => {
     return comment?.createdBy === user?.uid;
@@ -145,6 +164,7 @@ export function useGroupOperations({
     const updatedComment = { ...existingComment, content: newContent.trim() };
 
     try {
+      await set(ref(database, commentPath), updatedComment);
       if (recordAction) {
         recordAction({
           description: 'Comment edited',
@@ -152,8 +172,6 @@ export function useGroupOperations({
           redo: [{ type: 'set', path: commentPath, value: updatedComment }]
         });
       }
-
-      await set(ref(database, commentPath), updatedComment);
     } catch (error) {
       console.error('Error updating comment:', error);
       showNotification('Error updating comment');
@@ -179,6 +197,7 @@ export function useGroupOperations({
     const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
 
     try {
+      await remove(ref(database, commentPath));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',
@@ -186,8 +205,6 @@ export function useGroupOperations({
           redo: [{ type: 'remove', path: commentPath }]
         });
       }
-
-      await remove(ref(database, commentPath));
     } catch (error) {
       console.error('Error deleting comment:', error);
       showNotification('Error deleting comment');

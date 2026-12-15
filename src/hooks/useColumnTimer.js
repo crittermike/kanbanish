@@ -14,9 +14,10 @@ import { database } from '../utils/firebase';
  * @param {string|null} params.boardId - Current board ID
  * @param {Object|null} params.user - Current Firebase user
  * @param {string|null} params.workflowPhase - Current workflow phase (tags timer)
+ * @param {Function} [params.showNotification] - Shows an error toast when a timer write fails
  * @returns {Object} Column timer operations (each takes columnId + optional data)
  */
-export const useColumnTimer = ({ boardId, user, workflowPhase, columns }) => {
+export const useColumnTimer = ({ boardId, user, workflowPhase, columns, showNotification }) => {
   const clearOtherTimers = useCallback((activeColumnId) => {
     if (!boardId) return;
     // Clear global timer (mutual exclusion)
@@ -48,8 +49,9 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns }) => {
     set(timerRef, timerObj)
       .catch(error => {
         console.error('Error starting column timer:', error);
+        showNotification?.("Couldn't start the timer");
       });
-  }, [boardId, user, workflowPhase, clearOtherTimers]);
+  }, [boardId, user, workflowPhase, clearOtherTimers, showNotification]);
 
   const pauseColumnTimer = useCallback((columnId, timerData) => {
     if (!boardId || !user || !columnId || !timerData) return;
@@ -65,8 +67,9 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns }) => {
     set(timerRef, updatedTimer)
       .catch(error => {
         console.error('Error pausing column timer:', error);
+        showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user]);
+  }, [boardId, user, showNotification]);
 
   const resumeColumnTimer = useCallback((columnId, timerData) => {
     if (!boardId || !user || !columnId || !timerData || !timerData.pausedRemaining) return;
@@ -83,8 +86,9 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns }) => {
     set(timerRef, updatedTimer)
       .catch(error => {
         console.error('Error resuming column timer:', error);
+        showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, clearOtherTimers]);
+  }, [boardId, user, clearOtherTimers, showNotification]);
 
   const resetColumnTimer = useCallback((columnId) => {
     if (!boardId || !user || !columnId) return;
@@ -92,8 +96,9 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns }) => {
     remove(timerRef)
       .catch(error => {
         console.error('Error resetting column timer:', error);
+        showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user]);
+  }, [boardId, user, showNotification]);
 
   const restartColumnTimer = useCallback((columnId, timerData) => {
     if (!boardId || !user || !columnId || !timerData) return;
@@ -111,18 +116,21 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns }) => {
     set(timerRef, timerObj)
       .catch(error => {
         console.error('Error restarting column timer:', error);
+        showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, workflowPhase, clearOtherTimers]);
+  }, [boardId, user, workflowPhase, clearOtherTimers, showNotification]);
 
   const setColumnDefaultTimer = useCallback((columnId, seconds) => {
     if (!boardId || !columnId) return;
     const defaultRef = ref(database, `boards/${boardId}/columns/${columnId}/defaultTimerSeconds`);
-    if (seconds === null || seconds === undefined) {
-      remove(defaultRef).catch(() => {});
-    } else {
-      set(defaultRef, seconds).catch(() => {});
-    }
-  }, [boardId]);
+    const write = seconds === null || seconds === undefined
+      ? remove(defaultRef)
+      : set(defaultRef, seconds);
+    write.catch(error => {
+      console.error('Error setting column default timer:', error);
+      showNotification?.("Couldn't save the column's default timer");
+    });
+  }, [boardId, showNotification]);
 
   return {
     startColumnTimer,
