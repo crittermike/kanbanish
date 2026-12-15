@@ -538,7 +538,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
                 {isCardCreationAllowed(workflowPhase, retrospectiveMode) && (
                   <>
                     <div className="header-menu-separator" role="separator" />
-                    <ColumnMenuItem icon={Trash2} label="Delete column" onSelect={deleteColumn} close={close} danger />
+                    <ColumnMenuItem icon={Trash2} label="Delete column" onSelect={deleteColumn} close={close} danger restoreFocus />
                   </>
                 )}
               </>

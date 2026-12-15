@@ -652,6 +652,7 @@ const mockProps = {
 
       expect(recordAction).not.toHaveBeenCalled();
       expect(remove).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Test Column column actions' })).toHaveFocus();
     });
   });
 
