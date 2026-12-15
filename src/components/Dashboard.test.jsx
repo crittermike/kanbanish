@@ -330,6 +330,38 @@ describe('Dashboard Component', () => {
     expect(mockRemoveBoard).toHaveBeenCalledWith('board-1');
   });
 
+  test('fetches metadata only for board IDs it has not fetched yet', async () => {
+    const board = (id, pinned = false) => ({ id, title: id, lastVisited: Date.now(), cardCount: 0, pinned });
+    const mockReturn = recentBoards => useRecentBoards.mockReturnValue({
+      recentBoards,
+      removeBoard: mockRemoveBoard,
+      togglePin: mockTogglePin,
+      updateBoardMeta: vi.fn(),
+      clearAll: mockClearAll
+    });
+
+    mockReturn([board('board-1'), board('board-2'), board('board-3')]);
+    const { rerender, container } = await act(async () => renderDashboard());
+    expect(get).toHaveBeenCalledTimes(3);
+    const rerenderDashboard = () => rerender(
+      <Dashboard onOpenBoard={mockOnOpenBoard} darkMode={true} onToggleDarkMode={mockToggleDarkMode} />
+    );
+
+    // Removing one board
+    mockReturn([board('board-1'), board('board-3')]);
+    await act(async () => rerenderDashboard());
+    // Pinning one
+    mockReturn([board('board-1', true), board('board-3')]);
+    await act(async () => rerenderDashboard());
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(container.querySelector('.dashboard-board-meta-loading')).toBeNull();
+
+    // A same-size list with a new board fetches just the new one
+    mockReturn([board('board-1', true), board('board-4')]);
+    await act(async () => rerenderDashboard());
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
   test('calls togglePin when pin button is clicked', async () => {
     await renderRecentBoards([
       { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned: false }
