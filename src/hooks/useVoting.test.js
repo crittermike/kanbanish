@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { set } from 'firebase/database';
+import { runTransaction, set } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { useVoting } from './useVoting';
 
@@ -11,8 +11,27 @@ vi.mock('../utils/firebase', () => ({
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
   set: vi.fn(() => Promise.resolve()),
-  remove: vi.fn(() => Promise.resolve())
+  remove: vi.fn(() => Promise.resolve()),
+  runTransaction: vi.fn()
 }));
+
+const GROUP_PATH = 'boards/board-123/columns/col1/groups/group1';
+// Server-side data for runTransaction, keyed by path; the updater always runs on the latest value
+let serverData;
+const runServerTransaction = async (_ref, update) => {
+  const path = GROUP_PATH;
+  const current = serverData[path] === undefined ? null : JSON.parse(JSON.stringify(serverData[path]));
+  const next = update(current);
+  if (next === undefined) {
+    return { committed: false };
+  }
+  if (next === null) {
+    delete serverData[path];
+  } else {
+    serverData[path] = next;
+  }
+  return { committed: true };
+};
 // Mock the NotificationContext
 const { mockShowNotification } = vi.hoisted(() => ({
   mockShowNotification: vi.fn()
@@ -42,6 +61,8 @@ describe('useVoting', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    serverData = {};
+    runTransaction.mockImplementation(runServerTransaction);
     mockProps = createMockProps();
   });
 
@@ -479,24 +500,37 @@ describe('useVoting', () => {
   });
 
   describe('upvoteGroup', () => {
-    it('should upvote a group', async () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            groups: {
-              group1: { votes: 0, voters: {} }
-            }
-          }
-        }
-      });
+    const groupColumns = group => ({ col1: { groups: { group1: group } } });
+
+    it('should upvote a group in one transaction on the group', async () => {
+      serverData[GROUP_PATH] = { name: 'G', votes: 0, voters: {} };
+      const props = createMockProps({ columns: groupColumns({ votes: 0, voters: {} }) });
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 0);
+        await result.current.upvoteGroup('col1', 'group1', 0);
       });
 
-      expect(set).toHaveBeenCalledTimes(2); // votes ref + voters ref
+      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverData[GROUP_PATH]).toEqual({ name: 'G', votes: 1, voters: { user1: 1 } });
       expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('should keep both votes when two people vote from the same stale snapshot', async () => {
+      serverData[GROUP_PATH] = { votes: 0, voters: {} };
+      const staleColumns = groupColumns({ votes: 0, voters: {} });
+      const alice = renderHook(() => useVoting(createMockProps({ user: { uid: 'alice' }, columns: staleColumns })));
+      const bob = renderHook(() => useVoting(createMockProps({ user: { uid: 'bob' }, columns: staleColumns })));
+
+      await act(async () => {
+        await Promise.all([
+          alice.result.current.upvoteGroup('col1', 'group1', 0),
+          bob.result.current.upvoteGroup('col1', 'group1', 0)
+        ]);
+      });
+
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 2, voters: { alice: 1, bob: 1 } });
     });
 
     it('should not upvote when boardId is null', async () => {
@@ -504,10 +538,10 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 0);
+        await result.current.upvoteGroup('col1', 'group1', 0);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should not upvote when user is null', async () => {
@@ -515,10 +549,10 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 0);
+        await result.current.upvoteGroup('col1', 'group1', 0);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should not upvote when group is not found', async () => {
@@ -528,32 +562,43 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'nonexistent', 0);
+        await result.current.upvoteGroup('col1', 'nonexistent', 0);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
-    it('should remove an existing vote when upvoting again in single-vote mode', async () => {
+    it('should clear only your own vote, from the latest data, when upvoting again in single-vote mode', async () => {
+      // Local copy is stale: it misses bob's vote
+      serverData[GROUP_PATH] = { votes: 2, voters: { user1: 1, bob: 1 } };
       const props = createMockProps({
         multipleVotesAllowed: false,
-        columns: {
-          col1: {
-            groups: {
-              group1: { votes: 1, voters: { user1: 1 } }
-            }
-          }
-        }
+        columns: groupColumns({ votes: 1, voters: { user1: 1 } })
       });
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 1);
+        await result.current.upvoteGroup('col1', 'group1', 1);
       });
 
-      expect(set).toHaveBeenCalledWith(expect.anything(), 0);
-      expect(set).toHaveBeenCalledWith(expect.anything(), { user1: 0 });
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 1, voters: { bob: 1 } });
       expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('should add a vote when the latest data shows your earlier vote was already cleared', async () => {
+      // Local copy still shows this user's vote, but another view already removed it
+      serverData[GROUP_PATH] = { votes: 0, voters: {} };
+      const props = createMockProps({
+        multipleVotesAllowed: false,
+        columns: groupColumns({ votes: 1, voters: { user1: 1 } })
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      await act(async () => {
+        await result.current.upvoteGroup('col1', 'group1', 1);
+      });
+
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 1, voters: { user1: 1 } });
     });
 
     it('should enforce vote limit when votesPerUser > 0', async () => {
@@ -577,11 +622,11 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 0);
+        await result.current.upvoteGroup('col1', 'group1', 0);
       });
 
       expect(mockShowNotification).toHaveBeenCalledWith("You've reached your vote limit (3 votes)");
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should enforce vote limit when votesPerUser > 0 with single vote', async () => {
@@ -604,37 +649,51 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 0);
+        await result.current.upvoteGroup('col1', 'group1', 0);
       });
 
       expect(mockShowNotification).toHaveBeenCalledWith("You've reached your vote limit (2 votes)");
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
-    it('should allow vote when multipleVotesAllowed and under limit', async () => {
+    it('should recheck the vote limit against the latest entry for this group', async () => {
+      // Locally there is room for one more vote, but this user's latest entry already uses it
+      serverData[GROUP_PATH] = { votes: 2, voters: { user1: 2 } };
       const props = createMockProps({
+        votesPerUser: 2,
         multipleVotesAllowed: true,
-        retrospectiveMode: true,
-        votesPerUser: 5,
-        columns: {
-          col1: {
-            groups: {
-              group1: { votes: 1, voters: { user1: 1 } }
-            }
-          }
-        }
+        columns: groupColumns({ votes: 1, voters: { user1: 1 } })
       });
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 1);
+        await result.current.upvoteGroup('col1', 'group1', 1);
       });
 
-      expect(set).toHaveBeenCalledTimes(2);
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 2, voters: { user1: 2 } });
+      expect(mockShowNotification).toHaveBeenCalledWith("You've reached your vote limit (2 votes)");
+    });
+
+    it('should allow vote when multipleVotesAllowed and under limit', async () => {
+      serverData[GROUP_PATH] = { votes: 1, voters: { user1: 1 } };
+      const props = createMockProps({
+        multipleVotesAllowed: true,
+        retrospectiveMode: true,
+        votesPerUser: 5,
+        columns: groupColumns({ votes: 1, voters: { user1: 1 } })
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      await act(async () => {
+        await result.current.upvoteGroup('col1', 'group1', 1);
+      });
+
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 2, voters: { user1: 2 } });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
     it('should skip vote limit check when votesPerUser is 0', async () => {
+      serverData[GROUP_PATH] = { votes: 0, voters: {} };
       const props = createMockProps({
         retrospectiveMode: false,
         multipleVotesAllowed: true,
@@ -651,48 +710,70 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 0);
+        await result.current.upvoteGroup('col1', 'group1', 0);
       });
 
-      expect(set).toHaveBeenCalled();
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 1, voters: { user1: 1 } });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
-    it('should show an error when saving the vote fails', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => {});
-      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
-      const props = createMockProps({
-        columns: { col1: { groups: { group1: { votes: 0, voters: {} } } } }
-      });
+    it('should not recreate a group that was deleted', async () => {
+      const props = createMockProps({ columns: groupColumns({ votes: 0, voters: {} }) });
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.upvoteGroup('col1', 'group1', 0);
+        await result.current.upvoteGroup('col1', 'group1', 0);
+      });
+
+      expect(serverData[GROUP_PATH]).toBeUndefined();
+    });
+
+    it('should retry a transaction the SDK cancels for an overlapping local write', async () => {
+      serverData[GROUP_PATH] = { votes: 0, voters: {} };
+      runTransaction.mockRejectedValueOnce(new Error('set'));
+      const props = createMockProps({ columns: groupColumns({ votes: 0, voters: {} }) });
+      const { result } = renderHook(() => useVoting(props));
+
+      await act(async () => {
+        await result.current.upvoteGroup('col1', 'group1', 0);
+      });
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 1, voters: { user1: 1 } });
+      expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('should show an error and leave the group unchanged when saving the vote fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      serverData[GROUP_PATH] = { votes: 0, voters: {} };
+      runTransaction.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const props = createMockProps({ columns: groupColumns({ votes: 0, voters: {} }) });
+      const { result } = renderHook(() => useVoting(props));
+
+      await act(async () => {
+        await result.current.upvoteGroup('col1', 'group1', 0);
       });
 
       expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 0, voters: {} });
       console.error.mockRestore();
     });
   });
 
   describe('downvoteGroup', () => {
+    const groupColumns = group => ({ col1: { groups: { group1: group } } });
+
     it('should downvote a group', async () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            groups: {
-              group1: { votes: 1, voters: {} }
-            }
-          }
-        }
-      });
+      serverData[GROUP_PATH] = { votes: 1, voters: {} };
+      const props = createMockProps({ columns: groupColumns({ votes: 1, voters: {} }) });
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.downvoteGroup('col1', 'group1', 1);
+        await result.current.downvoteGroup('col1', 'group1', 1);
       });
 
-      expect(set).toHaveBeenCalledTimes(2);
+      expect(set).not.toHaveBeenCalled();
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 0, voters: { user1: -1 } });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
@@ -701,10 +782,10 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.downvoteGroup('col1', 'group1', 1);
+        await result.current.downvoteGroup('col1', 'group1', 1);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should not downvote when user is null', async () => {
@@ -712,10 +793,10 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.downvoteGroup('col1', 'group1', 1);
+        await result.current.downvoteGroup('col1', 'group1', 1);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should not downvote when group is not found', async () => {
@@ -725,68 +806,74 @@ describe('useVoting', () => {
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.downvoteGroup('col1', 'nonexistent', 1);
+        await result.current.downvoteGroup('col1', 'nonexistent', 1);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
-    it('should remove an existing downvote when downvoting again in single-vote mode', async () => {
+    it('should never take the group total below zero', async () => {
+      // Local copy still shows a vote that was already removed
+      serverData[GROUP_PATH] = { votes: 0, voters: {} };
       const props = createMockProps({
-        multipleVotesAllowed: false,
-        columns: {
-          col1: {
-            groups: {
-              group1: { votes: -1, voters: { user1: -1 } }
-            }
-          }
-        }
+        multipleVotesAllowed: true,
+        columns: groupColumns({ votes: 1, voters: {} })
       });
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.downvoteGroup('col1', 'group1', -1);
+        await result.current.downvoteGroup('col1', 'group1', 1);
       });
 
-      expect(set).toHaveBeenCalledWith(expect.anything(), 0);
-      expect(set).toHaveBeenCalledWith(expect.anything(), { user1: 0 });
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 0, voters: {} });
+      expect(mockShowNotification).toHaveBeenCalledWith("Can't have negative votes");
+    });
+
+    it('should remove an existing downvote when downvoting again in single-vote mode', async () => {
+      serverData[GROUP_PATH] = { votes: 1, voters: { user1: -1, bob: 1, carol: 1 } };
+      const props = createMockProps({
+        multipleVotesAllowed: false,
+        columns: groupColumns({ votes: 0, voters: { user1: -1, bob: 1 } })
+      });
+      const { result } = renderHook(() => useVoting(props));
+
+      await act(async () => {
+        await result.current.downvoteGroup('col1', 'group1', 0);
+      });
+
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 2, voters: { bob: 1, carol: 1 } });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
     it('should allow multiple downvotes when multipleVotesAllowed', async () => {
+      serverData[GROUP_PATH] = { votes: 2, voters: { user1: -1, bob: 3 } };
       const props = createMockProps({
         multipleVotesAllowed: true,
-        columns: {
-          col1: {
-            groups: {
-              group1: { votes: -1, voters: { user1: -1 } }
-            }
-          }
-        }
+        columns: groupColumns({ votes: 2, voters: { user1: -1, bob: 3 } })
       });
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.downvoteGroup('col1', 'group1', -1);
+        await result.current.downvoteGroup('col1', 'group1', 2);
       });
 
-      expect(set).toHaveBeenCalledTimes(2);
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 1, voters: { user1: -2, bob: 3 } });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
-    it('should show an error when saving the vote fails', async () => {
+    it('should show an error and leave the group unchanged when saving the vote fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
-      const props = createMockProps({
-        columns: { col1: { groups: { group1: { votes: 1, voters: {} } } } }
-      });
+      serverData[GROUP_PATH] = { votes: 1, voters: {} };
+      runTransaction.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const props = createMockProps({ columns: groupColumns({ votes: 1, voters: {} }) });
       const { result } = renderHook(() => useVoting(props));
 
       await act(async () => {
-        result.current.downvoteGroup('col1', 'group1', 1);
+        await result.current.downvoteGroup('col1', 'group1', 1);
       });
 
       expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      expect(serverData[GROUP_PATH]).toEqual({ votes: 1, voters: {} });
       console.error.mockRestore();
     });
   });
