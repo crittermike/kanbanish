@@ -225,6 +225,7 @@ function Card({
     cardData,
     user,
     multipleVotesAllowed,
+    downvotingEnabled,
     retrospectiveMode,
     workflowPhase,
     votesPerUser,

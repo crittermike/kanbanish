@@ -260,7 +260,8 @@ users/{userId}/preferences/
 
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
-- **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total
+- **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card votes write both in one `runTransaction` on the card node so they stay in step, the total never goes below zero and the vote limit is rechecked against the latest entry; a transaction the SDK cancels for an overlapping local write (`Error("set")`) is retried
+- **Card text edits** (and their undo/redo, a `patch` op in `useUndoRedo`) merge only the changed fields into the current card in one `runTransaction` (`utils/cardEdit.js`) and fail instead of recreating a card someone else deleted or moved
 - **Reactions** track both count and per-user state for toggling
 - **Groups** hold a `cardIds` array; cards reference their group via `groupId`
 
