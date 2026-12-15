@@ -168,6 +168,21 @@ describe('CardGroup Component', () => {
     expect(screen.getByTitle('2 cards')).toBeInTheDocument();
   });
 
+  test('counts only cards that still exist in the column', () => {
+    const groupData = { ...mockGroupData, cardIds: ['card1', 'card2', 'deleted'] };
+    render(<CardGroup {...mockProps} groupData={groupData} />);
+
+    expect(screen.getByTitle('2 cards')).toHaveTextContent('2');
+  });
+
+  test('renders no preview card when every card in a collapsed group is gone', () => {
+    const groupData = { ...mockGroupData, expanded: false, cardIds: ['gone1', 'gone2'] };
+    const { container } = render(<CardGroup {...mockProps} groupData={groupData} />);
+
+    expect(screen.getByTitle('0 cards')).toHaveTextContent('0');
+    expect(container.querySelector('.card-group-preview')).not.toBeInTheDocument();
+  });
+
   test('shows cards when expanded', () => {
     render(<CardGroup {...mockProps} />);
 

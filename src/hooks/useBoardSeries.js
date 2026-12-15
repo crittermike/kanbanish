@@ -189,7 +189,9 @@ export const useBoardSeries = ({ boardId, user }) => {
    *
    * Refuses links that would create a cycle (the current board already appears
    * earlier in the target's chain), and detaches any pointers the new link
-   * replaces so no dangling back-references are left behind.
+   * replaces so no dangling back-references are left behind. If a write
+   * fails, the pointers already changed are restored (best effort) and the
+   * original error is rethrown.
    *
    * @param {string} previousBoardId - The board ID to link as the previous board
    * @returns {Promise<boolean>} True when linked, false on invalid input/missing board/cycle
@@ -216,37 +218,58 @@ export const useBoardSeries = ({ boardId, user }) => {
         ancestorId = ancestorSnapshot.val();
       }
 
-      // If this board already had a different predecessor, detach that board's
-      // forward pointer so it no longer claims this board as its successor.
-      const oldPreviousSnapshot = await get(
-        ref(database, `boards/${boardId}/previousBoardId`)
-      );
-      const oldPreviousId = oldPreviousSnapshot.val();
-      if (oldPreviousId && oldPreviousId !== trimmed) {
-        await withRetry(
-          () => remove(ref(database, `boards/${oldPreviousId}/nextBoardId`)),
-          { operationName: 'Detach replaced previous board' }
+      // Each completed write pushes its undo, so a failure part-way through
+      // can put the series back the way it was.
+      const undo = [];
+      try {
+        // If this board already had a different predecessor, detach that
+        // board's forward pointer so it no longer claims this board as its
+        // successor.
+        const oldPreviousSnapshot = await get(
+          ref(database, `boards/${boardId}/previousBoardId`)
         );
-      }
+        const oldPreviousId = oldPreviousSnapshot.val();
+        if (oldPreviousId && oldPreviousId !== trimmed) {
+          await withRetry(
+            () => remove(ref(database, `boards/${oldPreviousId}/nextBoardId`)),
+            { operationName: 'Detach replaced previous board' }
+          );
+          undo.push(() => set(ref(database, `boards/${oldPreviousId}/nextBoardId`), boardId));
+        }
 
-      // If the target already had a different successor, detach its
-      // back-pointer for the same reason.
-      const oldTargetNextId = targetData.nextBoardId;
-      if (oldTargetNextId && oldTargetNextId !== boardId) {
+        // If the target already had a different successor, detach its
+        // back-pointer for the same reason.
+        const oldTargetNextId = targetData.nextBoardId;
+        if (oldTargetNextId && oldTargetNextId !== boardId) {
+          await withRetry(
+            () => remove(ref(database, `boards/${oldTargetNextId}/previousBoardId`)),
+            { operationName: "Detach target's replaced next board" }
+          );
+          undo.push(() => set(ref(database, `boards/${oldTargetNextId}/previousBoardId`), trimmed));
+        }
+
         await withRetry(
-          () => remove(ref(database, `boards/${oldTargetNextId}/previousBoardId`)),
-          { operationName: "Detach target's replaced next board" }
+          () => set(ref(database, `boards/${boardId}/previousBoardId`), trimmed),
+          { operationName: 'Link board to previous' }
         );
-      }
+        undo.push(() => (oldPreviousId
+          ? set(ref(database, `boards/${boardId}/previousBoardId`), oldPreviousId)
+          : remove(ref(database, `boards/${boardId}/previousBoardId`))));
 
-      await withRetry(
-        () => set(ref(database, `boards/${boardId}/previousBoardId`), trimmed),
-        { operationName: 'Link board to previous' }
-      );
-      await withRetry(
-        () => set(ref(database, `boards/${trimmed}/nextBoardId`), boardId),
-        { operationName: 'Link previous board forward' }
-      );
+        await withRetry(
+          () => set(ref(database, `boards/${trimmed}/nextBoardId`), boardId),
+          { operationName: 'Link previous board forward' }
+        );
+      } catch (error) {
+        for (const step of undo.reverse()) {
+          try {
+            await step();
+          } catch {
+            // Ignore: rollback is best effort, so the original error reaches the caller.
+          }
+        }
+        throw error;
+      }
 
       return true;
     },
