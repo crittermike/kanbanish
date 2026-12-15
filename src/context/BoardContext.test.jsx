@@ -1,5 +1,5 @@
 import { render, screen, act } from '@testing-library/react';
-import { ref, onValue, set } from 'firebase/database';
+import { ref, onValue, remove, set } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { auth, get } from '../utils/firebase';
 import { BoardProvider, useBoardContext } from './BoardContext';
@@ -119,6 +119,7 @@ describe('BoardProvider board listener', () => {
 
   afterEach(() => {
     set.mockImplementation(() => Promise.resolve());
+    remove.mockImplementation(() => Promise.resolve());
     vi.restoreAllMocks();
   });
 
@@ -367,9 +368,11 @@ describe('BoardProvider user preference saves', () => {
   };
 
   const failPrefsWrites = () => {
-    set.mockImplementation(path => (path === 'users/user-1/preferences'
+    const write = path => (path.startsWith('users/user-1/preferences')
       ? Promise.reject(new Error('denied'))
-      : Promise.resolve()));
+      : Promise.resolve());
+    set.mockImplementation(write);
+    remove.mockImplementation(write);
   };
 
   // Let the rejected write settle
@@ -392,18 +395,6 @@ describe('BoardProvider user preference saves', () => {
     expect(showNotification).toHaveBeenCalledWith(message);
   });
 
-  it('shows an error when reading preferences fails', async () => {
-    await renderProvider();
-    get.mockRejectedValue(new Error('offline'));
-
-    act(() => {
-      contextValue.updateDisplayName('Ada');
-    });
-    await settle();
-
-    expect(showNotification).toHaveBeenCalledWith('Could not save your name. Please try again.');
-  });
-
   it('handles a failed presence write when clearing the name', async () => {
     await renderProvider();
     const presenceWrite = Promise.reject(new Error('denied'));
@@ -421,19 +412,48 @@ describe('BoardProvider user preference saves', () => {
     expect(showNotification).not.toHaveBeenCalled();
   });
 
-  it('keeps the theme and stays quiet when a preference save succeeds', async () => {
+  it('keeps every field when name, color and theme are saved together', async () => {
     await renderProvider();
+    const stored = { darkMode: true };
+    get.mockClear();
+    const prefix = 'users/user-1/preferences/';
+    set.mockImplementation((path, value) => {
+      if (path.startsWith(prefix)) {
+        stored[path.slice(prefix.length)] = value;
+      }
+      return Promise.resolve();
+    });
 
     act(() => {
       contextValue.updateDisplayName('Ada');
       contextValue.updateUserColor('#ff0000');
+    });
+    await settle();
+    expect(stored).toEqual({ darkMode: true, displayName: 'Ada', userColor: '#ff0000' });
+
+    act(() => {
       contextValue.updateDarkMode(false);
     });
     await settle();
 
-    expect(set).toHaveBeenCalledWith('users/user-1/preferences', { darkMode: true, displayName: 'Ada' });
-    expect(set).toHaveBeenCalledWith('users/user-1/preferences', { darkMode: false });
+    expect(stored).toEqual({ darkMode: false, displayName: 'Ada', userColor: '#ff0000' });
+    expect(get).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalledWith('users/user-1/preferences', expect.anything());
     expect(contextValue.darkMode).toBe(false);
+    expect(showNotification).not.toHaveBeenCalled();
+  });
+
+  it('removes only the name and color when clearing the name', async () => {
+    await renderProvider();
+
+    act(() => {
+      contextValue.clearDisplayName();
+    });
+    await settle();
+
+    expect(remove).toHaveBeenCalledWith('users/user-1/preferences/displayName');
+    expect(remove).toHaveBeenCalledWith('users/user-1/preferences/userColor');
+    expect(set).not.toHaveBeenCalledWith('users/user-1/preferences', expect.anything());
     expect(showNotification).not.toHaveBeenCalled();
   });
 });
