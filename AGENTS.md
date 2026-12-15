@@ -264,7 +264,8 @@ users/{userId}/preferences/
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
 - **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns in the board's `columnOrder` map come first by rank, then the rest by their optional `order`, with columns lacking both first in ID order (so older boards keep their layout). Moves write the whole `columnOrder` map with one `set()` so concurrent moves can't interleave and never touch column nodes (which would recreate a deleted column). Use it anywhere columns are listed in display order.
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
-- **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total
+- **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card votes write both in one `runTransaction` on the card node so they stay in step, the total never goes below zero and the vote limit is rechecked against the latest entry; a transaction the SDK cancels for an overlapping local write (`Error("set")`) is retried
+- **Card text edits** (and their undo/redo, a `patch` op in `useUndoRedo`) merge only the changed fields into the current card in one `runTransaction` (`utils/cardEdit.js`) and fail instead of recreating a card someone else deleted or moved
 - **Reactions** track both count and per-user state for toggling
 - **Groups** hold a `cardIds` array; cards reference their group via `groupId`
 

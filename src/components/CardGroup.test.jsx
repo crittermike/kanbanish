@@ -168,6 +168,21 @@ describe('CardGroup Component', () => {
     expect(screen.getByTitle('2 cards')).toBeInTheDocument();
   });
 
+  test('counts only cards that still exist in the column', () => {
+    const groupData = { ...mockGroupData, cardIds: ['card1', 'card2', 'deleted'] };
+    render(<CardGroup {...mockProps} groupData={groupData} />);
+
+    expect(screen.getByTitle('2 cards')).toHaveTextContent('2');
+  });
+
+  test('renders no preview card when every card in a collapsed group is gone', () => {
+    const groupData = { ...mockGroupData, expanded: false, cardIds: ['gone1', 'gone2'] };
+    const { container } = render(<CardGroup {...mockProps} groupData={groupData} />);
+
+    expect(screen.getByTitle('0 cards')).toHaveTextContent('0');
+    expect(container.querySelector('.card-group-preview')).not.toBeInTheDocument();
+  });
+
   test('shows cards when expanded', () => {
     render(<CardGroup {...mockProps} />);
 
@@ -211,6 +226,29 @@ describe('CardGroup Component', () => {
 
     // Cards should be hidden (test the preview mode instead)
     expect(screen.queryByTestId('card-content')).not.toBeInTheDocument();
+  });
+
+  test('toggles expanded state with Enter and Space on the header itself', () => {
+    render(<CardGroup {...mockProps} />);
+    const header = screen.getByRole('button', { name: /Test Group group, collapse/ });
+
+    fireEvent.keyDown(header, { key: 'Enter' });
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.keyDown(header, { key: ' ' });
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('Enter on a nested header button does not toggle the group', () => {
+    useBoardContext.mockReturnValue({ ...mockBoardContext, workflowPhase: 'GROUPING', retrospectiveMode: true });
+    render(<CardGroup {...mockProps} />);
+    const header = screen.getByRole('button', { name: /Test Group group, collapse/ });
+
+    const editButton = screen.getByRole('button', { name: 'Edit group name' });
+    const notCanceled = fireEvent.keyDown(editButton, { key: 'Enter' });
+
+    expect(notCanceled).toBe(true);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('remembers a collapsed group across remounts without touching Firebase', () => {
@@ -552,6 +590,19 @@ describe('CardGroup Component', () => {
     });
 
     expect(mockShowNotification).not.toHaveBeenCalled();
+  });
+
+  test('shows an error when dropping a card into the group fails', async () => {
+    const { useDrop } = await import('react-dnd');
+    const moveCard = vi.fn().mockRejectedValue(new Error('denied'));
+    useBoardContext.mockReturnValue({ ...mockBoardContext, moveCard });
+
+    render(<CardGroup {...mockProps} />);
+    const spec = useDrop.mock.calls[useDrop.mock.calls.length - 1][0]();
+    spec.drop({ cardId: 'card4', columnId: 'column2', groupId: null });
+
+    expect(moveCard).toHaveBeenCalledWith('card4', 'column2', 'column1', 'group123');
+    await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not move the card. Please try again.'));
   });
 
   test('displays comment toggle button with correct count', () => {

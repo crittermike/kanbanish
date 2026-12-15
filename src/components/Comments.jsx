@@ -6,6 +6,15 @@ import { shouldHideFeature, getCommentDisabledMessage } from '../utils/retrospec
 import EmojiAutocomplete from './EmojiAutocomplete';
 import MarkdownContent from './MarkdownContent';
 
+// Nested interactive elements (e.g. Markdown links) keep their own click/key behavior
+const isFromNestedInteractive = e => {
+  if (e.target === e.currentTarget || !(e.target instanceof Element)) {
+    return false;
+  }
+  const interactive = e.target.closest('a, button, input, textarea, select');
+  return interactive !== null && e.currentTarget.contains(interactive);
+};
+
 const CommentEditor = ({
   editedComment,
   setEditedComment,
@@ -173,11 +182,14 @@ const Comments = React.memo(({
                 className={`comment-content ${isCommentAuthor(comment) && !interactionsDisabled ? 'editable' : ''}`}
                 onClick={e => {
                   e.stopPropagation();
-                  if (isCommentAuthor(comment)) {
+                  if (isCommentAuthor(comment) && !isFromNestedInteractive(e)) {
                     startEditing(commentId, comment.content);
                   }
                 }}
                 onKeyDown={e => {
+                  if (isFromNestedInteractive(e)) {
+                    return;
+                  }
                   if ((e.key === 'Enter' || e.key === ' ') && isCommentAuthor(comment)) {
                     e.preventDefault();
                     e.stopPropagation();

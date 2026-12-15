@@ -985,7 +985,7 @@ describe('ExportBoardModal - hidden interactions before Discuss', () => {
   });
 });
 
-describe('ExportBoardModal - multi-line cards in Markdown', () => {
+describe('ExportBoardModal - multi-line cards', () => {
   beforeEach(() => {
     boardContext = {
       ...mockBoardContext,
@@ -1049,5 +1049,21 @@ describe('ExportBoardModal - multi-line cards in Markdown', () => {
 
   test('indents continuation lines of a multi-line group comment', () => {
     expect(renderMarkdown()).toContain('**Group Comments:**\n- Group one\n\n  Group two\n');
+  });
+
+  const renderPlainText = () => {
+    render(<ExportBoardModal isOpen onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('radio', { name: /plain text/i }));
+    return screen.getByRole('textbox').value;
+  };
+
+  test('plain text keeps votes and tags on the underlined first line and puts later lines below it', () => {
+    expect(renderPlainText()).toContain(
+      'First line (1 votes) (tags: tag)\n----------\n\nSecond line\n\nComments:\n'
+    );
+  });
+
+  test('plain text keeps votes on the first line of a grouped card and indents later lines under the bullet', () => {
+    expect(renderPlainText()).toContain('  • Grouped first (2 votes)\n    Grouped second\n    Comments:\n');
   });
 });

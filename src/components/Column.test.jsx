@@ -767,4 +767,37 @@ const mockProps = {
       expect(renderedOrder()).toEqual(['card1', 'group1', 'card2', 'card3']);
     });
   });
+  describe('dropping a card', () => {
+    const dropOnColumn = async item => {
+      const { useDrop } = await import('react-dnd');
+      const spec = useDrop.mock.calls[useDrop.mock.calls.length - 1][0]();
+      spec.drop(item, { didDrop: () => false });
+    };
+
+    test.each([
+      ['onto another column', { cardId: 'card9', columnId: 'col2' }],
+      ['out of a group', { cardId: 'card1', columnId: 'col1', groupId: 'group1' }]
+    ])('shows an error when moving a card %s fails', async (_label, item) => {
+      const moveCard = vi.fn().mockRejectedValue(new Error('denied'));
+      useBoardContext.mockReturnValue({ ...mockBoardContext, moveCard });
+      render(<Column {...mockProps} />);
+
+      await dropOnColumn(item);
+
+      expect(moveCard).toHaveBeenCalled();
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not move the card. Please try again.'));
+    });
+
+    test('shows no error when the move succeeds', async () => {
+      const moveCard = vi.fn().mockResolvedValue(undefined);
+      useBoardContext.mockReturnValue({ ...mockBoardContext, moveCard });
+      render(<Column {...mockProps} />);
+
+      await dropOnColumn({ cardId: 'card9', columnId: 'col2' });
+
+      expect(moveCard).toHaveBeenCalledWith('card9', 'col2', 'col1');
+      await Promise.resolve();
+      expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+  });
 });

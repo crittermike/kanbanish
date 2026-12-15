@@ -10,6 +10,7 @@ import { useNotification } from '../../context/NotificationContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { getInitials } from '../../utils/avatarColors';
+import { saveCardEdit } from '../../utils/cardEdit';
 import { sortColumnEntries } from '../../utils/columnOrder';
 import { database } from '../../utils/firebase';
 import {
@@ -148,6 +149,7 @@ const CardDetailModal = ({
     cardData: cardData || {},
     user,
     multipleVotesAllowed,
+    downvotingEnabled,
     retrospectiveMode,
     workflowPhase,
     votesPerUser,
@@ -311,17 +313,16 @@ const CardDetailModal = ({
     const savingKey = cardKey;
     if (!trimmedContent || savingCardKeysRef.current.has(savingKey)) return;
     const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
-    const updatedCard = {
-      ...cardData,
-      content: trimmedContent,
-      displayName: displayName || cardData.displayName || '',
-      userColor: userColor || cardData.userColor || ''
-    };
     // Lock the editor while the write is pending so later keystrokes can't be hidden unsaved.
     savingCardKeysRef.current.add(savingKey);
     setSavingCardKeys(new Set(savingCardKeysRef.current));
+    let editOps;
     try {
-      await set(ref(database, cardPath), updatedCard);
+      editOps = await saveCardEdit(cardPath, cardData, {
+        content: trimmedContent,
+        displayName: displayName || cardData.displayName || '',
+        userColor: userColor || cardData.userColor || ''
+      });
     } catch (error) {
       console.error('Error saving card:', error);
       showNotification('Could not save the card. Please try again.');
@@ -332,16 +333,7 @@ const CardDetailModal = ({
     }
     if (recordAction && trimmedContent !== cardData.content) {
       // Field-level ops so undo/redo never clobber votes, comments or other concurrent changes.
-      const changedFields = ['content', 'displayName', 'userColor']
-        .filter(field => updatedCard[field] !== cardData[field]);
-      const toOp = (field, value) => (value === undefined
-        ? { type: 'remove', path: `${cardPath}/${field}` }
-        : { type: 'set', path: `${cardPath}/${field}`, value });
-      recordAction({
-        description: 'Card edited',
-        undo: changedFields.map(field => toOp(field, cardData[field])),
-        redo: changedFields.map(field => toOp(field, updatedCard[field]))
-      });
+      recordAction({ description: 'Card edited', ...editOps });
     }
     if (currentCardKeyRef.current === savingKey) {
       setIsEditingContent(false);
