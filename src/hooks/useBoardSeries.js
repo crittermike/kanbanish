@@ -88,21 +88,42 @@ export const useBoardSeries = ({ boardId, user }) => {
       operationName: 'Create next board in series'
     });
 
-    // If the current board already had a successor, detach its back-pointer so
-    // it doesn't keep claiming this board as its predecessor.
     const oldNextId = currentData.nextBoardId;
-    if (oldNextId) {
-      await withRetry(
-        () => remove(ref(database, `boards/${oldNextId}/previousBoardId`)),
-        { operationName: 'Detach replaced next board' }
-      );
-    }
+    let detachedOldNext = false;
+    try {
+      // If the current board already had a successor, detach its back-pointer so
+      // it doesn't keep claiming this board as its predecessor.
+      if (oldNextId) {
+        await withRetry(
+          () => remove(ref(database, `boards/${oldNextId}/previousBoardId`)),
+          { operationName: 'Detach replaced next board' }
+        );
+        detachedOldNext = true;
+      }
 
-    // Link the current board forward to the new one.
-    await withRetry(
-      () => set(ref(database, `boards/${boardId}/nextBoardId`), newBoardId),
-      { operationName: 'Link board to next' }
-    );
+      // Link the current board forward to the new one.
+      await withRetry(
+        () => set(ref(database, `boards/${boardId}/nextBoardId`), newBoardId),
+        { operationName: 'Link board to next' }
+      );
+    } catch (error) {
+      // Best-effort rollback so a failed link leaves no orphan board and the
+      // existing series stays intact. Rollback failures are swallowed so the
+      // original error reaches the caller.
+      if (detachedOldNext) {
+        try {
+          await set(ref(database, `boards/${oldNextId}/previousBoardId`), boardId);
+        } catch {
+          // Ignore: best effort.
+        }
+      }
+      try {
+        await remove(ref(database, `boards/${newBoardId}`));
+      } catch {
+        // Ignore: best effort.
+      }
+      throw error;
+    }
 
     return newBoardId;
   }, [boardId, user]);

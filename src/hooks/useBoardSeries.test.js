@@ -122,6 +122,82 @@ describe('useBoardSeries', () => {
       expect(remove).toHaveBeenCalledWith('boards/should-be-overwritten/previousBoardId');
     });
 
+    describe('rollback when linking fails', () => {
+      const linkError = new Error('link failed');
+
+      afterEach(() => {
+        set.mockImplementation(() => Promise.resolve());
+        remove.mockImplementation(() => Promise.resolve());
+      });
+
+      it('removes the new board and restores the old successor when the forward link fails', async () => {
+        get.mockResolvedValueOnce(snapshot({ title: 'Retro', columns: {}, nextBoardId: 'board-old-next' }));
+        set.mockImplementation((path) =>
+          path === 'boards/board-current/nextBoardId' ? Promise.reject(linkError) : Promise.resolve()
+        );
+
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        let caught;
+        await act(async () => {
+          await result.current.startNextBoard().catch((e) => { caught = e; });
+        });
+
+        expect(caught).toBe(linkError);
+        const newBoardPath = set.mock.calls[0][0];
+        expect(remove).toHaveBeenCalledWith(newBoardPath);
+        expect(set).toHaveBeenCalledWith('boards/board-old-next/previousBoardId', 'board-current');
+      });
+
+      it('removes the new board without touching the old successor when the detach fails', async () => {
+        get.mockResolvedValueOnce(snapshot({ title: 'Retro', columns: {}, nextBoardId: 'board-old-next' }));
+        remove.mockImplementation((path) =>
+          path === 'boards/board-old-next/previousBoardId' ? Promise.reject(linkError) : Promise.resolve()
+        );
+
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        let caught;
+        await act(async () => {
+          await result.current.startNextBoard().catch((e) => { caught = e; });
+        });
+
+        expect(caught).toBe(linkError);
+        const newBoardPath = set.mock.calls[0][0];
+        expect(remove).toHaveBeenCalledWith(newBoardPath);
+        expect(set).toHaveBeenCalledTimes(1);
+      });
+
+      it('rethrows the original error even if the rollback fails', async () => {
+        get.mockResolvedValueOnce(snapshot({ title: 'Retro', columns: {} }));
+        set.mockImplementation((path) =>
+          path === 'boards/board-current/nextBoardId' ? Promise.reject(linkError) : Promise.resolve()
+        );
+        remove.mockRejectedValue(new Error('rollback failed'));
+
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        let caught;
+        await act(async () => {
+          await result.current.startNextBoard().catch((e) => { caught = e; });
+        });
+
+        expect(caught).toBe(linkError);
+      });
+
+      it('writes nothing else when creating the new board fails', async () => {
+        get.mockResolvedValueOnce(snapshot({ title: 'Retro', columns: {}, nextBoardId: 'board-old-next' }));
+        set.mockRejectedValueOnce(linkError);
+
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        let caught;
+        await act(async () => {
+          await result.current.startNextBoard().catch((e) => { caught = e; });
+        });
+
+        expect(caught).toBe(linkError);
+        expect(set).toHaveBeenCalledTimes(1);
+        expect(remove).not.toHaveBeenCalled();
+      });
+    });
+
     describe('title date', () => {
       const formatDate = (date) => date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
       const today = new Date(2026, 11, 16, 12);
