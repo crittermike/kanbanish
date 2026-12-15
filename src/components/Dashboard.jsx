@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { ArrowRight, Star, Trash2, Sun, Moon } from 'react-feather';
 import BOARD_TEMPLATES from '../data/boardTemplates';
 import { useRecentBoards } from '../hooks/useRecentBoards';
@@ -115,6 +115,7 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
   const [joinBoardId, setJoinBoardId] = useState('');
   const [joinError, setJoinError] = useState('');
   const [loadingMeta, setLoadingMeta] = useState(new Set());
+  const fetchedMetaIds = useRef(new Set());
   const [user, setUser] = useState(null);
 
   // Ensure anonymous auth so we can create boards
@@ -131,12 +132,15 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
     return () => unsubscribe();
   }, []);
 
-  // Fetch fresh metadata from Firebase for each recent board
+  // Fetch fresh metadata from Firebase once per recent board this dashboard hasn't fetched yet
   useEffect(() => {
-    if (recentBoards.length === 0) return;
+    const boardsToFetch = recentBoards
+      .map(b => b.id)
+      .filter(id => !fetchedMetaIds.current.has(id));
+    if (boardsToFetch.length === 0) return;
 
-    const boardsToFetch = recentBoards.map(b => b.id);
-    setLoadingMeta(new Set(boardsToFetch));
+    boardsToFetch.forEach(id => fetchedMetaIds.current.add(id));
+    setLoadingMeta(prev => new Set([...prev, ...boardsToFetch]));
 
     boardsToFetch.forEach(boardId => {
       const boardRef = ref(database, `boards/${boardId}`);
@@ -160,7 +164,7 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
           });
         });
     });
-  }, [recentBoards.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recentBoards, updateBoardMeta]);
 
   // Create a board from a template in one step and open it
   const handleCreateFromTemplate = useCallback(template => {
