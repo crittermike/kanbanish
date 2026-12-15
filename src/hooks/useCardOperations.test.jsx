@@ -1110,7 +1110,29 @@ describe('useCardOperations', () => {
         await result.current.setCardColor('#58a6ff');
       });
       expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Could not change the card color. Please try again.');
       consoleSpy.mockRestore();
+    });
+
+    it('shows an error and records nothing when the label write fails', async () => {
+      set.mockImplementationOnce(() => Promise.reject(new Error('fail')));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result, recordAction } = renderWithCard({});
+      await act(async () => {
+        await result.current.setCardTags(['bug']);
+      });
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Could not change the card labels. Please try again.');
+      consoleSpy.mockRestore();
+    });
+
+    it('shows no error when the color and labels save', async () => {
+      const { result } = renderWithCard({});
+      await act(async () => {
+        await result.current.setCardColor('#58a6ff');
+        await result.current.setCardTags(['bug']);
+      });
+      expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
     it('records label undo/redo from no labels to labels', async () => {

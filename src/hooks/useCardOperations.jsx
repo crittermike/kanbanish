@@ -529,6 +529,7 @@ export function useCardOperations({
       }
     } catch (error) {
       console.error('Error setting card color:', error);
+      showNotification('Could not change the card color. Please try again.');
     }
   }, [boardId, columnId, cardId, cardData.color, isMetadataEditingAllowed, showNotification, recordAction]);
 
@@ -557,6 +558,7 @@ export function useCardOperations({
       }
     } catch (error) {
       console.error('Error setting card tags:', error);
+      showNotification('Could not change the card labels. Please try again.');
     }
   }, [boardId, columnId, cardId, cardData.tags, isMetadataEditingAllowed, showNotification, recordAction]);
 
