@@ -298,17 +298,10 @@ describe('Card Component', () => {
       reactions: {}
     };
 
-    // Mock the set function to update the cardData
-    set.mockImplementationOnce(() => {
-      cardWithoutReactions.reactions = {
-        [COMMON_EMOJIS[0]]: {
-          count: 1,
-          users: {
-            [mockBoardContext.user.uid]: true
-          }
-        }
-      };
-      return Promise.resolve();
+    // Apply the reaction transaction to the card data
+    runTransaction.mockImplementationOnce(async (_ref, update) => {
+      cardWithoutReactions.reactions = { [COMMON_EMOJIS[0]]: update(null) };
+      return { committed: true };
     });
 
     render(<Card {...mockProps} cardData={cardWithoutReactions} />);
@@ -325,25 +318,24 @@ describe('Card Component', () => {
 
     // Verify reaction was added and wait for it to appear in the DOM
     await waitFor(() => {
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalledTimes(1);
       expect(mockShowNotification).not.toHaveBeenCalled();
       const addedReaction = screen.getByTestId('emoji-reaction');
       expect(addedReaction).toHaveTextContent(emojiText);
     });
 
-    // Mock the remove function
-    remove.mockImplementationOnce(() => {
-      cardWithoutReactions.reactions = {};
-      return Promise.resolve();
-    });
-
     // Remove the reaction
+    let removed;
+    runTransaction.mockImplementationOnce(async (_ref, update) => {
+      removed = update(cardWithoutReactions.reactions[COMMON_EMOJIS[0]]);
+      return { committed: true };
+    });
     const addedReaction = screen.getByTestId('emoji-reaction');
     fireEvent.click(addedReaction);
 
     // Verify reaction was removed
     await waitFor(() => {
-      expect(remove).toHaveBeenCalled();
+      expect(removed).toEqual({ count: 0, users: {} });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });
@@ -463,10 +455,10 @@ describe('Card Component', () => {
       }
     };
 
-    // Mock the remove function
-    remove.mockImplementationOnce(() => {
-      cardWithReaction.reactions = {};
-      return Promise.resolve();
+    let removed;
+    runTransaction.mockImplementationOnce(async (_ref, update) => {
+      removed = update(cardWithReaction.reactions[COMMON_EMOJIS[0]]);
+      return { committed: true };
     });
 
     render(<Card {...mockProps} cardData={cardWithReaction} />);
@@ -477,7 +469,7 @@ describe('Card Component', () => {
 
     // Verify reaction was removed
     await waitFor(() => {
-      expect(remove).toHaveBeenCalled();
+      expect(removed).toEqual({ count: 0, users: {} });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });

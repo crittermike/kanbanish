@@ -91,6 +91,7 @@ src/
 │   ├── platform.js              # isMacPlatform() — shared Mac detection for shortcut handling/labels
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
+│   ├── reactionToggle.js        # toggleReaction() — card/group reaction toggle in one transaction
 │   ├── cardColors.js            # CARD_COLORS — named card color palette shared by CardColorPicker/SearchFilterBar
 │   ├── groupCollapse.js         # Per-board localStorage of which groups each person collapsed (CardGroup toggle)
 │   ├── workflowUtils.js         # WORKFLOW_PHASES enum, phase permission checks
@@ -262,7 +263,7 @@ users/{userId}/preferences/
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
 - **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card and group votes write both in one `runTransaction` on the card or group node so they stay in step, the total never goes below zero and the vote limit is rechecked against the latest entry; a transaction the SDK cancels for an overlapping local write (`Error("set")`) is retried
 - **Card text edits** (and their undo/redo, a `patch` op in `useUndoRedo`) merge only the changed fields into the current card in one `runTransaction` (`utils/cardEdit.js`) and fail instead of recreating a card someone else deleted or moved
-- **Reactions** track both count and per-user state for toggling
+- **Reactions** track both count and per-user state for toggling; a toggle flips the user's marker and sets `count` to the number of reactors in one `runTransaction` on the `reactions/{emoji}` node (`utils/reactionToggle.js`), retrying SDK-cancelled (`Error("set")`) transactions
 - **Groups** hold a `cardIds` array; cards reference their group via `groupId`
 
 ## Steps (Health → Add → Group → Vote → Discuss → Poll)
