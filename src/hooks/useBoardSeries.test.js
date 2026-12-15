@@ -136,9 +136,15 @@ describe('useBoardSeries', () => {
       // new board, kept in step with set() and runTransaction() on those paths.
       let currentNext;
       let newBoard;
-      const trackCurrentNext = ({ failDetach = false, beforeDetach } = {}) => {
+      const trackCurrentNext = ({ failDetach = false, beforeDetach, failForwardLink = false, beforeForwardLinkFails } = {}) => {
         set.mockImplementation((path, value) => {
-          if (path === 'boards/board-current/nextBoardId') currentNext = value;
+          if (path === 'boards/board-current/nextBoardId') {
+            if (failForwardLink) {
+              beforeForwardLinkFails?.();
+              return Promise.reject(linkError);
+            }
+            currentNext = value;
+          }
           // Stored as Firebase stores it, without empty objects (e.g. `cards: {}`)
           if (path === 'boards/gen-1') {
             newBoard = JSON.parse(JSON.stringify(value, (_key, v) =>
@@ -170,10 +176,10 @@ describe('useBoardSeries', () => {
       });
 
       it('removes the new board without touching the old successor when the forward link fails', async () => {
-        get.mockResolvedValueOnce(snapshot({ title: 'Retro', columns: {}, nextBoardId: 'board-old-next' }));
-        set.mockImplementation((path) =>
-          path === 'boards/board-current/nextBoardId' ? Promise.reject(linkError) : Promise.resolve()
-        );
+        get.mockResolvedValueOnce(snapshot({
+          title: 'Retro', columns: { a_1: { title: 'Went well' } }, nextBoardId: 'board-old-next'
+        }));
+        trackCurrentNext({ failForwardLink: true });
 
         const { result } = renderHook(() => useBoardSeries(createProps()));
         let caught;
@@ -182,10 +188,35 @@ describe('useBoardSeries', () => {
         });
 
         expect(caught).toBe(linkError);
-        const newBoardPath = set.mock.calls[0][0];
-        expect(remove).toHaveBeenCalledWith(newBoardPath);
+        expect(newBoard).toBeNull();
+        expect(currentNext).toBe('board-old-next');
         expect(remove).not.toHaveBeenCalledWith('boards/board-old-next/previousBoardId');
-        expect(runTransaction).not.toHaveBeenCalled();
+      });
+
+      it('keeps the new board when this user followed the pending forward link and used it before it failed', async () => {
+        get.mockResolvedValueOnce(snapshot({
+          title: 'Retro', columns: { a_1: { title: 'Went well' } }, nextBoardId: 'board-old-next'
+        }));
+        // Firebase shows the pending nextBoardId locally, so Next opens the new
+        // board and a card is added before the server rejects the link.
+        trackCurrentNext({
+          failForwardLink: true,
+          beforeForwardLinkFails: () => {
+            const [columnId] = Object.keys(newBoard.columns);
+            newBoard.columns[columnId].cards = { c1: { content: 'Keep me' } };
+          }
+        });
+
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        let caught;
+        await act(async () => {
+          await result.current.startNextBoard().catch((e) => { caught = e; });
+        });
+
+        expect(caught).toBe(linkError);
+        expect(Object.values(newBoard.columns)[0]).toMatchObject({ cards: { c1: { content: 'Keep me' } } });
+        expect(remove).not.toHaveBeenCalledWith('boards/gen-1');
+        expect(currentNext).toBe('board-old-next');
       });
 
       it('removes the new board and links the old successor again when the detach fails', async () => {

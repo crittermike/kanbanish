@@ -113,23 +113,37 @@ export const useBoardSeries = ({ boardId, user }) => {
       operationName: 'Create next board in series'
     });
 
-    const removeNewBoard = async () => {
+    // The forward link is published to local listeners before the server
+    // confirms it, so this user (or, once confirmed, collaborators) may already
+    // have followed Next and used the new board: added cards, started its
+    // successor or opened it. Delete it only while it is still exactly as
+    // created; otherwise keep it so nobody's work is lost. Resolves to whether
+    // it was deleted.
+    const removeNewBoardIfUnused = async () => {
       try {
-        await remove(ref(database, `boards/${newBoardId}`));
+        const result = await runTransaction(
+          ref(database, `boards/${newBoardId}`),
+          // A null (uncached first run or already gone) stays null, which
+          // lets the transaction rerun with the server value if it differs.
+          current => (current === null || isSameData(current, initialData) ? null : undefined)
+        );
+        return result.committed;
       } catch {
-        // Ignore: best effort, so the original error reaches the caller.
+        // Ignore: best effort, so the original error reaches the caller, and
+        // keep the board when unsure.
+        return false;
       }
     };
 
     // Link the current board forward to the new one. Nothing else has been
-    // changed yet, so a failure only needs the new board removed.
+    // changed yet, so a failure only needs the (unused) new board removed.
     try {
       await withRetry(
         () => set(ref(database, `boards/${boardId}/nextBoardId`), newBoardId),
         { operationName: 'Link board to next' }
       );
     } catch (error) {
-      await removeNewBoard();
+      await removeNewBoardIfUnused();
       throw error;
     }
 
@@ -143,23 +157,8 @@ export const useBoardSeries = ({ boardId, user }) => {
           { operationName: 'Detach replaced next board' }
         );
       } catch (error) {
-        // The forward link already exposed the new board through the shared
-        // Next button, so collaborators may have added cards to it or started
-        // its successor. Delete it only while it is still exactly as created;
-        // otherwise keep it, and the link to it, so nobody's work is lost.
-        let newBoardRemoved = false;
-        try {
-          const result = await runTransaction(
-            ref(database, `boards/${newBoardId}`),
-            // A null (uncached first run or already gone) stays null, which
-            // lets the transaction rerun with the server value if it differs.
-            current => (current === null || isSameData(current, initialData) ? null : undefined)
-          );
-          newBoardRemoved = result.committed;
-        } catch {
-          // Ignore: best effort, and keep the board when unsure.
-        }
-        if (newBoardRemoved) {
+        // Keep a new board someone already used, and the link to it.
+        if (await removeNewBoardIfUnused()) {
           // The old successor still points back here, so point this board at
           // it again, but only while the forward link is still ours: if a
           // collaborator has since linked another next board, keep theirs.
