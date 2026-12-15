@@ -243,7 +243,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           if (group.comments.length > 0) {
             markdown += '**Group Comments:**\n';
             group.comments.forEach(comment => {
-              markdown += `${markdownListItem('- ', comment)}\n`;
+              markdown += `${indentedListItem('- ', comment)}\n`;
             });
             markdown += '\n';
           }
@@ -265,13 +265,13 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
             const [firstLine, moreLines] = splitLines(card.content);
             // Trim so the bold never ends in whitespace, which Markdown won't close
             const cardItem = [`**${firstLine.trim()}** ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`, ...moreLines].join('\n');
-            markdown += `${markdownListItem('- ', cardItem)}\n`;
+            markdown += `${indentedListItem('- ', cardItem)}\n`;
 
             // Comments - indented under the list item
             if (card.comments.length > 0) {
               markdown += '  - **Comments:**\n';
               card.comments.forEach(comment => {
-                markdown += `${markdownListItem('    - ', comment)}\n`;
+                markdown += `${indentedListItem('    - ', comment)}\n`;
               });
             }
 
@@ -308,7 +308,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         if (card.comments.length > 0) {
           markdown += '**Comments:**\n\n';
           card.comments.forEach(comment => {
-            markdown += `${markdownListItem('- ', comment)}\n`;
+            markdown += `${indentedListItem('- ', comment)}\n`;
           });
           markdown += '\n';
         }
@@ -371,8 +371,10 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           group.cards.forEach(card => {
             const voteCount = card.votes;
             const tagsStr = card.tags && card.tags.length > 0 ? ` (tags: ${card.tags.join(', ')})` : '';
-            const content = `  • ${card.content} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`;
-            text += `${content}\n`;
+            // Votes and tags go on the first line; further lines stay indented under the bullet
+            const [firstLine, moreLines] = splitLines(card.content);
+            const cardItem = [`${firstLine} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`, ...moreLines].join('\n');
+            text += `${indentedListItem('  • ', cardItem)}\n`;
 
             // Comments
             if (card.comments.length > 0) {
@@ -403,8 +405,12 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         // Card content as heading with vote count
         const voteCount = card.votes;
         const tagsStr = card.tags && card.tags.length > 0 ? ` (tags: ${card.tags.join(', ')})` : '';
-        const content = card.content;
-        text += `${content} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n${'-'.repeat(content.length)}\n\n`;
+        // The first line is the underlined heading; any further lines follow below it
+        const [firstLine, moreLines] = splitLines(card.content);
+        text += `${firstLine} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n${'-'.repeat(firstLine.length)}\n\n`;
+        if (moreLines.length > 0) {
+          text += `${moreLines.join('\n')}\n\n`;
+        }
 
         // Comments
         if (card.comments.length > 0) {
@@ -651,10 +657,10 @@ function splitLines(text) {
 }
 
 /**
- * Markdown list item whose continuation lines are indented under the bullet,
+ * List item whose continuation lines are indented under the text after the bullet,
  * so multi-line text stays inside the item.
  */
-function markdownListItem(bullet, text) {
+function indentedListItem(bullet, text) {
   const [first, rest] = splitLines(text);
   const indent = ' '.repeat(bullet.length);
   return [`${bullet}${first}`, ...rest.map(line => (line.trim() ? `${indent}${line}` : ''))].join('\n');
