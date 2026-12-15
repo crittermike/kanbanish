@@ -39,6 +39,31 @@ function cloneColumnStructure(sourceColumns) {
   return columnsObj;
 }
 
+// Firebase drops empty objects and nulls, so normalize them away before comparing.
+function withoutEmpty(value) {
+  if (value === null || value === undefined) return undefined;
+  if (typeof value !== 'object') return value;
+  const result = {};
+  Object.entries(value).forEach(([key, child]) => {
+    const normalized = withoutEmpty(child);
+    if (normalized !== undefined) result[key] = normalized;
+  });
+  return Object.keys(result).length ? result : undefined;
+}
+
+function isSameNormalized(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.prototype.hasOwnProperty.call(b, key) && isSameNormalized(a[key], b[key]));
+}
+
+// True when stored board data still matches what was written, as Firebase would store it.
+function isSameData(stored, written) {
+  return isSameNormalized(withoutEmpty(stored), withoutEmpty(written));
+}
+
 /**
  * Hook for board series operations — linking boards into an ordered chain so
  * users can page back to previous boards (e.g. to review a prior retro's
@@ -118,23 +143,40 @@ export const useBoardSeries = ({ boardId, user }) => {
           { operationName: 'Detach replaced next board' }
         );
       } catch (error) {
-        // The old successor still points back here, so point this board at it
-        // again, but only while the forward link is still ours: if a
-        // collaborator has since linked another next board, keep theirs.
+        // The forward link already exposed the new board through the shared
+        // Next button, so collaborators may have added cards to it or started
+        // its successor. Delete it only while it is still exactly as created;
+        // otherwise keep it, and the link to it, so nobody's work is lost.
+        let newBoardRemoved = false;
         try {
-          await runTransaction(
-            ref(database, `boards/${boardId}/nextBoardId`),
-            // The SDK may first run this against an uncached null; returning
-            // it unchanged lets the transaction rerun with the server value.
-            current => {
-              if (current === newBoardId) return oldNextId;
-              return current === null ? null : undefined;
-            }
+          const result = await runTransaction(
+            ref(database, `boards/${newBoardId}`),
+            // A null (uncached first run or already gone) stays null, which
+            // lets the transaction rerun with the server value if it differs.
+            current => (current === null || isSameData(current, initialData) ? null : undefined)
           );
+          newBoardRemoved = result.committed;
         } catch {
-          // Ignore: best effort.
+          // Ignore: best effort, and keep the board when unsure.
         }
-        await removeNewBoard();
+        if (newBoardRemoved) {
+          // The old successor still points back here, so point this board at
+          // it again, but only while the forward link is still ours: if a
+          // collaborator has since linked another next board, keep theirs.
+          try {
+            await runTransaction(
+              ref(database, `boards/${boardId}/nextBoardId`),
+              // The SDK may first run this against an uncached null; returning
+              // it unchanged lets the transaction rerun with the server value.
+              current => {
+                if (current === newBoardId) return oldNextId;
+                return current === null ? null : undefined;
+              }
+            );
+          } catch {
+            // Ignore: best effort.
+          }
+        }
         throw error;
       }
     }

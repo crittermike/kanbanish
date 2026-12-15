@@ -132,12 +132,18 @@ describe('useBoardSeries', () => {
         runTransaction.mockImplementation(() => Promise.resolve({ committed: true }));
       });
 
-      // Simulated server value of boards/board-current/nextBoardId, kept in
-      // step with set() and runTransaction() on that path.
+      // Simulated server values of boards/board-current/nextBoardId and of the
+      // new board, kept in step with set() and runTransaction() on those paths.
       let currentNext;
+      let newBoard;
       const trackCurrentNext = ({ failDetach = false, beforeDetach } = {}) => {
         set.mockImplementation((path, value) => {
           if (path === 'boards/board-current/nextBoardId') currentNext = value;
+          // Stored as Firebase stores it, without empty objects (e.g. `cards: {}`)
+          if (path === 'boards/gen-1') {
+            newBoard = JSON.parse(JSON.stringify(value, (_key, v) =>
+              (v && typeof v === 'object' && !Object.keys(v).length ? undefined : v)));
+          }
           return Promise.resolve();
         });
         remove.mockImplementation((path) => {
@@ -145,18 +151,22 @@ describe('useBoardSeries', () => {
             beforeDetach?.();
             if (failDetach) return Promise.reject(linkError);
           }
+          if (path === 'boards/gen-1') newBoard = null;
           return Promise.resolve();
         });
         runTransaction.mockImplementation((path, update) => {
-          const next = update(currentNext);
+          const isNewBoard = path === 'boards/gen-1';
+          const next = update(isNewBoard ? newBoard : currentNext);
           if (next === undefined) return Promise.resolve({ committed: false });
-          currentNext = next;
+          if (isNewBoard) newBoard = next;
+          else currentNext = next;
           return Promise.resolve({ committed: true });
         });
       };
 
       beforeEach(() => {
         currentNext = 'board-old-next';
+        newBoard = null;
       });
 
       it('removes the new board without touching the old successor when the forward link fails', async () => {
@@ -179,7 +189,9 @@ describe('useBoardSeries', () => {
       });
 
       it('removes the new board and links the old successor again when the detach fails', async () => {
-        get.mockResolvedValueOnce(snapshot({ title: 'Retro', columns: {}, nextBoardId: 'board-old-next' }));
+        get.mockResolvedValueOnce(snapshot({
+          title: 'Retro', columns: { a_1: { title: 'Went well' } }, nextBoardId: 'board-old-next'
+        }));
         trackCurrentNext({ failDetach: true });
 
         const { result } = renderHook(() => useBoardSeries(createProps()));
@@ -189,9 +201,33 @@ describe('useBoardSeries', () => {
         });
 
         expect(caught).toBe(linkError);
-        const newBoardPath = set.mock.calls[0][0];
-        expect(remove).toHaveBeenCalledWith(newBoardPath);
+        expect(newBoard).toBeNull();
         expect(currentNext).toBe('board-old-next');
+      });
+
+      it.each([
+        ['a collaborator added a card', (board) => {
+          const [columnId] = Object.keys(board.columns);
+          board.columns[columnId].cards = { c1: { content: 'Keep me' } };
+        }],
+        ['a collaborator started its successor', (board) => { board.nextBoardId = 'board-successor'; }],
+        ['a collaborator opened it', (board) => { board.presence = { 'user-2': { lastSeen: 1 } }; }]
+      ])('keeps the new board and the link to it when %s before the detach failed', async (_label, changeBoard) => {
+        get.mockResolvedValueOnce(snapshot({
+          title: 'Retro', columns: { a_1: { title: 'Went well' } }, nextBoardId: 'board-old-next'
+        }));
+        trackCurrentNext({ failDetach: true, beforeDetach: () => changeBoard(newBoard) });
+
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        let caught;
+        await act(async () => {
+          await result.current.startNextBoard().catch((e) => { caught = e; });
+        });
+
+        expect(caught).toBe(linkError);
+        expect(newBoard).not.toBeNull();
+        expect(newBoard.previousBoardId).toBe('board-current');
+        expect(currentNext).toBe('gen-1');
       });
 
       it("keeps a collaborator's next board that was linked while this one was failing", async () => {
@@ -210,7 +246,7 @@ describe('useBoardSeries', () => {
         expect(currentNext).toBe('board-other');
         // Nothing restores board-old-next's back-pointer to the current board.
         expect(set).not.toHaveBeenCalledWith('boards/board-old-next/previousBoardId', 'board-current');
-        expect(remove).toHaveBeenCalledWith(set.mock.calls[0][0]);
+        expect(newBoard).toBeNull();
       });
 
       it('rethrows the original error even if the rollback fails', async () => {
