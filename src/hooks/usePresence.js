@@ -1,6 +1,9 @@
-import { ref, onValue, off, set, remove } from 'firebase/database';
-import { useState, useEffect, useCallback } from 'react';
+import { ref, onValue, off, set, remove, onDisconnect } from 'firebase/database';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { database } from '../utils/firebase';
+
+// Consider users active if seen within this window (refreshed by a 10-second heartbeat)
+const ACTIVE_THRESHOLD_MS = 30000;
 
 /**
  * Hook for user presence tracking and card creation activity.
@@ -21,7 +24,7 @@ import { database } from '../utils/firebase';
 export const usePresence = ({ boardId, user, displayName, userColor }) => {
   const [activeUsers, setActiveUsers] = useState(0);
   const [presenceData, setPresenceData] = useState({});
-  const [usersAddingCards, setUsersAddingCards] = useState({});
+  const [cardCreationActivity, setCardCreationActivity] = useState({});
 
   // Track user presence on the board
   useEffect(() => {
@@ -42,13 +45,12 @@ export const usePresence = ({ boardId, user, displayName, userColor }) => {
         if (snapshot.exists()) {
           const data = snapshot.val();
           const now = Date.now();
-          const activeThreshold = 30000; // Consider users active if seen within last 30 seconds
 
           // Build presence data map for active users
           const activePresence = {};
           let activeUserCount = 0;
           Object.entries(data).forEach(([uid, userData]) => {
-            if (userData.lastSeen && (now - userData.lastSeen < activeThreshold)) {
+            if (userData.lastSeen && (now - userData.lastSeen < ACTIVE_THRESHOLD_MS)) {
               activeUserCount++;
               activePresence[uid] = {
                 uid,
@@ -102,11 +104,9 @@ export const usePresence = ({ boardId, user, displayName, userColor }) => {
       // Listen for changes to card creation activity
       const handleCardCreationChange = snapshot => {
         if (snapshot.exists()) {
-          const activityData = snapshot.val();
-          // Show all active card creation activity without time-based filtering
-          setUsersAddingCards(activityData);
+          setCardCreationActivity(snapshot.val());
         } else {
-          setUsersAddingCards({});
+          setCardCreationActivity({});
         }
       };
 
@@ -117,6 +117,19 @@ export const usePresence = ({ boardId, user, displayName, userColor }) => {
       };
     }
   }, [boardId, user]);
+
+  // Hide entries left behind by people who went away without a clean unload:
+  // keep an entry only while its user is present or it was just written
+  // (covers the moment before the presence snapshot arrives).
+  const usersAddingCards = useMemo(() => {
+    const now = Date.now();
+    return Object.fromEntries(
+      Object.entries(cardCreationActivity).filter(([userId, activity]) =>
+        presenceData[userId] ||
+        (activity?.lastUpdated && now - activity.lastUpdated < ACTIVE_THRESHOLD_MS)
+      )
+    );
+  }, [cardCreationActivity, presenceData]);
 
   // Cleanup card creation activity on page unload
   useEffect(() => {
@@ -142,6 +155,10 @@ export const usePresence = ({ boardId, user, displayName, userColor }) => {
     }
 
     const activityRef = ref(database, `boards/${boardId}/cardCreationActivity/${user.uid}`);
+    // Let the server remove the entry if this client disconnects without cleaning up
+    onDisconnect(activityRef).remove().catch(error => {
+      console.error('Error registering card creation disconnect cleanup:', error);
+    });
     set(activityRef, {
       columnId,
       lastUpdated: Date.now(),
