@@ -550,6 +550,46 @@ describe('useCardOperations', () => {
       console.error.mockRestore();
     });
 
+    it('should ignore rapid repeat votes until the voter entry refreshes', async () => {
+      const props = createMockProps({ multipleVotesAllowed: true });
+      const { result, rerender } = renderHook(p => useCardOperations(p), { initialProps: props });
+
+      await act(async () => {
+        await Promise.all([
+          result.current.upvoteCard({ stopPropagation: vi.fn() }),
+          result.current.upvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(set.mock.calls.map(call => call[1])).toEqual([{ increment: 1 }, 1]);
+
+      rerender({ ...props, cardData: { ...props.cardData, votes: 1, voters: { user1: 1 } } });
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(set.mock.calls.map(call => call[1])).toEqual([{ increment: 1 }, 1, { increment: 1 }, 2]);
+    });
+
+    it('should accept a new vote after a failed save', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const { result } = renderHook(() => useCardOperations(createMockProps()));
+
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(set.mock.calls.map(call => call[1])).toEqual([{ increment: 1 }, { increment: 1 }, 1]);
+      console.error.mockRestore();
+    });
+
     it('should restore the total when saving the voter entry fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       set.mockResolvedValueOnce().mockRejectedValueOnce(new Error('PERMISSION_DENIED'));

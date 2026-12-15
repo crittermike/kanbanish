@@ -701,23 +701,29 @@ describe('Card Component', () => {
     set.mockClear();
     mockShowNotification.mockClear();
 
-    render(<Card {...mockProps} />);
+    const { rerender } = render(<Card {...mockProps} />);
 
     // Upvote the card
-    const upvoteButton = screen.getByTitle('Upvote');
-    fireEvent.click(upvoteButton);
+    fireEvent.click(screen.getByTitle('Upvote'));
 
-    // Wait for first vote to be processed
+    // Wait for first vote to be saved
     await waitFor(() => {
-      expect(set).toHaveBeenCalled();
+      expect(set).toHaveBeenCalledTimes(2);
     });
 
     // Reset the mocks after first vote
     set.mockClear();
     mockShowNotification.mockClear();
 
-    // Upvote again
-    fireEvent.click(upvoteButton);
+    // The first vote reaches the card data, then upvote again
+    const { cardData } = mockProps;
+    const userVote = cardData.voters?.[mockBoardContext.user.uid] || 0;
+    rerender(<Card {...mockProps} cardData={{
+      ...cardData,
+      votes: (cardData.votes || 0) + 1,
+      voters: { ...cardData.voters, [mockBoardContext.user.uid]: userVote + 1 }
+    }} />);
+    fireEvent.click(screen.getByTitle('Upvote'));
 
     // Verify second vote was processed
     await waitFor(() => {

@@ -1,5 +1,5 @@
 import { ref, set, remove, increment } from 'firebase/database';
-import { useState, useCallback, useMemo, useEffect } from 'react';
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { database } from '../utils/firebase';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
@@ -196,6 +196,9 @@ export function useCardOperations({
     }
   }, [saveCardChanges, cardData.content]);
 
+  // The user's vote on this card that is saving or not yet reflected in cardData.voters
+  const pendingVoteRef = useRef(null);
+
   // Voting operations
   const updateVotes = useCallback(async (delta, e) => {
     e.stopPropagation();
@@ -203,6 +206,15 @@ export function useCardOperations({
     if (!boardId || !user) {
       return;
     }
+
+    const userVoteBeforeSave = cardData.voters?.[user.uid] || 0;
+    const pendingVote = pendingVoteRef.current;
+    // Ignore repeat clicks until the previous vote is saved and the voter entry refreshes;
+    // otherwise both increment the total but write the same voter entry
+    if (pendingVote && (pendingVote.saving || pendingVote.baseVote === userVoteBeforeSave)) {
+      return;
+    }
+    pendingVoteRef.current = null;
 
     // Check if interactions are disabled
     if (isInteractionDisabled()) {
@@ -251,6 +263,8 @@ export function useCardOperations({
 
     const votesRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/votes`);
     let totalWritten = false;
+    const thisVote = { baseVote: userCurrentVote, saving: true };
+    pendingVoteRef.current = thisVote;
     try {
       // Apply the change atomically on the server so concurrent votes from others are preserved
       await set(votesRef, increment(delta));
@@ -278,7 +292,7 @@ export function useCardOperations({
         // Otherwise store the vote
         await set(voterRef, newUserVote);
       }
-
+      thisVote.saving = false;
     } catch (error) {
       console.error('Error updating votes:', error);
       showNotification('Error saving vote');
@@ -290,6 +304,9 @@ export function useCardOperations({
         } catch (rollbackError) {
           console.error('Error reverting vote total:', rollbackError);
         }
+      }
+      if (pendingVoteRef.current === thisVote) {
+        pendingVoteRef.current = null;
       }
     }
   }, [boardId, columnId, cardId, cardData.votes, cardData.voters, showNotification, multipleVotesAllowed, user, isInteractionDisabled, workflowPhase, retrospectiveMode, votesPerUser, getUserVoteCount]);
