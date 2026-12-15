@@ -1,4 +1,4 @@
-import { ref, get, set, remove } from 'firebase/database';
+import { ref, get, set, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
 import { refreshBoardTitleDate } from '../utils/boardTitle';
 import { database } from '../utils/firebase';
@@ -253,13 +253,20 @@ export const useBoardSeries = ({ boardId, user }) => {
         await withRetry(() => writePointer(step.path, step.value), {
           operationName: step.operationName
         });
-        completed.push({ path: step.path, previousValue });
+        completed.push({ path: step.path, value: step.value ?? null, previousValue });
       }
     } catch (error) {
       // Undo in reverse order; a failed revert must not mask the original error.
-      for (const { path, previousValue } of completed.reverse()) {
+      // Restore a pointer only while it still holds what this unlink wrote, so
+      // a collaborator's concurrent relink is kept. The SDK may first run the
+      // update against an uncached null; returning it unchanged lets the
+      // transaction rerun with the server value.
+      for (const { path, value, previousValue } of completed.reverse()) {
         try {
-          await writePointer(path, previousValue);
+          await runTransaction(ref(database, path), current => {
+            if ((current ?? null) === value) return previousValue;
+            return current === null ? null : undefined;
+          });
         } catch {
           // Best effort.
         }
