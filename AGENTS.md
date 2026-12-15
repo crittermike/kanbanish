@@ -260,7 +260,7 @@ users/{userId}/preferences/
 
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
-- **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total
+- **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card votes write both in one `runTransaction` on the card node so they stay in step and the total never goes below zero
 - **Reactions** track both count and per-user state for toggling
 - **Groups** hold a `cardIds` array; cards reference their group via `groupId`
 

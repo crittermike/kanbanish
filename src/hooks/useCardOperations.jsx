@@ -1,5 +1,5 @@
-import { ref, set, remove, increment } from 'firebase/database';
-import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import { ref, set, remove, runTransaction } from 'firebase/database';
+import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { database } from '../utils/firebase';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
@@ -196,25 +196,6 @@ export function useCardOperations({
     }
   }, [saveCardChanges, cardData.content]);
 
-  // Votes that are saving or not yet reflected in cardData.voters, keyed by card and user so a
-  // hook reused across cards (CardDetailModal paging) tracks each card separately
-  const pendingVotesRef = useRef(new Map());
-  const pendingVoteKey = user?.uid ? `${boardId}/${columnId}/${cardId}/${user.uid}` : null;
-  const observedUserVote = (user?.uid && cardData.voters?.[user.uid]) || 0;
-
-  useEffect(() => {
-    const pendingVote = pendingVoteKey && pendingVotesRef.current.get(pendingVoteKey);
-    if (!pendingVote || pendingVote.baseVote === observedUserVote) {
-      return;
-    }
-    // The voter entry refreshed; later changes (e.g. Reset all votes) must not re-block voting
-    if (pendingVote.saving) {
-      pendingVote.refreshed = true;
-    } else {
-      pendingVotesRef.current.delete(pendingVoteKey);
-    }
-  }, [pendingVoteKey, observedUserVote]);
-
   // Voting operations
   const updateVotes = useCallback(async (delta, e) => {
     e.stopPropagation();
@@ -222,17 +203,6 @@ export function useCardOperations({
     if (!boardId || !user) {
       return;
     }
-
-    const pendingVotes = pendingVotesRef.current;
-    const voteKey = `${boardId}/${columnId}/${cardId}/${user.uid}`;
-    const userVoteBeforeSave = cardData.voters?.[user.uid] || 0;
-    const pendingVote = pendingVotes.get(voteKey);
-    // Ignore repeat clicks until the previous vote is saved and the voter entry refreshes;
-    // otherwise both increment the total but write the same voter entry
-    if (pendingVote && (pendingVote.saving || (!pendingVote.refreshed && pendingVote.baseVote === userVoteBeforeSave))) {
-      return;
-    }
-    pendingVotes.delete(voteKey);
 
     // Check if interactions are disabled
     if (isInteractionDisabled()) {
@@ -269,68 +239,47 @@ export function useCardOperations({
     }
 
     // With single votes, clicking either arrow after voting clears the existing vote
-    if (!multipleVotesAllowed && userCurrentVote !== 0) {
-      delta = -userCurrentVote;
-    }
+    const displayedDelta = !multipleVotesAllowed && userCurrentVote !== 0 ? -userCurrentVote : delta;
 
     // Prevent negative votes
-    if (currentVotes + delta < 0) {
+    if (currentVotes + displayedDelta < 0) {
       showNotification("Can't have negative votes");
       return;
     }
 
-    const votesRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/votes`);
-    let totalWritten = false;
-    const thisVote = { baseVote: userCurrentVote, saving: true, refreshed: false };
-    pendingVotes.set(voteKey, thisVote);
+    // Commit the total and this user's voter entry together against the server's current card, so
+    // concurrent votes (other people, other open views of this card, or a vote reset) can never
+    // leave them out of step or the total below zero, and a failed write leaves nothing to undo
+    let wouldGoNegative = false;
     try {
-      // Apply the change atomically on the server so concurrent votes from others are preserved
-      await set(votesRef, increment(delta));
-      totalWritten = true;
-
-      // Record the user's vote
-      const voterRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/voters/${user.uid}`);
-
-      // Calculate the new user vote:
-      // - For multiple votes allowed: increment their current vote
-      // - For single votes only: set to the new direction, or zero if they're toggling an existing vote
-      let newUserVote;
-      if (multipleVotesAllowed) {
-        newUserVote = userCurrentVote + delta;
-      } else {
-        // If they had a previous vote and are voting opposite, clear their vote (userCurrentVote + delta = 0)
-        // If they had no previous vote, set to new direction (delta)
-        newUserVote = (userCurrentVote !== 0 && delta === -userCurrentVote) ? 0 : delta;
-      }
-
-      if (newUserVote === 0) {
-        // If the vote is cleared, remove from the database
-        await remove(voterRef);
-      } else {
-        // Otherwise store the vote
-        await set(voterRef, newUserVote);
-      }
-      thisVote.saving = false;
-      if (thisVote.refreshed && pendingVotes.get(voteKey) === thisVote) {
-        pendingVotes.delete(voteKey);
+      const { committed } = await runTransaction(cardRef, card => {
+        if (card === null) {
+          return card;
+        }
+        const total = card.votes || 0;
+        const userVote = card.voters?.[user.uid] || 0;
+        const change = !multipleVotesAllowed && userVote !== 0 ? -userVote : delta;
+        wouldGoNegative = total + change < 0;
+        if (wouldGoNegative) {
+          return undefined;
+        }
+        const newUserVote = userVote + change;
+        const voters = { ...card.voters };
+        if (newUserVote === 0) {
+          delete voters[user.uid];
+        } else {
+          voters[user.uid] = newUserVote;
+        }
+        return { ...card, votes: total + change, voters };
+      });
+      if (!committed && wouldGoNegative) {
+        showNotification("Can't have negative votes");
       }
     } catch (error) {
       console.error('Error updating votes:', error);
       showNotification('Error saving vote');
-      if (totalWritten) {
-        // Voter write failed after the total changed: best-effort undo only this change,
-        // keeping any votes others saved in the meantime
-        try {
-          await set(votesRef, increment(-delta));
-        } catch (rollbackError) {
-          console.error('Error reverting vote total:', rollbackError);
-        }
-      }
-      if (pendingVotes.get(voteKey) === thisVote) {
-        pendingVotes.delete(voteKey);
-      }
     }
-  }, [boardId, columnId, cardId, cardData.votes, cardData.voters, showNotification, multipleVotesAllowed, user, isInteractionDisabled, workflowPhase, retrospectiveMode, votesPerUser, getUserVoteCount]);
+  }, [boardId, user, cardRef, cardData.votes, cardData.voters, showNotification, multipleVotesAllowed, isInteractionDisabled, workflowPhase, retrospectiveMode, votesPerUser, getUserVoteCount]);
 
   const upvoteCard = useCallback(e => {
     updateVotes(1, e);
