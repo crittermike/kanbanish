@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { ref, set, remove } from 'firebase/database';
+import { ref, set, remove, runTransaction } from 'firebase/database';
 import { useDrag } from 'react-dnd';
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
@@ -14,6 +14,7 @@ vi.mock('firebase/database', () => {
     ref: vi.fn(),
     set: vi.fn().mockResolvedValue(),
     remove: vi.fn().mockResolvedValue(),
+    runTransaction: vi.fn().mockResolvedValue({ committed: true, snapshot: { exists: () => true } }),
     getDatabase: vi.fn().mockReturnValue(mockDatabase)
   };
 });
@@ -129,7 +130,7 @@ describe('Card Component', () => {
     // Wait for the async operations to complete
     await waitFor(() => {
       expect(ref).toHaveBeenCalled();
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });
@@ -179,8 +180,7 @@ describe('Card Component', () => {
 
     // Wait for the async operations to complete
     await waitFor(() => {
-      expect(ref).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('votes'));
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });
@@ -242,8 +242,7 @@ describe('Card Component', () => {
 
     // Wait for the async operations to complete
     await waitFor(() => {
-      expect(ref).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('votes'));
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });
@@ -369,10 +368,10 @@ describe('Card Component', () => {
   });
 
   test('handles keyboard shortcuts for editing', async () => {
-    // Mock the set function to update the cardData
-    set.mockImplementationOnce(() => {
+    // Mock the edit transaction to update the cardData
+    runTransaction.mockImplementationOnce(() => {
       mockCardData.content = 'Updated content';
-      return Promise.resolve();
+      return Promise.resolve({ committed: true, snapshot: { exists: () => true } });
     });
 
     render(<Card {...mockProps} />);
@@ -390,7 +389,7 @@ describe('Card Component', () => {
 
     // Verify changes were saved
     await waitFor(() => {
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
@@ -695,32 +694,19 @@ describe('Card Component', () => {
       ...mockBoardContext,
       multipleVotesAllowed: true
     });
-
-    // Reset mocks to track calls more easily
-    set.mockClear();
+    runTransaction.mockClear();
     mockShowNotification.mockClear();
 
     render(<Card {...mockProps} />);
 
-    // Upvote the card
+    // Upvote the card twice
     const upvoteButton = screen.getByTitle('Upvote');
     fireEvent.click(upvoteButton);
-
-    // Wait for first vote to be processed
-    await waitFor(() => {
-      expect(set).toHaveBeenCalled();
-    });
-
-    // Reset the mocks after first vote
-    set.mockClear();
-    mockShowNotification.mockClear();
-
-    // Upvote again
     fireEvent.click(upvoteButton);
 
-    // Verify second vote was processed
+    // Both votes are saved
     await waitFor(() => {
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalledTimes(2);
     });
     expect(mockShowNotification).not.toHaveBeenCalled();
   });
@@ -733,25 +719,19 @@ describe('Card Component', () => {
       votesPerUser: 0, // Unlimited
       getUserVoteCount: vi.fn(() => 5) // User has many votes
     });
-
-    // Reset mocks to track calls
-    set.mockClear();
+    runTransaction.mockClear();
     mockShowNotification.mockClear();
 
     render(<Card {...mockProps} />);
 
     // Try to upvote
-    const upvoteButton = screen.getByTitle('Upvote');
-    fireEvent.click(upvoteButton);
+    fireEvent.click(screen.getByTitle('Upvote'));
 
     // Verify vote was allowed (not blocked by limit)
     await waitFor(() => {
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
     });
     expect(mockShowNotification).not.toHaveBeenCalled();
-
-    // Verify the vote was actually recorded (set was called)
-    expect(set).toHaveBeenCalled();
   });
 
   test('enforces vote limit when votesPerUser > 0', async () => {

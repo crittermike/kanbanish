@@ -1,5 +1,5 @@
-import { renderHook, act } from '@testing-library/react';
-import { ref, set, remove } from 'firebase/database';
+import { renderHook, act, waitFor } from '@testing-library/react';
+import { set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
 import {
@@ -19,7 +19,8 @@ vi.mock('../utils/firebase', () => ({
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
   set: vi.fn(() => Promise.resolve()),
-  remove: vi.fn(() => Promise.resolve())
+  remove: vi.fn(() => Promise.resolve()),
+  runTransaction: vi.fn()
 }));
 
 // Mock utilities
@@ -75,10 +76,22 @@ const createMockProps = (overrides = {}) => ({
 
 describe('useCardOperations', () => {
   let mockProps;
+  // Simulated server copy of the card; each transaction runs against its latest value in order,
+  // the way the Firebase SDK queues transactions on one location
+  let serverCard;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockProps = createMockProps();
+    serverCard = { ...mockProps.cardData };
+    runTransaction.mockImplementation(async (_ref, update) => {
+      const next = update(serverCard === null ? null : JSON.parse(JSON.stringify(serverCard)));
+      if (next === undefined) {
+        return { committed: false, snapshot: { exists: () => serverCard !== null } };
+      }
+      serverCard = next;
+      return { committed: true, snapshot: { exists: () => serverCard !== null } };
+    });
     areCommentsAllowed.mockReturnValue(true);
     areReactionsAllowed.mockReturnValue(true);
     isCardMetadataEditingAllowed.mockReturnValue(true);
@@ -320,30 +333,70 @@ describe('useCardOperations', () => {
   });
 
   describe('Save Card Changes', () => {
-    it('should save trimmed content via Firebase set()', async () => {
-      const { result } = renderHook(() => useCardOperations(mockProps));
-      const mockEvent = { stopPropagation: vi.fn() };
-
-      // Enter edit mode and change content
+    const cardPath = 'boards/board-123/columns/column-456/cards/card-789';
+    const saveEdit = async (props, content) => {
+      const { result } = renderHook(() => useCardOperations(props));
       act(() => {
-        result.current.toggleEditMode(mockEvent);
+        result.current.setEditedContent(content);
       });
-      act(() => {
-        result.current.setEditedContent('Updated content');
-      });
-
       await act(async () => {
         await result.current.saveCardChanges();
       });
+      return result;
+    };
 
-      expect(set).toHaveBeenCalledWith('mock-ref', {
-        ...mockProps.cardData,
-        content: 'Updated content',
-        displayName: '',
-        userColor: ''
+    it('should merge the trimmed content into the current card', async () => {
+      const recordAction = vi.fn();
+      // Someone else voted since this view rendered; the edit must keep their vote
+      serverCard = { ...mockProps.cardData, votes: 1, voters: { other: 1 } };
+
+      const result = await saveEdit({ ...mockProps, recordAction }, '  Updated content  ');
+
+      expect(set).not.toHaveBeenCalled();
+      expect(serverCard).toMatchObject({ content: 'Updated content', votes: 1, voters: { other: 1 }, createdBy: 'user1' });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card edited',
+        undo: [{ type: 'patch', path: cardPath, values: { content: 'Test card content' } }],
+        redo: [{ type: 'patch', path: cardPath, values: { content: 'Updated content' } }]
       });
       expect(mockShowNotification).not.toHaveBeenCalled();
       expect(result.current.isEditing).toBe(false);
+    });
+
+    it('records changed author metadata, undoing a previously absent field with null', async () => {
+      const recordAction = vi.fn();
+      const props = { ...mockProps, recordAction, displayName: 'Ann', userColor: '#123456' };
+
+      await saveEdit(props, 'Updated content');
+
+      expect(serverCard).toMatchObject({ content: 'Updated content', displayName: 'Ann', userColor: '#123456' });
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card edited',
+        undo: [{ type: 'patch', path: cardPath, values: { content: 'Test card content', displayName: null, userColor: null } }],
+        redo: [{ type: 'patch', path: cardPath, values: { content: 'Updated content', displayName: 'Ann', userColor: '#123456' } }]
+      });
+    });
+
+    it('writes and records nothing when the edit changes nothing', async () => {
+      const recordAction = vi.fn();
+
+      const result = await saveEdit({ ...mockProps, recordAction }, 'Test card content');
+
+      expect(runTransaction).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(result.current.isEditing).toBe(false);
+    });
+
+    it('does not recreate a card another participant deleted or moved', async () => {
+      const recordAction = vi.fn();
+      serverCard = null;
+
+      await saveEdit({ ...mockProps, recordAction }, 'Updated content');
+
+      expect(serverCard).toBeNull();
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving card');
     });
 
     it('should delete card when content is empty', async () => {
@@ -374,110 +427,86 @@ describe('useCardOperations', () => {
   });
 
   describe('Voting', () => {
-    it('should call set() on votes and voters refs when upvoting', async () => {
-      const { result } = renderHook(() => useCardOperations(mockProps));
+    const vote = async (result, direction = 'up') => {
+      await act(async () => {
+        await result.current[direction === 'up' ? 'upvoteCard' : 'downvoteCard']({ stopPropagation: vi.fn() });
+      });
+    };
+
+    it('commits the total and voter entry together when upvoting', async () => {
       const mockEvent = { stopPropagation: vi.fn() };
+      const { result } = renderHook(() => useCardOperations(mockProps));
 
       await act(async () => {
         await result.current.upvoteCard(mockEvent);
       });
 
       expect(mockEvent.stopPropagation).toHaveBeenCalled();
-      // ref is called for: cardRef (useMemo) + votesRef + voterRef
-      expect(ref).toHaveBeenCalled();
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalledWith('mock-ref', expect.any(Function));
+      expect(serverCard).toMatchObject({ votes: 1, voters: { user1: 1 }, content: 'Test card content' });
+      expect(set).not.toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
     it('should not go below 0 votes when downvoting', async () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
-      const mockEvent = { stopPropagation: vi.fn() };
 
-      await act(async () => {
-        await result.current.downvoteCard(mockEvent);
-      });
+      await vote(result, 'down');
 
       // cardData.votes is 0, so downvote should be rejected
       expect(mockShowNotification).toHaveBeenCalledWith("Can't have negative votes");
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should remove the vote when upvoting again in single-vote mode', async () => {
-      const props = createMockProps({
-        cardData: {
-          ...createMockProps().cardData,
-          votes: 1,
-          voters: { user1: 1 }
-        }
-      });
-      const { result } = renderHook(() => useCardOperations(props));
-      const mockEvent = { stopPropagation: vi.fn() };
+      const cardData = { ...mockProps.cardData, votes: 1, voters: { user1: 1 } };
+      serverCard = cardData;
+      const { result } = renderHook(() => useCardOperations(createMockProps({ cardData })));
 
-      await act(async () => {
-        await result.current.upvoteCard(mockEvent);
-      });
+      await vote(result);
 
-      expect(set).toHaveBeenCalledWith(expect.anything(), 0);
-      expect(remove).toHaveBeenCalled();
+      expect(serverCard.votes).toBe(0);
+      expect(serverCard.voters).toEqual({});
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
     it('should show notification when interactions are disabled', async () => {
       areInteractionsDisabled.mockReturnValue(true);
-
       const { result } = renderHook(() => useCardOperations(mockProps));
-      const mockEvent = { stopPropagation: vi.fn() };
 
-      await act(async () => {
-        await result.current.upvoteCard(mockEvent);
-      });
+      await vote(result);
 
       expect(mockShowNotification).toHaveBeenCalledWith('Voting is disabled until cards are revealed');
-
-      // Reset mock
+      expect(runTransaction).not.toHaveBeenCalled();
       areInteractionsDisabled.mockReturnValue(false);
     });
 
     it('should show frozen message when interactions are revealed', async () => {
       areInteractionsDisabled.mockReturnValue(true);
       areInteractionsRevealed.mockReturnValue(true);
-
       const { result } = renderHook(() => useCardOperations(mockProps));
-      const mockEvent = { stopPropagation: vi.fn() };
 
-      await act(async () => {
-        await result.current.upvoteCard(mockEvent);
-      });
+      await vote(result);
 
       expect(mockShowNotification).toHaveBeenCalledWith('Voting is now frozen - no more changes allowed');
-
-      // Reset mocks
       areInteractionsDisabled.mockReturnValue(false);
       areInteractionsRevealed.mockReturnValue(false);
     });
 
     it('should not vote when user is null', async () => {
-      const props = createMockProps({ user: null });
-      const { result } = renderHook(() => useCardOperations(props));
-      const mockEvent = { stopPropagation: vi.fn() };
+      const { result } = renderHook(() => useCardOperations(createMockProps({ user: null })));
 
-      await act(async () => {
-        await result.current.upvoteCard(mockEvent);
-      });
+      await vote(result);
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should not vote when boardId is null', async () => {
-      const props = createMockProps({ boardId: null });
-      const { result } = renderHook(() => useCardOperations(props));
-      const mockEvent = { stopPropagation: vi.fn() };
+      const { result } = renderHook(() => useCardOperations(createMockProps({ boardId: null })));
 
-      await act(async () => {
-        await result.current.upvoteCard(mockEvent);
-      });
+      await vote(result);
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should enforce vote limit in retrospective mode', async () => {
@@ -487,64 +516,196 @@ describe('useCardOperations', () => {
         getUserVoteCount: vi.fn(() => 3)
       });
       const { result } = renderHook(() => useCardOperations(props));
-      const mockEvent = { stopPropagation: vi.fn() };
 
-      await act(async () => {
-        await result.current.upvoteCard(mockEvent);
-      });
+      await vote(result);
 
       expect(mockShowNotification).toHaveBeenCalledWith("You've reached your vote limit (3 votes)");
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should remove vote when voting opposite direction in single-vote mode', async () => {
-      const props = createMockProps({
-        cardData: {
-          ...createMockProps().cardData,
-          votes: 1,
-          voters: { user1: 1 }
-        }
-      });
-      const { result } = renderHook(() => useCardOperations(props));
-      const mockEvent = { stopPropagation: vi.fn() };
+      const cardData = { ...mockProps.cardData, votes: 1, voters: { user1: 1 } };
+      serverCard = cardData;
+      const { result } = renderHook(() => useCardOperations(createMockProps({ cardData })));
 
-      await act(async () => {
-        await result.current.downvoteCard(mockEvent);
-      });
+      await vote(result, 'down');
 
+      expect(serverCard).toMatchObject({ votes: 0, voters: {} });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
     it('should allow multiple votes when multipleVotesAllowed is true', async () => {
-      const props = createMockProps({
-        multipleVotesAllowed: true,
-        cardData: {
-          ...createMockProps().cardData,
-          votes: 1,
-          voters: { user1: 1 }
-        }
-      });
-      const { result } = renderHook(() => useCardOperations(props));
-      const mockEvent = { stopPropagation: vi.fn() };
+      const cardData = { ...mockProps.cardData, votes: 1, voters: { user1: 1 } };
+      serverCard = cardData;
+      const { result } = renderHook(() => useCardOperations(createMockProps({ multipleVotesAllowed: true, cardData })));
 
-      await act(async () => {
-        await result.current.upvoteCard(mockEvent);
-      });
+      await vote(result);
 
-      expect(set).toHaveBeenCalled();
+      expect(serverCard).toMatchObject({ votes: 2, voters: { user1: 2 } });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
-    it('should show an error when saving the vote fails', async () => {
+    it('shows an error and leaves the card unchanged when saving the vote fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      set.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      runTransaction.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
       const { result } = renderHook(() => useCardOperations(mockProps));
 
-      await act(async () => {
-        await result.current.upvoteCard({ stopPropagation: vi.fn() });
-      });
+      await vote(result);
 
       expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      expect(serverCard).toMatchObject({ votes: 0, voters: {} });
+      // Nothing was written, so there is no compensating write to race a reset
+      expect(set).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
       console.error.mockRestore();
+    });
+
+    it('keeps the total and voter entry in step across two open views of the card', async () => {
+      // Card and CardDetailModal each use their own instance of this hook
+      const props = createMockProps({ multipleVotesAllowed: true });
+      const inline = renderHook(() => useCardOperations(props));
+      const modal = renderHook(() => useCardOperations(props));
+
+      await act(async () => {
+        await Promise.all([
+          modal.result.current.upvoteCard({ stopPropagation: vi.fn() }),
+          inline.result.current.upvoteCard({ stopPropagation: vi.fn() }),
+          inline.result.current.upvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+
+      expect(serverCard).toMatchObject({ votes: 3, voters: { user1: 3 } });
+    });
+
+    it('rejects a downvote that another participant already took to zero', async () => {
+      // Both participants still see 1 vote; the first downvote lands before the second
+      const cardData = { ...mockProps.cardData, votes: 1, voters: {} };
+      serverCard = cardData;
+      const props = { multipleVotesAllowed: true, cardData };
+      const alice = renderHook(() => useCardOperations(createMockProps({ ...props, user: { uid: 'alice' } })));
+      const bob = renderHook(() => useCardOperations(createMockProps({ ...props, user: { uid: 'bob' } })));
+
+      await act(async () => {
+        await Promise.all([
+          alice.result.current.downvoteCard({ stopPropagation: vi.fn() }),
+          bob.result.current.downvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+
+      expect(serverCard).toMatchObject({ votes: 0, voters: { alice: -1 } });
+      expect(serverCard.voters).not.toHaveProperty('bob');
+      expect(mockShowNotification).toHaveBeenCalledWith("Can't have negative votes");
+    });
+
+    it('applies a vote to the reset card rather than the stale view', async () => {
+      // The view still shows this user's vote, but Reset all votes already cleared it
+      const props = createMockProps({
+        multipleVotesAllowed: true,
+        cardData: { ...mockProps.cardData, votes: 2, voters: { user1: 2 } }
+      });
+      serverCard = { ...mockProps.cardData, votes: 0, voters: {} };
+      const { result } = renderHook(() => useCardOperations(props));
+
+      await vote(result);
+
+      expect(serverCard).toMatchObject({ votes: 1, voters: { user1: 1 } });
+    });
+
+    it('does not record a downvote when two stale "Remove vote" clicks outrun the upvote', async () => {
+      // Downvotes are off, so the down arrow only removes this user's upvote; both clicks see it
+      const cardData = { ...mockProps.cardData, votes: 2, voters: { user1: 1, other: 1 } };
+      serverCard = cardData;
+      const props = createMockProps({ multipleVotesAllowed: true, downvotingEnabled: false, cardData });
+      const { result } = renderHook(() => useCardOperations(props));
+
+      await act(async () => {
+        await Promise.all([
+          result.current.downvoteCard({ stopPropagation: vi.fn() }),
+          result.current.downvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+
+      expect(serverCard).toMatchObject({ votes: 1, voters: { other: 1 } });
+      expect(serverCard.voters).not.toHaveProperty('user1');
+    });
+
+    it('rechecks the vote limit against the latest entry when two views spend the last vote', async () => {
+      // 2 of 3 votes are on other items; both views still see room for one more
+      const props = createMockProps({ multipleVotesAllowed: true, getUserVoteCount: vi.fn(() => 2) });
+      const inline = renderHook(() => useCardOperations(props));
+      const modal = renderHook(() => useCardOperations(props));
+
+      await act(async () => {
+        await Promise.all([
+          inline.result.current.upvoteCard({ stopPropagation: vi.fn() }),
+          modal.result.current.upvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+
+      expect(serverCard).toMatchObject({ votes: 1, voters: { user1: 1 } });
+      expect(mockShowNotification).toHaveBeenCalledWith("You've reached your vote limit (3 votes)");
+    });
+
+    it('retries a vote the SDK cancelled because this client wrote the card meanwhile', async () => {
+      // e.g. a reaction or comment from this client overlaps the pending transaction
+      const applyToServer = runTransaction.getMockImplementation();
+      runTransaction.mockImplementationOnce(async (ref, update) => {
+        update(JSON.parse(JSON.stringify(serverCard)));
+        serverCard = { ...serverCard, reactions: { '👍': { count: 1, users: { user1: true } } } };
+        throw new Error('set');
+      });
+      runTransaction.mockImplementationOnce(applyToServer);
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      await vote(result);
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverCard).toMatchObject({ votes: 1, voters: { user1: 1 }, reactions: { '👍': { count: 1 } } });
+      expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('does not persist queued optimistic votes when the card is edited meanwhile', async () => {
+      // Two upvotes are pending; the cache already shows their optimistic values
+      const optimisticCard = { ...mockProps.cardData, votes: 2, voters: { user1: 2 } };
+      const props = { ...mockProps, cardData: optimisticCard, multipleVotesAllowed: true };
+      const { result } = renderHook(() => useCardOperations(props));
+      const applyToServer = runTransaction.getMockImplementation();
+      const queued = [];
+      runTransaction.mockImplementation((r, update) => new Promise((resolve, reject) => {
+        queued.push({ update, resolve, reject });
+      }));
+      let votes;
+      act(() => {
+        votes = Promise.all([
+          result.current.upvoteCard({ stopPropagation: vi.fn() }),
+          result.current.upvoteCard({ stopPropagation: vi.fn() })
+        ]);
+      });
+      await waitFor(() => expect(queued).toHaveLength(2));
+      act(() => {
+        result.current.setEditedContent('Edited');
+      });
+
+      await act(async () => {
+        // The edit is its own transaction on the server card, so it never writes the cached votes
+        runTransaction.mockImplementation(applyToServer);
+        await result.current.saveCardChanges();
+        queued.forEach(({ update, resolve }) => resolve(applyToServer(null, update)));
+        await votes;
+      });
+
+      expect(set).not.toHaveBeenCalled();
+      expect(serverCard).toMatchObject({ content: 'Edited', votes: 2, voters: { user1: 2 } });
+    });
+
+    it('does not recreate a card that was deleted', async () => {
+      serverCard = null;
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      await vote(result);
+
+      expect(serverCard).toBeNull();
+      expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });
 
@@ -1231,7 +1392,7 @@ describe('useCardOperations', () => {
 
       it('shows an error and records no undo when saving an edit fails', async () => {
         const recordAction = vi.fn();
-        set.mockRejectedValueOnce(new Error('denied'));
+        runTransaction.mockRejectedValueOnce(new Error('denied'));
         const { result } = renderHook(() => useCardOperations(createMockProps({ recordAction })));
 
         act(() => {
@@ -1338,6 +1499,9 @@ describe('useCardOperations', () => {
   describe('Key Press Handling', () => {
     it('should call saveCardChanges on Enter key', async () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
+      act(() => {
+        result.current.setEditedContent('Changed');
+      });
 
       await act(async () => {
         result.current.handleKeyPress({
@@ -1347,8 +1511,8 @@ describe('useCardOperations', () => {
         });
       });
 
-      // saveCardChanges is called, which triggers set()
-      expect(set).toHaveBeenCalled();
+      // saveCardChanges is called, which saves the edit in a transaction
+      expect(runTransaction).toHaveBeenCalled();
     });
 
     it('should not save on Shift+Enter', () => {
