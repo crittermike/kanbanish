@@ -249,12 +249,14 @@ export function useCardOperations({
       return;
     }
 
+    const votesRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/votes`);
+    let totalWritten = false;
     try {
       const newVotes = currentVotes + delta;
 
       // Update the total vote count
-      const votesRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/votes`);
       await set(votesRef, newVotes);
+      totalWritten = true;
 
       // Record the user's vote
       const voterRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/voters/${user.uid}`);
@@ -282,6 +284,14 @@ export function useCardOperations({
     } catch (error) {
       console.error('Error updating votes:', error);
       showNotification('Error saving vote');
+      if (totalWritten) {
+        // Voter write failed after the total changed: best-effort restore the total so they agree
+        try {
+          await set(votesRef, currentVotes);
+        } catch (rollbackError) {
+          console.error('Error reverting vote total:', rollbackError);
+        }
+      }
     }
   }, [boardId, columnId, cardId, cardData.votes, cardData.voters, showNotification, multipleVotesAllowed, user, isInteractionDisabled, workflowPhase, retrospectiveMode, votesPerUser, getUserVoteCount]);
 

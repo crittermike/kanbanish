@@ -544,6 +544,42 @@ describe('useCardOperations', () => {
       });
 
       expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(remove).not.toHaveBeenCalled();
+      console.error.mockRestore();
+    });
+
+    it('should restore the total when saving the voter entry fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      set.mockResolvedValueOnce().mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const props = createMockProps({
+        cardData: { ...createMockProps().cardData, votes: 2 }
+      });
+      const { result } = renderHook(() => useCardOperations(props));
+
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(set.mock.calls.map(call => call[1])).toEqual([3, 1, 2]);
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
+      console.error.mockRestore();
+    });
+
+    it('should restore the total when clearing the voter entry fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      remove.mockRejectedValueOnce(new Error('PERMISSION_DENIED'));
+      const props = createMockProps({
+        cardData: { ...createMockProps().cardData, votes: 1, voters: { user1: 1 } }
+      });
+      const { result } = renderHook(() => useCardOperations(props));
+
+      await act(async () => {
+        await result.current.upvoteCard({ stopPropagation: vi.fn() });
+      });
+
+      expect(set.mock.calls.map(call => call[1])).toEqual([0, 1]);
+      expect(mockShowNotification).toHaveBeenCalledWith('Error saving vote');
       console.error.mockRestore();
     });
   });
