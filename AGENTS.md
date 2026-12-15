@@ -41,7 +41,7 @@ src/
 ├── components/
 │   ├── Board.jsx                # Main board layout: header, settings panel, columns (600+ lines)
 │   ├── Dashboard.jsx            # Landing page: one-click template tiles, join, recent boards
-│   ├── Column.jsx               # Single column with cards
+│   ├── Column.jsx               # Single column with cards; header ⋮ "Column actions" menu (HeaderMenu): Move left/right, Collapse, Delete
 │   ├── Card.jsx                 # Individual card (content, votes, reactions, comments)
 │   ├── CardGroup.jsx            # Grouped cards container
 │   ├── CardHoverActions.jsx     # Hover action buttons on cards

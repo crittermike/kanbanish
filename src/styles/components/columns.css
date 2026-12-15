@@ -260,6 +260,26 @@ main {
   opacity: 1;
 }
 
+/* Column actions ⋮ menu: keep it visible while open, and let its popover
+   overflow the column instead of being clipped by overflow: hidden */
+.column-actions:has(.header-menu-popover) {
+  opacity: 1;
+}
+
+.column:has(.column-actions-menu .header-menu-popover) {
+  overflow: visible;
+}
+
+/* Paint the open menu above the column's cards, even while the actions fade in */
+.column-header:has(.column-actions-menu .header-menu-popover) {
+  position: relative;
+  z-index: 150;
+}
+
+.column-actions-menu .header-menu-popover {
+  min-width: 180px;
+}
+
 /* Add Column Button */
 .add-column-container {
   display: flex;
