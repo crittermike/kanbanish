@@ -285,7 +285,7 @@ describe('useBoardSeries', () => {
         set.mockImplementation((path) =>
           path === 'boards/board-current/nextBoardId' ? Promise.reject(linkError) : Promise.resolve()
         );
-        remove.mockRejectedValue(new Error('rollback failed'));
+        runTransaction.mockRejectedValue(new Error('rollback failed'));
 
         const { result } = renderHook(() => useBoardSeries(createProps()));
         let caught;
@@ -293,6 +293,7 @@ describe('useBoardSeries', () => {
           await result.current.startNextBoard().catch((e) => { caught = e; });
         });
 
+        expect(runTransaction).toHaveBeenCalledWith('boards/gen-1', expect.any(Function));
         expect(caught).toBe(linkError);
       });
 
