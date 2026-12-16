@@ -678,6 +678,74 @@ describe('useUndoRedo', () => {
     expect(result.current.futureCount).toBe(1);
   });
 
+  test('redo of a pasted list writes every card in one column transaction', async () => {
+    let serverColumn = { title: 'Ideas', cards: { other: { content: 'Other' } } };
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverColumn = update(serverColumn);
+      return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+    });
+    const showNotification = vi.fn();
+    const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+    act(() => {
+      result.current.recordAction({
+        description: '2 cards added',
+        undo: [],
+        redo: [{
+          type: 'setChildren',
+          path: 'boards/board-1/columns/col-1',
+          children: { 'cards/card-1': { content: 'One' }, 'cards/card-2': { content: 'Two' } }
+        }]
+      });
+    });
+    await act(async () => {
+      await result.current.undo();
+    });
+
+    await act(async () => {
+      await result.current.redo();
+    });
+
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+    expect(serverColumn).toEqual({
+      title: 'Ideas',
+      cards: { other: { content: 'Other' }, 'card-1': { content: 'One' }, 'card-2': { content: 'Two' } }
+    });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  test('redo of a pasted list writes nothing when the column was deleted', async () => {
+    let serverColumn = null;
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverColumn = update(serverColumn);
+      return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+    });
+    const showNotification = vi.fn();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+    act(() => {
+      result.current.recordAction({
+        description: '2 cards added',
+        undo: [],
+        redo: [{
+          type: 'setChildren',
+          path: 'boards/board-1/columns/col-1',
+          children: { 'cards/card-1': { content: 'One' }, 'cards/card-2': { content: 'Two' } }
+        }]
+      });
+    });
+    await act(async () => {
+      await result.current.undo();
+    });
+
+    await act(async () => {
+      await result.current.redo();
+    });
+
+    expect(serverColumn).toBeNull();
+    expect(showNotification).toHaveBeenCalledWith('Redo failed');
+    expect(result.current.futureCount).toBe(1);
+  });
+
   test('remove operations are executed correctly', async () => {
     const showNotification = vi.fn();
     const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
