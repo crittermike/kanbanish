@@ -52,29 +52,85 @@ export function setChildOfExistingNode(path, childPath, value) {
   return setChildrenOfExistingNode(path, { [childPath]: value });
 }
 
+// Child writes pending in setChildrenOfExistingNode, by absolute path, so a later local removal of
+// the same child (e.g. deleting a just-added card or comment) stops a retry from writing it back
+const pendingChildWrites = new Map();
+
+// Marks pending child writes at exactly `path` as superseded; call before removing that child
+export const supersedeChildWrites = path => {
+  pendingChildWrites.get(path)?.forEach(write => {
+    write.superseded = true;
+  });
+};
+
 // Writes each `{ childPath: value }` entry inside the node at `path` in one transaction, so either
 // all of them land or none do. Rejects without writing anything when that node no longer exists
 // (e.g. new cards for a column another participant deleted), instead of recreating it as a stub.
+// Transactions the SDK cancelled with Error('set') are retried without the entries this client
+// removed meanwhile (resolving without writing when none are left).
 export async function setChildrenOfExistingNode(path, children) {
-  const entries = Object.entries(children).map(([childPath, value]) => [childPath.split('/'), value]);
-  const result = await runCancellableTransaction(ref(database, path), node => {
+  const writes = Object.entries(children).map(([childPath, value]) => ({
+    absolutePath: `${path}/${childPath}`,
+    keys: childPath.split('/'),
+    value,
+    superseded: false
+  }));
+  writes.forEach(write => {
+    if (!pendingChildWrites.has(write.absolutePath)) {
+      pendingChildWrites.set(write.absolutePath, new Set());
+    }
+    pendingChildWrites.get(write.absolutePath).add(write);
+  });
+
+  let remaining = writes;
+  const update = node => {
     if (node === null) {
       return null;
     }
     const next = { ...node };
-    entries.forEach(([keys, value]) => {
+    // Each ancestor is copied once per run, not once per entry, so a long pasted list stays linear
+    const copies = new Set([next]);
+    remaining.forEach(({ keys, value }) => {
       let parent = next;
       keys.slice(0, -1).forEach(key => {
         const child = parent[key];
-        parent[key] = child && typeof child === 'object' ? { ...child } : {};
+        if (!copies.has(child)) {
+          parent[key] = child && typeof child === 'object' ? { ...child } : {};
+          copies.add(parent[key]);
+        }
         parent = parent[key];
       });
       parent[keys[keys.length - 1]] = value;
     });
     return next;
-  });
-  if (!result.snapshot.exists()) {
-    throw new Error(NODE_MISSING_MESSAGE);
+  };
+
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await runTransaction(ref(database, path), update);
+        if (!result.snapshot.exists()) {
+          throw new Error(NODE_MISSING_MESSAGE);
+        }
+        return;
+      } catch (error) {
+        if (error?.message !== 'set' || attempt >= MAX_CANCELLED_PATCH_RETRIES) {
+          throw error;
+        }
+        remaining = remaining.filter(write => !write.superseded);
+        if (remaining.length === 0) {
+          return;
+        }
+      }
+    }
+  } finally {
+    writes.forEach(write => {
+      const pending = pendingChildWrites.get(write.absolutePath);
+      pending.delete(write);
+      if (pending.size === 0) {
+        pendingChildWrites.delete(write.absolutePath);
+      }
+    });
   }
 }
 

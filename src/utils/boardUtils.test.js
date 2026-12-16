@@ -1,6 +1,7 @@
 import { ref, runTransaction, set } from 'firebase/database';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { addColumn, addCard, addCards, addCardsWithData, createBoardFromTemplate } from './boardUtils';
+import { supersedeChildWrites } from './cardEdit';
 import { generateId } from './ids';
 import { parseUrlSettings } from './urlSettings';
 // Mock Firebase
@@ -166,6 +167,40 @@ describe('addCards', () => {
     expect(cards.every(card => card.createdBy === 'u1')).toBe(true);
     expect(cards[0].created).toBeGreaterThan(cards[1].created);
     expect(cards[1].created).toBeGreaterThan(cards[2].created);
+  });
+
+  it('retries a transaction the SDK cancelled for an overlapping local write', async () => {
+    runTransaction.mockRejectedValueOnce(new Error('set'));
+
+    await addCards('board-1', 'col-1', ['One', 'Two'], { uid: 'u1' });
+
+    expect(runTransaction).toHaveBeenCalledTimes(2);
+    expect(serverCards().map(card => card.content)).toEqual(['One', 'Two']);
+  });
+
+  it('does not write back a card this client deleted before the retry', async () => {
+    runTransaction.mockImplementationOnce(async () => {
+      // The user deletes the first (locally visible) card, which cancels the pending add
+      supersedeChildWrites('boards/board-1/columns/col-1/cards/id-1');
+      throw new Error('set');
+    });
+
+    await addCards('board-1', 'col-1', ['One', 'Two'], { uid: 'u1' });
+
+    expect(runTransaction).toHaveBeenCalledTimes(2);
+    expect(Object.keys(serverColumn.cards)).toEqual(['id-2']);
+  });
+
+  it('writes nothing on retry when this client deleted every card it was adding', async () => {
+    runTransaction.mockImplementationOnce(async () => {
+      supersedeChildWrites('boards/board-1/columns/col-1/cards/id-1');
+      throw new Error('set');
+    });
+
+    await addCards('board-1', 'col-1', ['Only'], { uid: 'u1' });
+
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+    expect(serverColumn.cards).toBeUndefined();
   });
 
   it('writes none of a pasted list when the column was deleted', async () => {
