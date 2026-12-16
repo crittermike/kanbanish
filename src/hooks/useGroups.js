@@ -23,9 +23,12 @@ const withValueAt = (node, [key, ...rest], value) => {
 
 // Runs `buildMove` (columnsNow, write) => boolean in one transaction on `base`, retrying transactions
 // the SDK cancelled with Error('set') for an overlapping local write. `write(keys, value, previous)`
-// records the change plus its undo/redo op; returning false aborts without writing. Resolves to the
-// undo/redo ops of the committed state (empty, with nothing written, when the current state needs no
-// change), rejects when the move was aborted.
+// records the change plus its undo/redo op; returning false means the card or target group is gone.
+// Resolves to the undo/redo ops of the committed state (empty, with nothing changed, when the current
+// state needs no change), rejects when the card or target group is gone.
+// No-op and missing cases commit the node unchanged instead of aborting: the SDK runs the update on
+// the local cache first and an abort there never reaches the server, so a stale cache would turn a
+// real move into a silent no-op. The outcome is decided from the last run, against server state.
 const runMoveTransaction = async (base, buildMove) => {
   let ops = null;
   const update = nodeNow => {
@@ -46,19 +49,15 @@ const runMoveTransaction = async (base, buildMove) => {
       next = withValueAt(next, keys, value);
     };
     if (!buildMove(nodeNow, write)) {
-      return undefined; // Abort
+      return nodeNow; // Missing card or group; ops stays null
     }
     ops = { undo, redo };
-    // A no-op against the current state: abort instead of rewriting the node unchanged
-    return redo.length > 0 ? next : undefined;
+    return redo.length > 0 ? next : nodeNow;
   };
 
   for (let attempt = 0; ; attempt++) {
     try {
       const result = await runTransaction(ref(database, base), update);
-      if (ops && ops.redo.length === 0) {
-        return ops;
-      }
       if (!result.committed || !ops) {
         throw new Error(NODE_MISSING_MESSAGE);
       }
@@ -174,7 +173,8 @@ const ungroupInColumn = async (columnPath, selectGroupIds) => {
       }
     });
     if (!changed) {
-      return undefined; // Nothing to ungroup; abort instead of rewriting the column
+      // Nothing to ungroup in this view; commit it unchanged so a stale cache is checked on the server
+      return column;
     }
     return { ...column, cards: nextCards, groups: nextGroups };
   };
