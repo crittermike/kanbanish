@@ -34,6 +34,9 @@ const runServerTransaction = async (path, update) => {
   if (next === undefined) {
     return { committed: false, snapshot: snapshotOf(current) };
   }
+  if (next === current) {
+    return { committed: true, snapshot: snapshotOf(current) }; // Committed unchanged
+  }
   const put = (node, [key, ...rest]) => ({ ...node, [key]: rest.length ? put(node?.[key], rest) : next });
   serverColumns = keys.length ? put(serverColumns, keys) : next;
   return { committed: true, snapshot: snapshotOf(next) };
@@ -46,8 +49,22 @@ const columnTransaction = columnId => async (_ref, update) => {
   if (next === undefined) {
     return { committed: false, snapshot: snapshotOf(current) };
   }
+  if (next === current) {
+    return { committed: true, snapshot: snapshotOf(current) };
+  }
   serverColumns = { ...serverColumns, [columnId]: next };
   return { committed: true, snapshot: snapshotOf(next) };
+};
+
+// Like the SDK: the update first runs on this client's (stale) cache; aborting there never reaches
+// the server, otherwise the server rejects the stale value and the update reruns on server state
+const staleCacheTransaction = cachedColumns => async (path, update) => {
+  const keys = path === COLUMNS_PATH ? [] : path.slice(COLUMNS_PATH.length + 1).split('/');
+  const cached = keys.reduce((node, key) => node?.[key], cachedColumns) ?? null;
+  if (update(cached) === undefined) {
+    return { committed: false, snapshot: snapshotOf(cached) };
+  }
+  return runServerTransaction(path, update);
 };
 
 const createMockProps = (overrides = {}) => {
@@ -676,6 +693,84 @@ describe('useGroups', () => {
 
       expect(runTransaction).toHaveBeenCalledTimes(2);
       expect(serverColumns.col1.groups.g1.cardIds).toEqual(['card1']);
+    });
+  });
+
+  describe('a stale local cache is checked on the server instead of aborting', () => {
+    it('applies a same-column move the cache thinks is a no-op', async () => {
+      const recordAction = vi.fn();
+      const cached = { col1: { cards: { card1: { content: 'a' } }, groups: { g1: { cardIds: [] } } } };
+      const props = createMockProps({ recordAction, columns: cached });
+      serverColumns = { col1: { cards: { card1: { content: 'a', groupId: 'g1' } }, groups: { g1: { cardIds: ['card1'] } } } };
+      runTransaction.mockImplementation(staleCacheTransaction(cached));
+      const { result } = renderHook(() => useGroups(props));
+
+      await act(async () => {
+        await result.current.moveCard('card1', 'col1', 'col1', null);
+      });
+
+      expect(serverColumns.col1.cards.card1.groupId).toBeUndefined();
+      expect(serverColumns.col1.groups.g1.cardIds).toEqual([]);
+      expect(recordAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('applies a cross-column move when the cache lacks the target group', async () => {
+      const cached = { col1: { cards: { card1: { content: 'a' } } }, col2: { cards: {} } };
+      const props = createMockProps({ columns: cached });
+      serverColumns = { col1: { cards: { card1: { content: 'a' } } }, col2: { cards: {}, groups: { g2: { cardIds: [] } } } };
+      runTransaction.mockImplementation(staleCacheTransaction(cached));
+      const { result } = renderHook(() => useGroups(props));
+
+      await act(async () => {
+        await result.current.moveCard('card1', 'col1', 'col2', 'g2');
+      });
+
+      expect(serverColumns.col1.cards.card1).toBeUndefined();
+      expect(serverColumns.col2.cards.card1).toEqual({ content: 'a', groupId: 'g2' });
+      expect(serverColumns.col2.groups.g2.cardIds).toEqual(['card1']);
+    });
+
+    it('rejects a move the cache thinks is a no-op when the server card was deleted', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const recordAction = vi.fn();
+      const cached = { col1: { cards: { card1: { content: 'a' } } } };
+      const props = createMockProps({ recordAction, columns: cached });
+      serverColumns = { col1: { cards: {} } };
+      runTransaction.mockImplementation(staleCacheTransaction(cached));
+      const { result } = renderHook(() => useGroups(props));
+
+      await act(async () => {
+        await expect(result.current.moveCard('card1', 'col1', 'col1', null)).rejects.toThrow(NODE_MISSING_MESSAGE);
+      });
+
+      expect(recordAction).not.toHaveBeenCalled();
+    });
+
+    it('groups cards the cache does not have yet', async () => {
+      const cached = { col1: { cards: {} } };
+      serverColumns = { col1: { cards: { card1: { content: 'a' } } } };
+      runTransaction.mockImplementation(staleCacheTransaction(cached));
+
+      await expect(groupExistingCards('boards/board-123/columns/col1', 'g1', { name: 'G', cardIds: ['card1'] }))
+        .resolves.toEqual(['card1']);
+
+      expect(serverColumns.col1.cards.card1.groupId).toBe('g1');
+      expect(serverColumns.col1.groups.g1.cardIds).toEqual(['card1']);
+    });
+
+    it('removes groups the cache does not have yet', async () => {
+      const cached = { col1: { cards: { card1: { content: 'a' } } } };
+      const props = createMockProps({ columns: cached });
+      serverColumns = { col1: { cards: { card1: { content: 'a', groupId: 'g1' } }, groups: { g1: { cardIds: ['card1'] } } } };
+      runTransaction.mockImplementation(staleCacheTransaction(cached));
+      const { result } = renderHook(() => useGroups(props));
+
+      await act(async () => {
+        await result.current.removeAllGrouping();
+      });
+
+      expect(serverColumns.col1.cards.card1).toEqual({ content: 'a' });
+      expect(serverColumns.col1.groups).toEqual({});
     });
   });
 
