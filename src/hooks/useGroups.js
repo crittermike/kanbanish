@@ -24,7 +24,8 @@ const withValueAt = (node, [key, ...rest], value) => {
 // Runs `buildMove` (columnsNow, write) => boolean in one transaction on `base`, retrying transactions
 // the SDK cancelled with Error('set') for an overlapping local write. `write(keys, value, previous)`
 // records the change plus its undo/redo op; returning false aborts without writing. Resolves to the
-// undo/redo ops of the committed state, rejects when the move was aborted.
+// undo/redo ops of the committed state (empty, with nothing written, when the current state needs no
+// change), rejects when the move was aborted.
 const runMoveTransaction = async (base, buildMove) => {
   let ops = null;
   const update = nodeNow => {
@@ -48,12 +49,16 @@ const runMoveTransaction = async (base, buildMove) => {
       return undefined; // Abort
     }
     ops = { undo, redo };
-    return next;
+    // A no-op against the current state: abort instead of rewriting the node unchanged
+    return redo.length > 0 ? next : undefined;
   };
 
   for (let attempt = 0; ; attempt++) {
     try {
       const result = await runTransaction(ref(database, base), update);
+      if (ops && ops.redo.length === 0) {
+        return ops;
+      }
       if (!result.committed || !ops) {
         throw new Error(NODE_MISSING_MESSAGE);
       }
@@ -226,11 +231,6 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       console.error('Card not found');
       // Reject so drop handlers show the move error, as when the transaction finds it gone
       return Promise.reject(new Error(NODE_MISSING_MESSAGE));
-    }
-
-    // Moving within the same column (grouping/ungrouping) to the group it is already in is a no-op
-    if (sourceColumnId === targetColumnId && (cardData.groupId || null) === (targetGroupId || null)) {
-      return;
     }
 
     const base = `boards/${boardId}/columns`;

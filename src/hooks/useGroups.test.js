@@ -631,6 +631,40 @@ describe('useGroups', () => {
       expect(recordAction).not.toHaveBeenCalled();
     });
 
+    it('applies a move the cached snapshot thinks is a no-op when the server card was grouped', async () => {
+      const recordAction = vi.fn();
+      const props = createMockProps({ recordAction, columns: localColumns() });
+      // Someone else grouped card1 after our snapshot; we move it back out
+      serverColumns = {
+        col1: { cards: { card1: { content: 'a', groupId: 'g1' }, card2: { content: 'b' } }, groups: { g1: { cardIds: ['card1'] } } }
+      };
+      const { result } = renderHook(() => useGroups(props));
+
+      await act(async () => {
+        await result.current.moveCard('card1', 'col1', 'col1', null);
+      });
+
+      expect(serverColumns.col1.cards.card1.groupId).toBeUndefined();
+      expect(serverColumns.col1.groups.g1.cardIds).toEqual([]);
+      expect(recordAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a move the cached snapshot thinks is a no-op when the card was deleted', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const recordAction = vi.fn();
+      const props = createMockProps({ recordAction, columns: localColumns() });
+      const server = { col1: { cards: { card2: { content: 'b' } }, groups: { g1: { cardIds: [] } } } };
+      serverColumns = server;
+      const { result } = renderHook(() => useGroups(props));
+
+      await act(async () => {
+        await expect(result.current.moveCard('card1', 'col1', 'col1', null)).rejects.toThrow('This card no longer exists');
+      });
+
+      expect(serverColumns).toBe(server);
+      expect(recordAction).not.toHaveBeenCalled();
+    });
+
     it('retries a transaction the SDK cancelled for an overlapping local write', async () => {
       runTransaction.mockImplementationOnce(() => Promise.reject(new Error('set')));
       const props = createMockProps({ columns: localColumns() });
