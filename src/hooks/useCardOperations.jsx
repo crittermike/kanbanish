@@ -110,7 +110,8 @@ export function useCardOperations({
     }
 
     const trimmedContent = editedContent.trim();
-    const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
+    const columnPath = `boards/${boardId}/columns/${columnId}`;
+    const cardPath = `${columnPath}/cards/${cardId}`;
 
     try {
       if (!trimmedContent) {
@@ -118,7 +119,7 @@ export function useCardOperations({
         if (recordAction) {
           recordAction({
             description: 'Card deleted',
-            undo: [{ type: 'set', path: cardPath, value: cardData }],
+            undo: [{ type: 'restoreCard', path: columnPath, cardId, value: cardData }],
             redo: [{ type: 'remove', path: cardPath }]
           });
         }
@@ -156,14 +157,15 @@ export function useCardOperations({
 
     if (window.confirm('Are you sure you want to delete this card?')) {
       onConfirm?.();
-      const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
+      const columnPath = `boards/${boardId}/columns/${columnId}`;
+      const cardPath = `${columnPath}/cards/${cardId}`;
 
       try {
         await supersedeChildWrites(cardPath, remove(cardRef));
         if (recordAction) {
           recordAction({
             description: 'Card deleted',
-            undo: [{ type: 'set', path: cardPath, value: cardData }],
+            undo: [{ type: 'restoreCard', path: columnPath, cardId, value: cardData }],
             redo: [{ type: 'remove', path: cardPath }]
           });
         }

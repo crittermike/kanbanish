@@ -1,6 +1,6 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { groupExistingCards, patchExistingNode, setChildOfExistingNode, setChildrenOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
+import { groupExistingCards, patchExistingNode, restoreCardToColumn, setChildOfExistingNode, setChildrenOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
 import { moveCardInColumns } from '../utils/cardMove';
 import { database } from '../utils/firebase';
 import { isMacPlatform } from '../utils/platform';
@@ -27,7 +27,10 @@ const MAX_HISTORY = 50;
  * moves the card between the columns at path (into groupId, or out of any group when null) against
  * their current state, adding or removing only this card in groups' cardIds (inserted before
  * beforeCardId when that card is still in the group, else appended), and fails if the card is no
- * longer in fromColumnId or the group is gone.
+ * longer in fromColumnId or the group is gone,
+ * or { type: 'restoreCard', path: string, cardId: string, value: Object }, which writes the deleted
+ * card back into the column at path only if the column still exists (failing otherwise), ungrouped
+ * when its group is gone and re-added to the group's cardIds when the group no longer lists it.
  */
 
 /**
@@ -68,7 +71,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   /**
    * Execute an array of Firebase operations.
-   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'setChildren'|'group'|'move', path: string, value?: any, values?: Object, child?: string, children?: Object, groupId?: string}>} operations
+   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'setChildren'|'group'|'move'|'restoreCard', path: string, value?: any, values?: Object, child?: string, children?: Object, groupId?: string, cardId?: string}>} operations
    */
   const executeOperations = useCallback(async (operations) => {
     const promises = operations.map(op => {
@@ -83,6 +86,9 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
       }
       if (op.type === 'group') {
         return groupExistingCards(op.path, op.groupId, op.value);
+      }
+      if (op.type === 'restoreCard') {
+        return restoreCardToColumn(op.path, op.cardId, op.value);
       }
       if (op.type === 'move') {
         return moveCardInColumns(op.path, op);
