@@ -1,6 +1,6 @@
 import { ref, set, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
-import { NODE_MISSING_MESSAGE } from '../utils/cardEdit';
+import { groupExistingCards, NODE_MISSING_MESSAGE } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
@@ -195,7 +195,7 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
     }
 
     const groupId = generateId();
-    const groupRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}`);
+    const columnPath = `boards/${boardId}/columns/${columnId}`;
 
     // Use target card's created time if provided, otherwise use current time
     const createdTime = targetCreatedTime || Date.now();
@@ -210,33 +210,21 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       cardIds // Just store the card IDs, not the card data
     };
 
-    // Create the group and point each card at it; writes are issued per attempt
-    withRetry(() => Promise.all([
-      set(groupRef, groupData),
-      ...cardIds.map(cardId => set(
-        ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/groupId`),
-        groupId
-      ))
-    ]), { operationName: 'Create card group' })
+    // Create the group and point each card that still exists at it in one transaction
+    withRetry(() => groupExistingCards(columnPath, groupId, groupData), { operationName: 'Create card group' })
       .then(() => {
         // Record undo after successful creation
         if (recordAction) {
           const undoOps = [
             // Remove the group
-            { type: 'remove', path: `boards/${boardId}/columns/${columnId}/groups/${groupId}` },
+            { type: 'remove', path: `${columnPath}/groups/${groupId}` },
             // Remove groupId from each card
             ...cardIds.map(cId => ({
-              type: 'remove', path: `boards/${boardId}/columns/${columnId}/cards/${cId}/groupId`
+              type: 'remove', path: `${columnPath}/cards/${cId}/groupId`
             }))
           ];
-          const redoOps = [
-            // Re-create the group
-            { type: 'set', path: `boards/${boardId}/columns/${columnId}/groups/${groupId}`, value: groupData },
-            // Re-set groupId on each card
-            ...cardIds.map(cId => ({
-              type: 'set', path: `boards/${boardId}/columns/${columnId}/cards/${cId}/groupId`, value: groupId
-            }))
-          ];
+          // Re-create the group on the cards that still exist when redoing
+          const redoOps = [{ type: 'group', path: columnPath, groupId, value: groupData }];
           recordAction({ description: 'Cards grouped', undo: undoOps, redo: redoOps });
         }
       })
@@ -273,13 +261,9 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       .then(() => {
         // Record undo after successful ungroup
         if (recordAction) {
+          // Re-create the group on the cards that still exist when undoing
           const undoOps = [
-            // Re-create the group
-            { type: 'set', path: `boards/${boardId}/columns/${columnId}/groups/${groupId}`, value: groupData },
-            // Re-set groupId on each card
-            ...groupData.cardIds.map(cId => ({
-              type: 'set', path: `boards/${boardId}/columns/${columnId}/cards/${cId}/groupId`, value: groupId
-            }))
+            { type: 'group', path: `boards/${boardId}/columns/${columnId}`, groupId, value: groupData }
           ];
           const redoOps = [
             // Remove groupId from cards
