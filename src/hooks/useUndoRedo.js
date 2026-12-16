@@ -1,6 +1,6 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { groupExistingCards, patchExistingNode, setChildOfExistingNode } from '../utils/cardEdit';
+import { groupExistingCards, patchExistingNode, setChildOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
 import { moveCardInColumns } from '../utils/cardMove';
 import { database } from '../utils/firebase';
 import { isMacPlatform } from '../utils/platform';
@@ -86,7 +86,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
       if (op.type === 'set') {
         return set(dbRef, op.value);
       }
-      return remove(dbRef);
+      return supersedeChildWrites(op.path, remove(dbRef));
     });
     await Promise.all(promises);
   }, []);

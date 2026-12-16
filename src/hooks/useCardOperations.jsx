@@ -1,7 +1,7 @@
 import { ref, remove, runTransaction } from 'firebase/database';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNotification } from '../context/NotificationContext';
-import { patchExistingNode, saveCardEdit, setChildOfExistingNode } from '../utils/cardEdit';
+import { patchExistingNode, saveCardEdit, setChildOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { toggleReaction } from '../utils/reactionToggle';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
@@ -114,7 +114,7 @@ export function useCardOperations({
 
     try {
       if (!trimmedContent) {
-        await remove(cardRef);
+        await supersedeChildWrites(cardPath, remove(cardRef));
         if (recordAction) {
           recordAction({
             description: 'Card deleted',
@@ -159,7 +159,7 @@ export function useCardOperations({
       const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
 
       try {
-        await remove(cardRef);
+        await supersedeChildWrites(cardPath, remove(cardRef));
         if (recordAction) {
           recordAction({
             description: 'Card deleted',
@@ -461,7 +461,7 @@ export function useCardOperations({
       const commentChild = `comments/${commentId}`;
       const commentPath = `${parentPath}/${commentChild}`;
 
-      await remove(ref(database, commentPath));
+      await supersedeChildWrites(commentPath, remove(ref(database, commentPath)));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',

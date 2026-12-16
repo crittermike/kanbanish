@@ -1,5 +1,6 @@
 import { ref, set } from 'firebase/database';
 import { formatBoardDate } from './boardTitle';
+import { setChildrenOfExistingNode } from './cardEdit';
 import { database } from './firebase';
 import { generateId } from './ids';
 import { parseUrlSettings } from './urlSettings';
@@ -74,9 +75,11 @@ export function addCards(boardId, columnId, contents, user = null, displayName =
  * Same as addCards, but resolves with the written card data too, so callers
  * can record undo/redo operations for the new cards.
  *
+ * @param {Function} [onCards] - Called synchronously with the new cards just before they are
+ *   written, so a caller can record history in the order the add happened, before a retry
  * @returns {Promise<{id: string, data: object}[]>} - The new cards, in the same order as contents
  */
-export function addCardsWithData(boardId, columnId, contents, user = null, displayName = '', userColor = '') {
+export function addCardsWithData(boardId, columnId, contents, user = null, displayName = '', userColor = '', onCards = null) {
   if (!boardId) {
     return Promise.reject(new Error('Board ID is required'));
   }
@@ -93,12 +96,12 @@ export function addCardsWithData(boardId, columnId, contents, user = null, displ
     id: generateId(),
     data: buildCardData(content, now - index, user, displayName, userColor)
   }));
-  const writes = cards.map(card => set(
-    ref(database, `boards/${boardId}/columns/${columnId}/cards/${card.id}`),
-    card.data
-  ));
+  // One transaction on the column: if someone deleted it, nothing is written and the add rejects,
+  // instead of a plain set() recreating it as an untitled column holding just these cards
+  const children = Object.fromEntries(cards.map(card => [`cards/${card.id}`, card.data]));
+  onCards?.(cards);
 
-  return Promise.all(writes).then(() => cards);
+  return setChildrenOfExistingNode(`boards/${boardId}/columns/${columnId}`, children).then(() => cards);
 }
 
 function buildCardData(content, created, user, displayName, userColor) {
