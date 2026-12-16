@@ -1,8 +1,9 @@
 import { renderHook, act } from '@testing-library/react';
 import { ref, remove, runTransaction, set } from 'firebase/database';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { areReactionsAllowed } from '../utils/workflowUtils';
 import { useGroupOperations } from './useGroupOperations';
+import { useUndoRedo } from './useUndoRedo';
 
 // Mock Firebase
 vi.mock('../utils/firebase', () => ({
@@ -311,8 +312,31 @@ describe('useGroupOperations', () => {
   });
 
   describe('Comment edit and delete undo', () => {
-    const commentPath = 'boards/board-123/columns/column-456/groups/group-789/comments/comment1';
+    const groupPath = 'boards/board-123/columns/column-456/groups/group-789';
+    const commentPath = `${groupPath}/comments/comment1`;
     const existingComment = mockProps.groupData.comments.comment1;
+    // Simulated server copy of the group, so comment writes only land on a group that exists
+    let serverGroup;
+
+    beforeEach(() => {
+      serverGroup = { name: 'Group', cardIds: ['card-1'], comments: { comment1: existingComment } };
+      runTransaction.mockImplementation(async (_ref, update) => {
+        serverGroup = update(serverGroup === null ? null : JSON.parse(JSON.stringify(serverGroup)));
+        return { committed: true, snapshot: { exists: () => serverGroup !== null } };
+      });
+    });
+
+    const undoAction = async action => {
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-123', showNotification }));
+      act(() => {
+        result.current.recordAction(action);
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      return showNotification;
+    };
 
     it('records an undoable edit that restores the previous comment', async () => {
       const recordAction = vi.fn();
@@ -325,10 +349,10 @@ describe('useGroupOperations', () => {
       const updatedComment = { ...existingComment, content: 'Updated' };
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Comment edited',
-        undo: [{ type: 'set', path: commentPath, value: existingComment }],
-        redo: [{ type: 'set', path: commentPath, value: updatedComment }]
+        undo: [{ type: 'setChild', path: groupPath, child: 'comments/comment1', value: existingComment }],
+        redo: [{ type: 'setChild', path: groupPath, child: 'comments/comment1', value: updatedComment }]
       });
-      expect(set).toHaveBeenCalledWith(undefined, updatedComment);
+      expect(serverGroup.comments.comment1).toEqual(updatedComment);
     });
 
     it('records an undoable delete that restores the full comment', async () => {
@@ -341,7 +365,7 @@ describe('useGroupOperations', () => {
 
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Comment deleted',
-        undo: [{ type: 'set', path: commentPath, value: existingComment }],
+        undo: [{ type: 'setChild', path: groupPath, child: 'comments/comment1', value: existingComment }],
         redo: [{ type: 'remove', path: commentPath }]
       });
       expect(remove).toHaveBeenCalled();
@@ -358,19 +382,18 @@ describe('useGroupOperations', () => {
         await result.current.addComment();
       });
 
-      const newPath = 'boards/board-123/columns/column-456/groups/group-789/comments/mock-id-123';
-      const commentData = set.mock.calls[0][1];
+      const commentData = serverGroup.comments['mock-id-123'];
       expect(commentData).toEqual(expect.objectContaining({ content: 'New comment', createdBy: 'user1' }));
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Comment added',
-        undo: [{ type: 'remove', path: newPath }],
-        redo: [{ type: 'set', path: newPath, value: commentData }]
+        undo: [{ type: 'remove', path: `${groupPath}/comments/mock-id-123` }],
+        redo: [{ type: 'setChild', path: groupPath, child: 'comments/mock-id-123', value: commentData }]
       });
     });
 
     it('does not record an add that fails to save', async () => {
       const recordAction = vi.fn();
-      set.mockRejectedValueOnce(new Error('denied'));
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
 
@@ -389,7 +412,7 @@ describe('useGroupOperations', () => {
 
     it('does not record an edit that fails to save', async () => {
       const recordAction = vi.fn();
-      set.mockRejectedValueOnce(new Error('denied'));
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
 
@@ -432,7 +455,79 @@ describe('useGroupOperations', () => {
 
       expect(recordAction).not.toHaveBeenCalled();
       expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
       expect(remove).not.toHaveBeenCalled();
+    });
+
+    describe('when the group no longer exists', () => {
+      const recordWith = async operation => {
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+        await act(async () => {
+          await operation(result.current);
+        });
+        return recordAction.mock.calls[0][0];
+      };
+
+      beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+      });
+
+      afterEach(() => {
+        console.error.mockRestore();
+      });
+
+      it('does not recreate the group when adding a comment', async () => {
+        serverGroup = null;
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+        act(() => {
+          result.current.setNewComment('Late comment');
+        });
+        await act(async () => {
+          await result.current.addComment();
+        });
+
+        expect(serverGroup).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(recordAction).not.toHaveBeenCalled();
+        expect(mockShowNotification).toHaveBeenCalledWith('Error adding comment');
+      });
+
+      it('does not recreate the group when undoing a comment edit', async () => {
+        const action = await recordWith(ops => ops.editComment('comment1', 'Updated'));
+        serverGroup = null;
+
+        const showNotification = await undoAction(action);
+
+        expect(serverGroup).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      });
+
+      it('does not recreate the group when undoing a comment delete', async () => {
+        const action = await recordWith(ops => ops.deleteComment('comment1'));
+        serverGroup = null;
+
+        const showNotification = await undoAction(action);
+
+        expect(serverGroup).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      });
+    });
+
+    it('undoing a delete restores the only comment while the group exists', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+      await act(async () => {
+        await result.current.deleteComment('comment1');
+      });
+      delete serverGroup.comments;
+
+      await undoAction(recordAction.mock.calls[0][0]);
+
+      expect(serverGroup).toEqual({ name: 'Group', cardIds: ['card-1'], comments: { comment1: existingComment } });
     });
   });
 

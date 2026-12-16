@@ -29,6 +29,30 @@ export async function patchExistingNode(path, values) {
   }
 }
 
+// Writes `value` at `childPath` (e.g. `comments/{id}`) inside the node at `path` in one transaction.
+// Rejects without writing anything when that node no longer exists, so a stale comment write, undo
+// or redo never recreates a card or group another participant deleted or moved as a stub.
+export async function setChildOfExistingNode(path, childPath, value) {
+  const keys = childPath.split('/');
+  const result = await runTransaction(ref(database, path), node => {
+    if (node === null) {
+      return null;
+    }
+    const next = { ...node };
+    let parent = next;
+    keys.slice(0, -1).forEach(key => {
+      const child = parent[key];
+      parent[key] = child && typeof child === 'object' ? { ...child } : {};
+      parent = parent[key];
+    });
+    parent[keys[keys.length - 1]] = value;
+    return next;
+  });
+  if (!result.snapshot.exists()) {
+    throw new Error(NODE_MISSING_MESSAGE);
+  }
+}
+
 // Saves a card text edit by merging only the fields that changed into the current card, never the
 // cached card: the cache can hold optimistic values from this client's pending vote transactions,
 // and writing those would persist them before the cancelled transaction is retried. Resolves to

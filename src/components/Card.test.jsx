@@ -354,7 +354,7 @@ describe('Card Component', () => {
 
     // Verify comment was added
     await waitFor(() => {
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });
@@ -540,8 +540,8 @@ describe('Card Component', () => {
 
     // Verify comment was updated
     await waitFor(() => {
-      expect(ref).toHaveBeenCalledWith(expect.anything(), expect.stringContaining('comments/comment1'));
-      expect(set).toHaveBeenCalled();
+      expect(ref).toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/\/cards\/[^/]+$/));
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });
@@ -591,6 +591,7 @@ describe('Card Component', () => {
 
     // Verify no database calls were made
     expect(set).not.toHaveBeenCalled();
+    expect(runTransaction).not.toHaveBeenCalled();
   });
 
   test('allows saving comment with Enter key', async () => {
@@ -613,7 +614,7 @@ describe('Card Component', () => {
     // Verify comment was updated
     await waitFor(() => {
       expect(ref).toHaveBeenCalled();
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
   });

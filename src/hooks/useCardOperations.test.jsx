@@ -10,6 +10,7 @@ import {
   isCardMetadataEditingAllowed
 } from '../utils/workflowUtils';
 import { useCardOperations } from './useCardOperations';
+import { useUndoRedo } from './useUndoRedo';
 
 // Mock Firebase
 vi.mock('../utils/firebase', () => ({
@@ -920,7 +921,7 @@ describe('useCardOperations', () => {
       expect(mockShowNotification).toHaveBeenCalledWith('Comments are disabled until cards are revealed');
     });
 
-    it('should add a comment via Firebase set()', async () => {
+    it('should add a comment to the existing card', async () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
 
       act(() => {
@@ -931,7 +932,7 @@ describe('useCardOperations', () => {
         await result.current.addComment();
       });
 
-      expect(set).toHaveBeenCalled();
+      expect(Object.values(serverCard.comments)).toEqual([expect.objectContaining({ content: 'A test comment' })]);
       expect(mockShowNotification).not.toHaveBeenCalled();
       expect(result.current.newComment).toBe('');
     });
@@ -949,16 +950,18 @@ describe('useCardOperations', () => {
 
       expect(recordAction).toHaveBeenCalledTimes(1);
       const action = recordAction.mock.calls[0][0];
-      const commentData = set.mock.calls[0][1];
+      const [commentId] = Object.keys(serverCard.comments);
+      const commentData = serverCard.comments[commentId];
+      const cardPath = 'boards/board-123/columns/column-456/cards/card-789';
       expect(action.description).toBe('Comment added');
-      expect(action.undo).toEqual([{ type: 'remove', path: expect.stringMatching(/^boards\/board-123\/columns\/column-456\/cards\/card-789\/comments\/comment_\d+$/) }]);
-      expect(action.redo).toEqual([{ type: 'set', path: action.undo[0].path, value: commentData }]);
+      expect(action.undo).toEqual([{ type: 'remove', path: `${cardPath}/comments/${commentId}` }]);
+      expect(action.redo).toEqual([{ type: 'setChild', path: cardPath, child: `comments/${commentId}`, value: commentData }]);
       expect(commentData).toEqual(expect.objectContaining({ content: 'A test comment', createdBy: 'user1' }));
     });
 
     it('shows an error and keeps the draft when adding a comment fails', async () => {
       const recordAction = vi.fn();
-      set.mockRejectedValueOnce(new Error('denied'));
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useCardOperations({ ...mockProps, recordAction }));
 
@@ -986,10 +989,7 @@ describe('useCardOperations', () => {
         await result.current.addComment();
       });
 
-      expect(set).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ content: 'looks like code' })
-      );
+      expect(Object.values(serverCard.comments)).toEqual([expect.objectContaining({ content: 'looks like code' })]);
     });
 
     it('should not add empty comment', async () => {
@@ -1032,7 +1032,7 @@ describe('useCardOperations', () => {
         await result.current.editComment('comment1', 'Updated comment');
       });
 
-      expect(set).toHaveBeenCalled();
+      expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
@@ -1427,7 +1427,7 @@ describe('useCardOperations', () => {
 
       it('shows an error and records no undo when editing a comment fails', async () => {
         const recordAction = vi.fn();
-        set.mockRejectedValueOnce(new Error('denied'));
+        runTransaction.mockRejectedValueOnce(new Error('denied'));
         const { result } = renderHook(() => useCardOperations(commentProps(recordAction)));
 
         await act(async () => {
@@ -1462,6 +1462,92 @@ describe('useCardOperations', () => {
         });
 
         expect(recordAction.mock.calls.map(([a]) => a.description)).toEqual(['Comment edited', 'Comment deleted']);
+      });
+    });
+
+    describe('when the card no longer exists', () => {
+      const comment = { content: 'Old comment', timestamp: 1, createdBy: 'user1' };
+      const commentProps = recordAction => createMockProps({
+        recordAction,
+        cardData: { ...createMockProps().cardData, comments: { c1: comment } }
+      });
+
+      const recordWith = async operation => {
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useCardOperations(commentProps(recordAction)));
+        await act(async () => {
+          await operation(result.current);
+        });
+        return recordAction.mock.calls[0][0];
+      };
+
+      const undoAction = async action => {
+        const showNotification = vi.fn();
+        const { result } = renderHook(() => useUndoRedo({ boardId: 'board-123', showNotification }));
+        act(() => {
+          result.current.recordAction(action);
+        });
+        await act(async () => {
+          await result.current.undo();
+        });
+        return { showNotification, undoRedo: result.current };
+      };
+
+      beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+      });
+
+      afterEach(() => {
+        console.error.mockRestore();
+      });
+
+      it('does not recreate the card when adding a comment', async () => {
+        serverCard = null;
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useCardOperations(createMockProps({ recordAction })));
+        act(() => {
+          result.current.setNewComment('Late comment');
+        });
+        await act(async () => {
+          await result.current.addComment();
+        });
+
+        expect(serverCard).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(recordAction).not.toHaveBeenCalled();
+        expect(mockShowNotification).toHaveBeenCalledWith('Error adding comment');
+      });
+
+      it('does not recreate the card when undoing a comment edit', async () => {
+        const action = await recordWith(ops => ops.editComment('c1', 'New comment'));
+        serverCard = null;
+
+        const { showNotification } = await undoAction(action);
+
+        expect(serverCard).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      });
+
+      it('does not recreate the card when undoing a comment delete', async () => {
+        const action = await recordWith(ops => ops.deleteComment('c1'));
+        serverCard = null;
+
+        const { showNotification } = await undoAction(action);
+
+        expect(serverCard).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      });
+
+      it('still restores a deleted only comment while the card exists', async () => {
+        const action = await recordWith(ops => ops.deleteComment('c1'));
+        serverCard = { ...mockProps.cardData };
+        delete serverCard.comments;
+
+        await undoAction(action);
+
+        expect(serverCard).toEqual({ ...mockProps.cardData, comments: { c1: comment } });
       });
     });
 
