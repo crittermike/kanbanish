@@ -49,6 +49,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
     displayName,
     userColor,
     recordAction,
+    discardAction,
     undo
   } = useBoardContext();
   const { showNotification } = useNotification();
@@ -306,20 +307,31 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   const saveNewCard = ({ split = isSplitting } = {}) => {
     if (boardId && newCardContent.trim()) {
       const contents = split ? pastedCards : [newCardContent];
-      addCardsWithData(boardId, columnId, contents, user, displayName, userColor)
+      // Recorded when the cards appear locally rather than when the write settles, so a delete of
+      // one of them while the add is still saving (and is retried) stays later in the undo stack
+      let action = null;
+      const recordAdd = cards => {
+        if (!recordAction) {
+          return;
+        }
+        const columnPath = `boards/${boardId}/columns/${columnId}`;
+        action = {
+          description: cards.length === 1 ? 'Card added' : `${cards.length} cards added`,
+          undo: cards.map(card => ({ type: 'remove', path: `${columnPath}/cards/${card.id}` })),
+          // setChild fails instead of recreating the column if someone deleted it meanwhile
+          redo: cards.map(card => ({ type: 'setChild', path: columnPath, child: `cards/${card.id}`, value: card.data }))
+        };
+        recordAction(action);
+      };
+      addCardsWithData(boardId, columnId, contents, user, displayName, userColor, recordAdd)
         .then((cards) => {
           clearDraftAndHideForm();
           highlightNewCards(cards.map(card => card.id));
-          if (recordAction) {
-            const paths = cards.map(card => `boards/${boardId}/columns/${columnId}/cards/${card.id}`);
-            recordAction({
-              description: cards.length === 1 ? 'Card added' : `${cards.length} cards added`,
-              undo: paths.map(path => ({ type: 'remove', path })),
-              redo: cards.map((card, index) => ({ type: 'set', path: paths[index], value: card.data }))
-            });
-          }
         })
         .catch(error => {
+          if (action) {
+            discardAction?.(action);
+          }
           if (error?.message === 'Card content is required') {
             clearDraftAndHideForm();
             showNotification('Empty cards are not allowed');

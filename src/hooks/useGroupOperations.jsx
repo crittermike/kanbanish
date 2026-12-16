@@ -1,7 +1,7 @@
 import { ref, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNotification } from '../context/NotificationContext';
-import { setChildOfExistingNode } from '../utils/cardEdit';
+import { setChildOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { generateId } from '../utils/ids';
 import { toggleReaction } from '../utils/reactionToggle';
@@ -173,7 +173,7 @@ export function useGroupOperations({
     const commentPath = `${parentPath}/${commentChild}`;
 
     try {
-      await remove(ref(database, commentPath));
+      await supersedeChildWrites(commentPath, remove(ref(database, commentPath)));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',

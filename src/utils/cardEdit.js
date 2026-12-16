@@ -48,24 +48,98 @@ export async function patchExistingNode(path, values) {
 // Writes `value` at `childPath` (e.g. `comments/{id}`) inside the node at `path` in one transaction.
 // Rejects without writing anything when that node no longer exists, so a stale comment write, undo
 // or redo never recreates a card or group another participant deleted or moved as a stub.
-export async function setChildOfExistingNode(path, childPath, value) {
-  const keys = childPath.split('/');
-  const result = await runTransaction(ref(database, path), node => {
+export function setChildOfExistingNode(path, childPath, value) {
+  return setChildrenOfExistingNode(path, { [childPath]: value });
+}
+
+// Child writes pending in setChildrenOfExistingNode, by absolute path, so a later local removal of
+// the same child (e.g. deleting a just-added card or comment) stops a retry from writing it back
+const pendingChildWrites = new Map();
+
+// Marks pending child writes at exactly `path` as superseded by `removal`, the promise of this
+// client's remove() of that child (call it right after remove(), before awaiting it). A retry drops
+// such a write only once the removal succeeds; if it fails, the write is kept. Returns `removal`.
+export const supersedeChildWrites = (path, removal) => {
+  pendingChildWrites.get(path)?.forEach(write => {
+    write.removal = removal;
+  });
+  return removal;
+};
+
+// Writes each `{ childPath: value }` entry inside the node at `path` in one transaction, so either
+// all of them land or none do. Rejects without writing anything when that node no longer exists
+// (e.g. new cards for a column another participant deleted), instead of recreating it as a stub.
+// Transactions the SDK cancelled with Error('set') are retried without the entries this client
+// successfully removed meanwhile (resolving without writing when none are left).
+export async function setChildrenOfExistingNode(path, children) {
+  const writes = Object.entries(children).map(([childPath, value]) => ({
+    absolutePath: `${path}/${childPath}`,
+    keys: childPath.split('/'),
+    value,
+    removal: null
+  }));
+  writes.forEach(write => {
+    if (!pendingChildWrites.has(write.absolutePath)) {
+      pendingChildWrites.set(write.absolutePath, new Set());
+    }
+    pendingChildWrites.get(write.absolutePath).add(write);
+  });
+
+  let remaining = writes;
+  const update = node => {
     if (node === null) {
       return null;
     }
     const next = { ...node };
-    let parent = next;
-    keys.slice(0, -1).forEach(key => {
-      const child = parent[key];
-      parent[key] = child && typeof child === 'object' ? { ...child } : {};
-      parent = parent[key];
+    // Each ancestor is copied once per run, not once per entry, so a long pasted list stays linear
+    const copies = new Set([next]);
+    remaining.forEach(({ keys, value }) => {
+      let parent = next;
+      keys.slice(0, -1).forEach(key => {
+        const child = parent[key];
+        if (!copies.has(child)) {
+          parent[key] = child && typeof child === 'object' ? { ...child } : {};
+          copies.add(parent[key]);
+        }
+        parent = parent[key];
+      });
+      parent[keys[keys.length - 1]] = value;
     });
-    parent[keys[keys.length - 1]] = value;
     return next;
-  });
-  if (!result.snapshot.exists()) {
-    throw new Error(NODE_MISSING_MESSAGE);
+  };
+
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await runTransaction(ref(database, path), update);
+        if (!result.snapshot.exists()) {
+          throw new Error(NODE_MISSING_MESSAGE);
+        }
+        return;
+      } catch (error) {
+        if (error?.message !== 'set' || attempt >= MAX_CANCELLED_PATCH_RETRIES) {
+          throw error;
+        }
+        const superseded = remaining.filter(write => write.removal);
+        const outcomes = await Promise.allSettled(superseded.map(write => write.removal));
+        const removed = new Set(superseded.filter((_write, index) => outcomes[index].status === 'fulfilled'));
+        superseded.forEach(write => {
+          write.removal = null;
+        });
+        remaining = remaining.filter(write => !removed.has(write));
+        if (remaining.length === 0) {
+          return;
+        }
+      }
+    }
+  } finally {
+    writes.forEach(write => {
+      const pending = pendingChildWrites.get(write.absolutePath);
+      pending.delete(write);
+      if (pending.size === 0) {
+        pendingChildWrites.delete(write.absolutePath);
+      }
+    });
   }
 }
 
@@ -89,7 +163,8 @@ export async function groupExistingCards(columnPath, groupId, group) {
     const cards = column.cards || {};
     groupedCardIds = (group.cardIds || []).filter(cardId => cards[cardId]);
     if (groupedCardIds.length === 0) {
-      return undefined;
+      // Commit unchanged rather than abort, so a stale cache missing the cards is checked on the server
+      return column;
     }
     const nextCards = { ...cards };
     groupedCardIds.forEach(cardId => {
