@@ -134,3 +134,11 @@ a.error-boundary-btn {
         transform: translateY(0);
     }
 }
+
+.board-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 60vh;
+    color: var(--text-muted);
+}

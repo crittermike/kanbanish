@@ -50,7 +50,6 @@ function findTemplateBySlug(slug) {
 function AppContent() {
   const { notification, handleAction } = useNotification();
   const [activeBoardId, setActiveBoardId] = useState(() => getBoardIdFromUrl());
-  const { addBoard } = useRecentBoards();
 
   // Listen for browser back/forward navigation
   useEffect(() => {
@@ -69,10 +68,7 @@ function AppContent() {
     url.searchParams.delete('template');
     window.history.pushState({}, '', url.toString());
     setActiveBoardId(boardId);
-
-    // Track this board visit in recent boards
-    addBoard({ id: boardId });
-  }, [addBoard]);
+  }, []);
 
   // Leave the board for the dashboard
   const handleGoToDashboard = useCallback(() => {
@@ -195,26 +191,35 @@ function BoardGate({ boardId, onOpenBoard, onGoToDashboard }) {
 
 /**
  * Wrapper that tracks board visits in localStorage once board data loads.
- * A missing or unreadable board shows a message instead, so nothing writes to its ID.
+ * The board mounts only once it is known to exist, so nothing writes to an unchecked ID;
+ * a missing or unreadable board shows a message instead.
  */
 function BoardWithTracking({ onOpenBoard, onGoToDashboard }) {
   const { boardId, boardStatus, boardTitle, columns } = useBoardContext();
   const { addBoard } = useRecentBoards();
-  const unavailable = boardStatus === 'notFound' || boardStatus === 'error';
+  const ready = boardStatus === 'ready';
 
   // Track board visit with metadata when board data loads
   useEffect(() => {
-    if (boardId && boardTitle && columns && !unavailable) {
+    if (ready && boardId && boardTitle && columns) {
       const cardCount = Object.values(columns).reduce(
         (total, col) => total + Object.keys(col.cards || {}).length,
         0
       );
       addBoard({ id: boardId, title: boardTitle, cardCount });
     }
-  }, [boardId, boardTitle, columns, addBoard, unavailable]);
+  }, [ready, boardId, boardTitle, columns, addBoard]);
 
-  if (unavailable) {
+  if (boardStatus === 'notFound' || boardStatus === 'error') {
     return <BoardUnavailable reason={boardStatus} onGoToDashboard={onGoToDashboard} />;
+  }
+
+  if (!ready) {
+    return (
+      <main className="board-loading" aria-busy="true">
+        <p role="status">Loading board…</p>
+      </main>
+    );
   }
 
   return <Board onNavigateToBoard={onOpenBoard} />;

@@ -181,6 +181,19 @@ describe('App Component', () => {
     pushStateSpy.mockRestore();
   });
 
+  test('keeps the board unmounted and untracked until its first snapshot shows it exists', () => {
+    boardContextState.boardId = 'pending-1';
+    boardContextState.boardStatus = 'loading';
+    delete window.location;
+    window.location = { ...originalLocation, search: '?board=pending-1', href: 'http://localhost/?board=pending-1' };
+
+    render(<App />);
+
+    expect(screen.getByText('Loading board…')).toBeInTheDocument();
+    expect(screen.queryByTestId('board')).not.toBeInTheDocument();
+    expect(recentBoardsMock.addBoard).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'pending-1' }));
+  });
+
   test('creates board from template when ?template=lean-coffee and no ?board= param', async () => {
     // Set URL with template param before rendering
     delete window.location;
