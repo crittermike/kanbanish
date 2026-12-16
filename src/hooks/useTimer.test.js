@@ -9,9 +9,11 @@ vi.mock('../utils/firebase', () => ({
   database: {}
 }));
 
+const timerGeneration = vi.hoisted(() => ({ value: 0 }));
 vi.mock('../utils/exclusiveTimer', () => ({
   startExclusiveTimer: vi.fn(() => Promise.resolve()),
-  supersedeTimerStarts: vi.fn()
+  supersedeTimerStarts: vi.fn(() => { timerGeneration.value += 1; }),
+  currentTimerGeneration: vi.fn(() => timerGeneration.value)
 }));
 
 vi.mock('firebase/database', () => ({
@@ -29,6 +31,15 @@ const runTimerTransaction = async (_ref, update) => {
     serverTimer = next;
   }
   return { committed: next !== undefined, snapshot: { exists: () => serverTimer !== null } };
+};
+
+// Like the SDK: the update first runs on this client's cached timer; aborting there never reaches
+// the server, otherwise the server rejects the stale value and the update reruns on the server timer
+const cacheThenServerTransaction = cachedTimer => async (ref, update) => {
+  if (update(cachedTimer === null ? null : { ...cachedTimer }) === undefined) {
+    return { committed: false, snapshot: { exists: () => cachedTimer !== null } };
+  }
+  return runTimerTransaction(ref, update);
 };
 
 const createMockProps = (overrides = {}) => ({
@@ -221,12 +232,60 @@ describe('useTimer', () => {
       expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(590);
     });
 
-    it('writes nothing when the timer is already paused', async () => {
+    it('leaves the timer unchanged when it is already paused', async () => {
       const paused = { duration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
-      serverTimer = paused;
+      serverTimer = { ...paused };
       await pause(runningTimer(50));
 
-      expect(serverTimer).toBe(paused);
+      expect(serverTimer).toEqual(paused);
+    });
+
+    describe('when the cached timer differs from the server', () => {
+      const cachedInputs = {
+        'missing': null,
+        'stale and running': { duration: 300, startedAt: Date.now() - 250 * 1000, isRunning: true, pausedRemaining: null },
+        'already paused': { duration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 }
+      };
+
+      Object.entries(cachedInputs).forEach(([label, cached]) => {
+        it(`pauses the timer someone else restarted when the cache is ${label}`, async () => {
+          serverTimer = runningTimer(10, 600);
+          vi.mocked(runTransaction).mockImplementation(cacheThenServerTransaction(cached));
+          await pause(runningTimer(50));
+
+          expect(serverTimer.duration).toBe(600);
+          expect(serverTimer.isRunning).toBe(false);
+          expect(serverTimer.pausedRemaining).toBeGreaterThan(589);
+          expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(590);
+        });
+
+        it(`does not recreate a timer someone else reset when the cache is ${label}`, async () => {
+          serverTimer = null;
+          vi.mocked(runTransaction).mockImplementation(cacheThenServerTransaction(cached));
+          await pause(runningTimer(50));
+
+          expect(serverTimer).toBe(null);
+        });
+      });
+    });
+
+    it('does not retry a pause cancelled by a later local stop and start', async () => {
+      const props = createMockProps({ timerData: runningTimer(50) });
+      const { result } = renderHook(() => useTimer(props));
+      // The stop and a new start happen before the cancellation of the pending pause arrives
+      vi.mocked(runTransaction).mockImplementationOnce(async () => {
+        result.current.resetTimer();
+        result.current.startTimer(300);
+        serverTimer = runningTimer(0, 300);
+        throw new Error('set');
+      });
+
+      await act(async () => {
+        result.current.pauseTimer();
+      });
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer.isRunning).toBe(true);
     });
 
     it('retries a transaction the SDK cancelled for a local write', async () => {

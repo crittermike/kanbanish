@@ -14,6 +14,10 @@ export const supersedeTimerStarts = boardId => {
   timerGenerations.set(boardId, (timerGenerations.get(boardId) || 0) + 1);
 };
 
+// The board's current timer-action generation; a pending action whose generation is no longer
+// current was superseded by a later local timer action and must not be retried
+export const currentTimerGeneration = boardId => timerGenerations.get(boardId) || 0;
+
 // Sets a running timer and clears every other timer in one transaction on the board node, built
 // from current server state, so concurrent global and column timer starts can't interleave their
 // cleanups and erase each other: whichever commits last wins and the other is cleared. Pass a
@@ -21,7 +25,7 @@ export const supersedeTimerStarts = boardId => {
 // the board or the target column no longer exists, so a stale start never recreates either.
 export async function startExclusiveTimer(boardId, columnId, timer) {
   supersedeTimerStarts(boardId);
-  const generation = timerGenerations.get(boardId);
+  const generation = currentTimerGeneration(boardId);
   const applyStart = board => {
     if (board === null) {
       // Committing null on a missing board is a no-op; if the server has it, it reruns with it
@@ -68,7 +72,7 @@ export async function startExclusiveTimer(boardId, columnId, timer) {
       if (error?.message !== 'set' || attempt >= MAX_CANCELLED_TIMER_RETRIES) {
         throw error;
       }
-      if (timerGenerations.get(boardId) !== generation) {
+      if (currentTimerGeneration(boardId) !== generation) {
         return; // A later timer action on this client replaced this start; don't replay it
       }
     }

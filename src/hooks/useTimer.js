@@ -1,13 +1,16 @@
 import { ref, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
-import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
+import { currentTimerGeneration, startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { database } from '../utils/firebase';
 
 const MAX_CANCELLED_PAUSE_RETRIES = 3;
 
 // Pauses the running global timer from its current server value. Writes nothing when the timer is
-// gone (reset by someone else, or the board was deleted) or already paused.
+// gone (reset by someone else, or the board was deleted) or already paused. Supersedes pending
+// starts and pauses on this board, and is itself not retried once a later timer action supersedes it.
 async function pauseRunningTimer(boardId) {
+  supersedeTimerStarts(boardId);
+  const generation = currentTimerGeneration(boardId);
   const timerRef = ref(database, `boards/${boardId}/timer`);
   const applyPause = timer => {
     if (timer === null) {
@@ -15,7 +18,9 @@ async function pauseRunningTimer(boardId) {
       return null;
     }
     if (!timer.isRunning || typeof timer.startedAt !== 'number') {
-      return undefined;
+      // Already paused here: commit it unchanged rather than abort, since the SDK runs this on the
+      // local cache first and an abort there never reaches a server timer someone restarted
+      return timer;
     }
     const elapsed = (Date.now() - timer.startedAt) / 1000;
     return {
@@ -26,7 +31,8 @@ async function pauseRunningTimer(boardId) {
     };
   };
   // The SDK cancels a pending transaction with Error('set') when this client writes the timer path
-  // (e.g. a reset); retry those, which then see the current timer
+  // or an ancestor; retry those, which then see the current timer, unless a later timer action here
+  // (a reset, start or pause) superseded this pause
   for (let attempt = 0; ; attempt++) {
     try {
       await runTransaction(timerRef, applyPause);
@@ -34,6 +40,9 @@ async function pauseRunningTimer(boardId) {
     } catch (error) {
       if (error?.message !== 'set' || attempt >= MAX_CANCELLED_PAUSE_RETRIES) {
         throw error;
+      }
+      if (currentTimerGeneration(boardId) !== generation) {
+        return;
       }
     }
   }
@@ -82,7 +91,6 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
 
   const pauseTimer = useCallback(() => {
     if (!boardId || !user || !timerData) return;
-    supersedeTimerStarts(boardId);
     pauseRunningTimer(boardId)
       .catch(error => {
         console.error('Error pausing timer:', error);
