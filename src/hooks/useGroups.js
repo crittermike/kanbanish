@@ -1,14 +1,10 @@
-import { ref, set, remove, runTransaction } from 'firebase/database';
+import { ref, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
 import { groupExistingCards, NODE_MISSING_MESSAGE, patchExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
 import { hasCardAddedSince } from '../utils/workflowUtils';
-
-const applyOps = ops => Promise.all(ops.map(op => (op.type === 'set'
-  ? set(ref(database, op.path), op.value)
-  : remove(ref(database, op.path)))));
 
 const MAX_CANCELLED_MOVE_RETRIES = 3;
 
@@ -25,31 +21,22 @@ const withValueAt = (node, [key, ...rest], value) => {
   return copy;
 };
 
-// Moves a card to another column in one transaction on the board's columns, built from their current
-// value: the cached snapshot can miss votes, reactions or comments added by others (or hold this
-// client's pending optimistic votes), and separate writes could recreate a card someone else just
-// deleted or leave it in neither column after a partial failure. The group cardIds updates and the
-// undo/redo ops are derived from the same state as the card. Rejects without writing anything when
-// the card is no longer in the source column.
-const moveCardAcrossColumns = async (base, cardId, sourceColumnId, targetColumnId, targetGroupId) => {
+// Runs `buildMove` (columnsNow, write) => boolean in one transaction on `base`, retrying transactions
+// the SDK cancelled with Error('set') for an overlapping local write. `write(keys, value, previous)`
+// records the change plus its undo/redo op; returning false aborts without writing. Resolves to the
+// undo/redo ops of the committed state (empty, with nothing written, when the current state needs no
+// change), rejects when the move was aborted.
+const runMoveTransaction = async (base, buildMove) => {
   let ops = null;
-  const buildMove = columnsNow => {
+  const update = nodeNow => {
     ops = null;
-    if (columnsNow === null) {
-      // Committing null on missing columns is a no-op; if the server has them, it reruns with them
+    if (nodeNow === null) {
+      // Committing null on a missing node is a no-op; if the server has it, it reruns with it
       return null;
-    }
-    const card = columnsNow[sourceColumnId]?.cards?.[cardId];
-    if (!card) {
-      return undefined; // Abort: the card was deleted or moved
-    }
-    const targetGroup = targetGroupId && columnsNow[targetColumnId]?.groups?.[targetGroupId];
-    if (targetGroupId && !targetGroup) {
-      return undefined; // Abort: the target group was ungrouped, so the card would point at nothing
     }
     const redo = [];
     const undo = [];
-    let next = columnsNow;
+    let next = nodeNow;
     const write = (keys, value, previous) => {
       const path = `${base}/${keys.join('/')}`;
       redo.push(value === null ? { type: 'remove', path } : { type: 'set', path, value });
@@ -58,6 +45,48 @@ const moveCardAcrossColumns = async (base, cardId, sourceColumnId, targetColumnI
         : { type: 'set', path, value: previous });
       next = withValueAt(next, keys, value);
     };
+    if (!buildMove(nodeNow, write)) {
+      return undefined; // Abort
+    }
+    ops = { undo, redo };
+    // A no-op against the current state: abort instead of rewriting the node unchanged
+    return redo.length > 0 ? next : undefined;
+  };
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await runTransaction(ref(database, base), update);
+      if (ops && ops.redo.length === 0) {
+        return ops;
+      }
+      if (!result.committed || !ops) {
+        throw new Error(NODE_MISSING_MESSAGE);
+      }
+      return ops;
+    } catch (error) {
+      if (error?.message !== 'set' || attempt >= MAX_CANCELLED_MOVE_RETRIES) {
+        throw error;
+      }
+    }
+  }
+};
+
+// Moves a card to another column in one transaction on the board's columns, built from their current
+// value: the cached snapshot can miss votes, reactions or comments added by others (or hold this
+// client's pending optimistic votes), and separate writes could recreate a card someone else just
+// deleted or leave it in neither column after a partial failure. The group cardIds updates and the
+// undo/redo ops are derived from the same state as the card. Rejects without writing anything when
+// the card is no longer in the source column.
+const moveCardAcrossColumns = (base, cardId, sourceColumnId, targetColumnId, targetGroupId) =>
+  runMoveTransaction(base, (columnsNow, write) => {
+    const card = columnsNow[sourceColumnId]?.cards?.[cardId];
+    if (!card) {
+      return false; // The card was deleted or moved
+    }
+    const targetGroup = targetGroupId ? columnsNow[targetColumnId]?.groups?.[targetGroupId] : null;
+    if (targetGroupId && !targetGroup) {
+      return false; // The target group was ungrouped, so the card would point at nothing
+    }
 
     const { groupId: sourceGroupId, ...cardWithoutGroup } = card;
     write([sourceColumnId, 'cards', cardId], null, card);
@@ -73,27 +102,41 @@ const moveCardAcrossColumns = async (base, cardId, sourceColumnId, targetColumnI
     if (sourceGroup?.cardIds?.includes(cardId)) {
       write([sourceColumnId, 'groups', sourceGroupId, 'cardIds'], sourceGroup.cardIds.filter(id => id !== cardId), sourceGroup.cardIds);
     }
+    return true;
+  });
 
-    ops = { undo, redo };
-    return next;
-  };
+// Moves a card into or out of a group within its column in one transaction on the column, so the
+// card's groupId and both groups' cardIds come from the current server state: writing cardIds from
+// the cached snapshot drops cards others grouped at the same time (leaving them hidden), and separate
+// writes could recreate a deleted card or ungrouped group. Rejects without writing anything when the
+// card or the target group is gone.
+const moveCardWithinColumn = (columnPath, cardId, targetGroupId) =>
+  runMoveTransaction(columnPath, (columnNow, write) => {
+    const card = columnNow.cards?.[cardId];
+    if (!card) {
+      return false; // The card was deleted or moved
+    }
+    const targetGroup = targetGroupId ? columnNow.groups?.[targetGroupId] : null;
+    if (targetGroupId && !targetGroup) {
+      return false; // The target group was ungrouped
+    }
 
-  // The SDK cancels a pending transaction with Error('set') when this client writes an
-  // overlapping path; retry those instead of failing
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const result = await runTransaction(ref(database, base), buildMove);
-      if (!result.committed || !ops) {
-        throw new Error(NODE_MISSING_MESSAGE);
-      }
-      return ops;
-    } catch (error) {
-      if (error?.message !== 'set' || attempt >= MAX_CANCELLED_MOVE_RETRIES) {
-        throw error;
+    const sourceGroupId = card.groupId || null;
+    if (sourceGroupId !== targetGroupId) {
+      write(['cards', cardId, 'groupId'], targetGroupId, card.groupId);
+    }
+    if (targetGroup) {
+      const currentCardIds = targetGroup.cardIds || [];
+      if (!currentCardIds.includes(cardId)) {
+        write(['groups', targetGroupId, 'cardIds'], [...currentCardIds, cardId], targetGroup.cardIds);
       }
     }
-  }
-};
+    const sourceGroup = sourceGroupId && sourceGroupId !== targetGroupId && columnNow.groups?.[sourceGroupId];
+    if (sourceGroup?.cardIds?.includes(cardId)) {
+      write(['groups', sourceGroupId, 'cardIds'], sourceGroup.cardIds.filter(id => id !== cardId), sourceGroup.cardIds);
+    }
+    return true;
+  });
 
 const MAX_CANCELLED_UNGROUP_RETRIES = 3;
 
@@ -186,44 +229,19 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
     const cardData = columns[sourceColumnId]?.cards?.[cardId];
     if (!cardData) {
       console.error('Card not found');
-      return;
+      // Reject so drop handlers show the move error, as when the transaction finds it gone
+      return Promise.reject(new Error(NODE_MISSING_MESSAGE));
     }
 
     const base = `boards/${boardId}/columns`;
-    const forward = [];
-    const undo = [];
+    const move = sourceColumnId === targetColumnId
+      ? () => moveCardWithinColumn(`${base}/${sourceColumnId}`, cardId, targetGroupId || null)
+      : () => moveCardAcrossColumns(base, cardId, sourceColumnId, targetColumnId, targetGroupId);
 
-    // Queue a cardIds update for a group, remembering its original list for undo
-    const updateGroupCardIds = (columnId, groupId, group, newCardIds) => {
-      const path = `${base}/${columnId}/groups/${groupId}/cardIds`;
-      forward.push({ type: 'set', path, value: newCardIds });
-      undo.push(group.cardIds
-        ? { type: 'set', path, value: group.cardIds }
-        : { type: 'remove', path });
-    };
-
-    const addToTargetGroup = () => {
-      const targetGroup = columns[targetColumnId]?.groups?.[targetGroupId];
-      if (targetGroup) {
-        const currentCardIds = targetGroup.cardIds || [];
-        if (!currentCardIds.includes(cardId)) {
-          updateGroupCardIds(targetColumnId, targetGroupId, targetGroup, [...currentCardIds, cardId]);
-        }
-      }
-    };
-
-    const removeFromSourceGroup = () => {
-      const sourceGroupId = cardData.groupId;
-      const sourceGroup = sourceGroupId && columns[sourceColumnId]?.groups?.[sourceGroupId];
-      if (sourceGroup && sourceGroup.cardIds && sourceGroup.cardIds.includes(cardId)) {
-        updateGroupCardIds(sourceColumnId, sourceGroupId, sourceGroup, sourceGroup.cardIds.filter(id => id !== cardId));
-      }
-    };
-
-    // Issue the writes inside the attempt so each retry re-sends them; resolves to the undo/redo ops
-    const commit = attempt => withRetry(attempt, { operationName: 'Move card' })
+    // The transaction runs inside the attempt so each retry rereads the current state
+    return withRetry(move, { operationName: 'Move card' })
       .then(({ undo: undoOps, redo: redoOps }) => {
-        if (recordAction) {
+        if (recordAction && redoOps.length > 0) {
           recordAction({ description: 'Card moved', undo: undoOps, redo: redoOps });
         }
       })
@@ -231,30 +249,6 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
         console.error('Error moving card:', error);
         throw error; // Re-throw so caller can handle it
       });
-
-    if (sourceColumnId === targetColumnId) {
-      // Moving within the same column (grouping/ungrouping)
-      if ((cardData.groupId || null) === (targetGroupId || null)) {
-        return;
-      }
-
-      const groupIdPath = `${base}/${sourceColumnId}/cards/${cardId}/groupId`;
-      forward.push(targetGroupId
-        ? { type: 'set', path: groupIdPath, value: targetGroupId }
-        : { type: 'remove', path: groupIdPath });
-      undo.push(cardData.groupId
-        ? { type: 'set', path: groupIdPath, value: cardData.groupId }
-        : { type: 'remove', path: groupIdPath });
-
-      if (targetGroupId) {
-        addToTargetGroup();
-      }
-      removeFromSourceGroup();
-    } else {
-      return commit(() => moveCardAcrossColumns(base, cardId, sourceColumnId, targetColumnId, targetGroupId));
-    }
-
-    return commit(() => applyOps(forward).then(() => ({ undo, redo: forward })));
   }, [boardId, user, columns, recordAction]);
 
   // Create a new group with selected cards
