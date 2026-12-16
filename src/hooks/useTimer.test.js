@@ -1,7 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
+import { pendingTimerStart, startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { useTimer } from './useTimer';
 
 // Mock Firebase
@@ -13,7 +13,8 @@ const timerGeneration = vi.hoisted(() => ({ value: 0 }));
 vi.mock('../utils/exclusiveTimer', () => ({
   startExclusiveTimer: vi.fn(() => Promise.resolve()),
   supersedeTimerStarts: vi.fn(() => { timerGeneration.value += 1; }),
-  currentTimerGeneration: vi.fn(() => timerGeneration.value)
+  currentTimerGeneration: vi.fn(() => timerGeneration.value),
+  pendingTimerStart: vi.fn(() => undefined)
 }));
 
 vi.mock('firebase/database', () => ({
@@ -285,6 +286,53 @@ describe('useTimer', () => {
       });
 
       expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer.isRunning).toBe(true);
+    });
+
+    it('waits for a pending local start and saves the new timer paused', async () => {
+      const oldTimer = runningTimer(250);
+      serverTimer = oldTimer;
+      let commitStart;
+      vi.mocked(pendingTimerStart).mockReturnValueOnce(new Promise(resolve => {
+        commitStart = resolve;
+      }));
+      const props = createMockProps({ timerData: runningTimer(0, 600) });
+      const { result } = renderHook(() => useTimer(props));
+
+      await act(async () => {
+        result.current.pauseTimer();
+      });
+      expect(runTransaction).not.toHaveBeenCalled();
+
+      await act(async () => {
+        serverTimer = runningTimer(0, 600);
+        commitStart();
+      });
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer.duration).toBe(600);
+      expect(serverTimer.isRunning).toBe(false);
+      expect(serverTimer.pausedRemaining).toBeGreaterThan(599);
+    });
+
+    it('drops a pause waiting on a pending start once a later local reset supersedes it', async () => {
+      let commitStart;
+      vi.mocked(pendingTimerStart).mockReturnValueOnce(new Promise(resolve => {
+        commitStart = resolve;
+      }));
+      const props = createMockProps({ timerData: runningTimer(0, 600) });
+      const { result } = renderHook(() => useTimer(props));
+
+      await act(async () => {
+        result.current.pauseTimer();
+        result.current.resetTimer();
+      });
+      await act(async () => {
+        serverTimer = runningTimer(0, 300);
+        commitStart();
+      });
+
+      expect(runTransaction).not.toHaveBeenCalled();
       expect(serverTimer.isRunning).toBe(true);
     });
 

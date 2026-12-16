@@ -1,6 +1,11 @@
 import { runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { startExclusiveTimer, supersedeTimerStarts, TIMER_TARGET_MISSING_MESSAGE } from './exclusiveTimer';
+import {
+  pendingTimerStart,
+  startExclusiveTimer,
+  supersedeTimerStarts,
+  TIMER_TARGET_MISSING_MESSAGE
+} from './exclusiveTimer';
 
 vi.mock('./firebase', () => ({
   database: {}
@@ -137,5 +142,20 @@ describe('startExclusiveTimer', () => {
 
     await expect(startExclusiveTimer('board-1', null, globalTimer)).rejects.toThrow('permission_denied');
     expect(runTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes a pending start until it settles, even when it fails', async () => {
+    let fail;
+    vi.mocked(runTransaction).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      fail = reject;
+    }));
+    const start = startExclusiveTimer('board-pending', null, globalTimer);
+    const pending = pendingTimerStart('board-pending');
+    expect(pending).toBeInstanceOf(Promise);
+
+    fail(new Error('Firebase error'));
+    await expect(start).rejects.toThrow('Firebase error');
+    await expect(pending).resolves.toBeUndefined();
+    expect(pendingTimerStart('board-pending')).toBeUndefined();
   });
 });

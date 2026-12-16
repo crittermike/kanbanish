@@ -18,12 +18,31 @@ export const supersedeTimerStarts = boardId => {
 // current was superseded by a later local timer action and must not be retried
 export const currentTimerGeneration = boardId => timerGenerations.get(boardId) || 0;
 
+// The latest timer start on each board that hasn't settled yet, so a pause can wait for it
+const pendingStarts = new Map();
+
+// Settles (never rejects) once the latest pending timer start on this board settles; undefined
+// when none is pending
+export const pendingTimerStart = boardId => pendingStarts.get(boardId);
+
 // Sets a running timer and clears every other timer in one transaction on the board node, built
 // from current server state, so concurrent global and column timer starts can't interleave their
 // cleanups and erase each other: whichever commits last wins and the other is cleared. Pass a
 // columnId for a column timer, or null for the global timer. Rejects without writing anything when
 // the board or the target column no longer exists, so a stale start never recreates either.
-export async function startExclusiveTimer(boardId, columnId, timer) {
+export function startExclusiveTimer(boardId, columnId, timer) {
+  const start = runExclusiveStart(boardId, columnId, timer);
+  const settled = start.then(() => {}, () => {});
+  pendingStarts.set(boardId, settled);
+  settled.then(() => {
+    if (pendingStarts.get(boardId) === settled) {
+      pendingStarts.delete(boardId);
+    }
+  });
+  return start;
+}
+
+async function runExclusiveStart(boardId, columnId, timer) {
   supersedeTimerStarts(boardId);
   const generation = currentTimerGeneration(boardId);
   const applyStart = board => {

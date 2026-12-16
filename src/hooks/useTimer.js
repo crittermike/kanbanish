@@ -1,14 +1,29 @@
 import { ref, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
-import { currentTimerGeneration, startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
+import {
+  currentTimerGeneration,
+  pendingTimerStart,
+  startExclusiveTimer,
+  supersedeTimerStarts
+} from '../utils/exclusiveTimer';
 import { database } from '../utils/firebase';
 
 const MAX_CANCELLED_PAUSE_RETRIES = 3;
 
 // Pauses the running global timer from its current server value. Writes nothing when the timer is
-// gone (reset by someone else, or the board was deleted) or already paused. Supersedes pending
-// starts and pauses on this board, and is itself not retried once a later timer action supersedes it.
+// gone (reset by someone else, or the board was deleted) or already paused. Waits for a pending
+// start on this board first, so a Start then Pause (e.g. offline) saves the new timer paused rather
+// than pausing the old one; is dropped if a later timer action here supersedes it meanwhile.
+// Then supersedes pending pauses on this board, and is not retried once a later action supersedes it.
 async function pauseRunningTimer(boardId) {
+  const pendingStart = pendingTimerStart(boardId);
+  if (pendingStart) {
+    const requested = currentTimerGeneration(boardId);
+    await pendingStart;
+    if (currentTimerGeneration(boardId) !== requested) {
+      return;
+    }
+  }
   supersedeTimerStarts(boardId);
   const generation = currentTimerGeneration(boardId);
   const timerRef = ref(database, `boards/${boardId}/timer`);
