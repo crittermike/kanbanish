@@ -10,12 +10,15 @@ import { database } from '../utils/firebase';
 
 const MAX_CANCELLED_PAUSE_RETRIES = 3;
 
-// Pauses the running global timer from its current server value. Writes nothing when the timer is
-// gone (reset by someone else, or the board was deleted) or already paused. Waits for a pending
+// Pauses the running global timer from its current server value, as of when the pause was requested.
+// Writes nothing when the timer is gone (reset by someone else, or the board was deleted); commits an
+// already-paused timer unchanged, so Firebase checks it against the server timer. Waits for a pending
 // start on this board first, so a Start then Pause (e.g. offline) saves the new timer paused rather
 // than pausing the old one; is dropped if a later timer action here supersedes it meanwhile.
 // Then supersedes pending pauses on this board, and is not retried once a later action supersedes it.
 async function pauseRunningTimer(boardId) {
+  // Taken now, so waiting for a pending start or a retry doesn't eat into the remaining time
+  const pausedAt = Date.now();
   const pendingStart = pendingTimerStart(boardId);
   if (pendingStart) {
     const requested = currentTimerGeneration(boardId);
@@ -37,11 +40,12 @@ async function pauseRunningTimer(boardId) {
       // local cache first and an abort there never reaches a server timer someone restarted
       return timer;
     }
-    const elapsed = (Date.now() - timer.startedAt) / 1000;
+    const duration = timer.duration || 0;
+    const elapsed = Math.max(0, (pausedAt - timer.startedAt) / 1000);
     return {
       ...timer,
       isRunning: false,
-      pausedRemaining: Math.max(0, (timer.duration || 0) - elapsed),
+      pausedRemaining: Math.max(0, duration - elapsed),
       startedAt: null
     };
   };

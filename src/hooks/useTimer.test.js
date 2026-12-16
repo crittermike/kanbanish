@@ -315,6 +315,35 @@ describe('useTimer', () => {
       expect(serverTimer.pausedRemaining).toBeGreaterThan(599);
     });
 
+    it('counts the remaining time from the pause request, not a delayed start acknowledgement', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(1_000_000);
+        const startedAt = Date.now() - 10_000;
+        let commitStart;
+        vi.mocked(pendingTimerStart).mockReturnValueOnce(new Promise(resolve => {
+          commitStart = resolve;
+        }));
+        const props = createMockProps({ timerData: { ...runningTimer(0, 300), startedAt } });
+        const { result } = renderHook(() => useTimer(props));
+
+        await act(async () => {
+          result.current.pauseTimer();
+        });
+        vi.setSystemTime(1_000_000 + 360_000);
+        await act(async () => {
+          serverTimer = { ...runningTimer(0, 300), startedAt };
+          commitStart();
+        });
+
+        expect(serverTimer.isRunning).toBe(false);
+        expect(serverTimer.duration).toBe(300);
+        expect(serverTimer.pausedRemaining).toBe(290);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('drops a pause waiting on a pending start once a later local reset supersedes it', async () => {
       let commitStart;
       vi.mocked(pendingTimerStart).mockReturnValueOnce(new Promise(resolve => {
