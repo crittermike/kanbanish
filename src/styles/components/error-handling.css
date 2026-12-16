@@ -82,6 +82,11 @@
     border: 1px solid transparent;
 }
 
+a.error-boundary-btn {
+    display: inline-block;
+    text-decoration: none;
+}
+
 .error-boundary-btn-primary {
     background-color: var(--accent);
     color: var(--text-on-accent);

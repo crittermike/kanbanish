@@ -32,4 +32,15 @@ test.describe('Dashboard', () => {
     await expect(page).toHaveURL(/[?&]board=[^&]+/);
     await expect(page.locator('.column-title')).toHaveText([/^Topics/, /^Discussing/, /^Done/]);
   });
+
+  test('shows a not-found message for a board link with no board, and leads back to the dashboard', async ({ page }) => {
+    await page.goto('/?board=no-such-board-e2e');
+
+    await expect(page.getByRole('heading', { name: "This board doesn't exist" })).toBeVisible();
+    await expect(page.locator('.column')).toHaveCount(0);
+
+    await page.getByRole('link', { name: 'Go to your boards' }).click();
+    await expect(page.getByRole('heading', { name: 'Kanbanish' })).toBeVisible();
+    await expect(page).not.toHaveURL(/[?&]board=/);
+  });
 });

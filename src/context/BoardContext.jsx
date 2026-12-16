@@ -47,6 +47,8 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const titleActionsRef = useRef([]);
   const saveBoardTitleRef = useRef(null);
   const [columns, setColumns] = useState({});
+  // 'loading' until the first snapshot, then 'ready', 'notFound' (no board at this ID) or 'error'
+  const [boardStatus, setBoardStatus] = useState('loading');
   const [sortByVotes, setSortByVotesState] = useState(false);
   const [votingEnabled, setVotingEnabled] = useState(false);
   const [downvotingEnabled, setDownvotingEnabled] = useState(true); // Default to enabled
@@ -95,6 +97,11 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const [backgroundId, setBackgroundId] = useState('none');
   const [customBackgroundCss, setCustomBackgroundCss] = useState('');
   const [customBackgroundSizeState, setCustomBackgroundSizeState] = useState('cover');
+  // Notification hook (from NotificationContext, which wraps BoardProvider)
+  const { showNotification } = useNotification();
+  const showNotificationRef = useRef(showNotification);
+  showNotificationRef.current = showNotification;
+
   // Firebase authentication
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged(user => {
@@ -152,122 +159,134 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       dbTitleRef.current = undefined;
       queuedTitleRef.current = null;
       titleActionsRef.current = [];
+      setBoardStatus('loading');
 
       // Listen for changes to the board
       onValue(newBoardRef, snapshot => {
         const boardData = snapshot.val();
-        if (boardData) {
-          const title = typeof boardData.title === 'string' ? boardData.title : null;
-          dbTitleRef.current = title;
-          const queuedTitle = queuedTitleRef.current;
-          if (queuedTitle !== null) {
-            queuedTitleRef.current = null;
-            saveBoardTitleRef.current?.(queuedTitle);
-          } else if (title !== null) {
-            setBoardTitle(title);
-          }
-          setColumns(boardData.columns || {});
-          setDiscussedMarks(boardData.discussedItems || {});
+        // Presence and typing markers alone don't make a board (a visit used to write them)
+        const boardExists = !!boardData && Object.keys(boardData)
+          .some(key => key !== 'presence' && key !== 'cardCreationActivity');
+        if (!boardExists) {
+          queuedTitleRef.current = null;
+          setBoardStatus('notFound');
+          return;
+        }
+        setBoardStatus('ready');
+        const title = typeof boardData.title === 'string' ? boardData.title : null;
+        dbTitleRef.current = title;
+        const queuedTitle = queuedTitleRef.current;
+        if (queuedTitle !== null) {
+          queuedTitleRef.current = null;
+          saveBoardTitleRef.current?.(queuedTitle);
+        } else if (title !== null) {
+          setBoardTitle(title);
+        }
+        setColumns(boardData.columns || {});
+        setDiscussedMarks(boardData.discussedItems || {});
 
-          // Set board owner
-          if (boardData.owner) {
-            setBoardOwner(boardData.owner);
-          }
+        // Set board owner
+        if (boardData.owner) {
+          setBoardOwner(boardData.owner);
+        }
 
-          // Set voting preferences if available, otherwise use defaults
-          if (boardData.settings) {
-            if (boardData.settings.votingEnabled !== undefined) {
-              setVotingEnabled(boardData.settings.votingEnabled);
+        // Set voting preferences if available, otherwise use defaults
+        if (boardData.settings) {
+          if (boardData.settings.votingEnabled !== undefined) {
+            setVotingEnabled(boardData.settings.votingEnabled);
+          }
+          if (boardData.settings.downvotingEnabled !== undefined) {
+            setDownvotingEnabled(boardData.settings.downvotingEnabled);
+          }
+          if (boardData.settings.multipleVotesAllowed !== undefined) {
+            setMultipleVotesAllowed(boardData.settings.multipleVotesAllowed);
+          }
+          if (boardData.settings.votesPerUser !== undefined) {
+            setVotesPerUser(boardData.settings.votesPerUser);
+          }
+          if (boardData.settings.sortByVotes !== undefined) {
+            setSortByVotesState(boardData.settings.sortByVotes);
+          }
+          if (boardData.settings.retrospectiveMode !== undefined) {
+            setRetrospectiveMode(boardData.settings.retrospectiveMode);
+          }
+          if (boardData.settings.workflowPhase !== undefined) {
+            setWorkflowPhase(boardData.settings.workflowPhase);
+            // Capture initial workflow phase on first load
+            if (initialWorkflowPhaseRef.current === null) {
+              initialWorkflowPhaseRef.current = boardData.settings.workflowPhase;
+              setInitialWorkflowPhase(boardData.settings.workflowPhase);
             }
-            if (boardData.settings.downvotingEnabled !== undefined) {
-              setDownvotingEnabled(boardData.settings.downvotingEnabled);
-            }
-            if (boardData.settings.multipleVotesAllowed !== undefined) {
-              setMultipleVotesAllowed(boardData.settings.multipleVotesAllowed);
-            }
-            if (boardData.settings.votesPerUser !== undefined) {
-              setVotesPerUser(boardData.settings.votesPerUser);
-            }
-            if (boardData.settings.sortByVotes !== undefined) {
-              setSortByVotesState(boardData.settings.sortByVotes);
-            }
-            if (boardData.settings.retrospectiveMode !== undefined) {
-              setRetrospectiveMode(boardData.settings.retrospectiveMode);
-            }
-            if (boardData.settings.workflowPhase !== undefined) {
-              setWorkflowPhase(boardData.settings.workflowPhase);
-              // Capture initial workflow phase on first load
-              if (initialWorkflowPhaseRef.current === null) {
-                initialWorkflowPhaseRef.current = boardData.settings.workflowPhase;
-                setInitialWorkflowPhase(boardData.settings.workflowPhase);
-              }
-            }
-            if (boardData.settings.resultsViewIndex !== undefined) {
-              setResultsViewIndex(boardData.settings.resultsViewIndex);
-            }
-            if (boardData.settings.showDisplayNames !== undefined) {
-              setShowDisplayNames(boardData.settings.showDisplayNames);
-            }
-            setDetailNavigationHintsDismissed(!!boardData.settings.detailNavigationHintsDismissed);
-            setFlowStartedAt(boardData.settings.flowStartedAt ?? null);
-            if (boardData.settings.backgroundId !== undefined) {
-              setBackgroundId(boardData.settings.backgroundId);
-            }
-            if (boardData.settings.customBackgroundCss !== undefined) {
-              setCustomBackgroundCss(boardData.settings.customBackgroundCss);
-            }
-            if (boardData.settings.customBackgroundSize !== undefined) {
-              setCustomBackgroundSizeState(boardData.settings.customBackgroundSize);
-            }
+          }
+          if (boardData.settings.resultsViewIndex !== undefined) {
+            setResultsViewIndex(boardData.settings.resultsViewIndex);
+          }
+          if (boardData.settings.showDisplayNames !== undefined) {
+            setShowDisplayNames(boardData.settings.showDisplayNames);
+          }
+          setDetailNavigationHintsDismissed(!!boardData.settings.detailNavigationHintsDismissed);
+          setFlowStartedAt(boardData.settings.flowStartedAt ?? null);
+          if (boardData.settings.backgroundId !== undefined) {
+            setBackgroundId(boardData.settings.backgroundId);
+          }
+          if (boardData.settings.customBackgroundCss !== undefined) {
+            setCustomBackgroundCss(boardData.settings.customBackgroundCss);
+          }
+          if (boardData.settings.customBackgroundSize !== undefined) {
+            setCustomBackgroundSizeState(boardData.settings.customBackgroundSize);
+          }
+        } else {
+          setDetailNavigationHintsDismissed(false);
+          setFlowStartedAt(null);
+        }
+
+        // Load global timer data
+        if (boardData.timer) {
+          setTimerData(boardData.timer);
+        } else {
+          setTimerData(null);
+        }
+
+
+        // Load poll data
+        if (boardData.poll) {
+          setPollVotes(boardData.poll.votes || {});
+          if (user && boardData.poll.votes && boardData.poll.votes[user.uid]) {
+            setUserPollVote(boardData.poll.votes[user.uid]);
           } else {
-            setDetailNavigationHintsDismissed(false);
-            setFlowStartedAt(null);
-          }
-
-          // Load global timer data
-          if (boardData.timer) {
-            setTimerData(boardData.timer);
-          } else {
-            setTimerData(null);
-          }
-
-
-          // Load poll data
-          if (boardData.poll) {
-            setPollVotes(boardData.poll.votes || {});
-            if (user && boardData.poll.votes && boardData.poll.votes[user.uid]) {
-              setUserPollVote(boardData.poll.votes[user.uid]);
-            } else {
-              setUserPollVote(null);
-            }
-          } else {
-            setPollVotes({});
             setUserPollVote(null);
           }
+        } else {
+          setPollVotes({});
+          setUserPollVote(null);
+        }
 
-          // Load health check data
-          if (boardData.healthCheck) {
-            setHealthCheckVotes(boardData.healthCheck.votes || {});
-            if (user) {
-              const userVotes = {};
-              Object.entries(boardData.healthCheck.votes || {}).forEach(([questionId, questionVotes]) => {
-                if (questionVotes[user.uid] !== undefined) {
-                  userVotes[questionId] = questionVotes[user.uid];
-                }
-              });
-              setUserHealthCheckVotes(userVotes);
-            } else {
-              setUserHealthCheckVotes({});
-            }
+        // Load health check data
+        if (boardData.healthCheck) {
+          setHealthCheckVotes(boardData.healthCheck.votes || {});
+          if (user) {
+            const userVotes = {};
+            Object.entries(boardData.healthCheck.votes || {}).forEach(([questionId, questionVotes]) => {
+              if (questionVotes[user.uid] !== undefined) {
+                userVotes[questionId] = questionVotes[user.uid];
+              }
+            });
+            setUserHealthCheckVotes(userVotes);
           } else {
-            setHealthCheckVotes({});
             setUserHealthCheckVotes({});
           }
-
-          // Load board series pointers
-          setPreviousBoardId(boardData.previousBoardId || null);
-          setNextBoardId(boardData.nextBoardId || null);
+        } else {
+          setHealthCheckVotes({});
+          setUserHealthCheckVotes({});
         }
+
+        // Load board series pointers
+        setPreviousBoardId(boardData.previousBoardId || null);
+        setNextBoardId(boardData.nextBoardId || null);
+      }, error => {
+        console.error('Error loading board:', error);
+        setBoardStatus('error');
+        showNotificationRef.current('Could not load this board');
       });
 
       return () => {
@@ -285,10 +304,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     stopCardCreation,
     getUsersAddingCardsInColumn,
     getAllUsersAddingCards
-  } = usePresence({ boardId, user, displayName, userColor });
-
-  // Notification hook (from NotificationContext, which wraps BoardProvider)
-  const { showNotification } = useNotification();
+  } = usePresence({ boardId, user, displayName, userColor, enabled: boardStatus === 'ready' });
 
   // Update display name and color (persists to user prefs)
   const updateDisplayName = useCallback((newName) => {
@@ -592,7 +608,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     };
 
     return {
-    user, boardId, setBoardId, boardTitle, setBoardTitle, columns,
+    user, boardId, setBoardId, boardStatus, boardTitle, setBoardTitle, columns,
     updateBoardTitle, sortByVotes, setSortByVotes, votingEnabled,
     setVotingEnabled, updateVotingEnabled, downvotingEnabled,
     setDownvotingEnabled, updateDownvotingEnabled, multipleVotesAllowed,
@@ -667,7 +683,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       setBoardBackground, setCustomBackground, setCustomBackgroundSize, clearBackground
   };
   }, [
-    user, boardId, setBoardId, boardTitle, setBoardTitle, columns,
+    user, boardId, setBoardId, boardStatus, boardTitle, setBoardTitle, columns,
     sortByVotes, setSortByVotes, votingEnabled,
     setVotingEnabled, updateVotingEnabled, downvotingEnabled,
     setDownvotingEnabled, updateDownvotingEnabled, multipleVotesAllowed,
