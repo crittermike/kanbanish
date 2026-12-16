@@ -1,6 +1,7 @@
-import { ref, set } from 'firebase/database';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ref, runTransaction, set } from 'firebase/database';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { addColumn, addCard, addCards, addCardsWithData, createBoardFromTemplate } from './boardUtils';
+import { generateId } from './ids';
 import { parseUrlSettings } from './urlSettings';
 // Mock Firebase
 vi.mock('./firebase', () => ({ database: {} }));
@@ -8,12 +9,17 @@ vi.mock('./firebase', () => ({ database: {} }));
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
   set: vi.fn(() => Promise.resolve()),
-  remove: vi.fn(() => Promise.resolve())
+  remove: vi.fn(() => Promise.resolve()),
+  runTransaction: vi.fn()
 }));
 
 vi.mock('./ids', () => ({
   generateId: vi.fn(() => 'mock-id-123')
 }));
+
+// Server state of the column the card-add transaction runs on (null = deleted)
+let serverColumn;
+const serverCards = () => Object.values(serverColumn?.cards || {});
 
 vi.mock('./urlSettings', () => ({
   parseUrlSettings: vi.fn(() => ({ boardSettings: {} }))
@@ -69,14 +75,22 @@ describe('addColumn', () => {
 describe('addCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    serverColumn = { title: 'Went well', cards: { existing: { content: 'Old card' } } };
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverColumn = update(serverColumn);
+      return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+    });
   });
 
-  it('calls set() with correct path and data structure', async () => {
+  it('writes the card into the existing column in one transaction', async () => {
     const user = { uid: 'user-1' };
     await addCard('board-1', 'col-1', 'My card', user);
 
-    expect(ref).toHaveBeenCalledWith({}, 'boards/board-1/columns/col-1/cards/mock-id-123');
-    expect(set).toHaveBeenCalledWith('mock-ref', expect.objectContaining({
+    expect(ref).toHaveBeenCalledWith({}, 'boards/board-1/columns/col-1');
+    expect(set).not.toHaveBeenCalled();
+    expect(serverColumn.title).toBe('Went well');
+    expect(serverColumn.cards.existing).toEqual({ content: 'Old card' });
+    expect(serverColumn.cards['mock-id-123']).toEqual(expect.objectContaining({
       content: 'My card',
       votes: 0,
       created: expect.any(Number),
@@ -87,8 +101,7 @@ describe('addCard', () => {
   it('trims whitespace from content', async () => {
     await addCard('board-1', 'col-1', '  trimmed  ', { uid: 'u1' });
 
-    const cardData = set.mock.calls[0][1];
-    expect(cardData.content).toBe('trimmed');
+    expect(serverColumn.cards['mock-id-123'].content).toBe('trimmed');
   });
 
   it('rejects when boardId is falsy', async () => {
@@ -110,43 +123,83 @@ describe('addCard', () => {
   it('handles null user (createdBy: null)', async () => {
     await addCard('board-1', 'col-1', 'No user card');
 
-    const cardData = set.mock.calls[0][1];
-    expect(cardData.createdBy).toBeNull();
+    expect(serverColumn.cards['mock-id-123'].createdBy).toBeNull();
   });
 
   it('returns cardId on success', async () => {
     const result = await addCard('board-1', 'col-1', 'test', { uid: 'u1' });
     expect(result).toBe('mock-id-123');
   });
+
+  it('rejects without recreating a column someone else deleted', async () => {
+    serverColumn = null;
+
+    await expect(addCard('board-1', 'col-1', 'Too late', { uid: 'u1' })).rejects.toThrow();
+
+    expect(serverColumn).toBeNull();
+    expect(set).not.toHaveBeenCalled();
+  });
 });
 
 describe('addCards', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    let nextId = 0;
+    vi.mocked(generateId).mockImplementation(() => `id-${++nextId}`);
+    serverColumn = { title: 'Ideas' };
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverColumn = update(serverColumn);
+      return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+    });
+  });
+
+  afterEach(() => {
+    vi.mocked(generateId).mockImplementation(() => 'mock-id-123');
   });
 
   it('writes one card per item, with earlier items newer so they sort first', async () => {
     await addCards('board-1', 'col-1', ['First', 'Second', 'Third'], { uid: 'u1' });
 
-    const cards = set.mock.calls.map(([, data]) => data);
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+    const cards = serverCards();
     expect(cards.map(card => card.content)).toEqual(['First', 'Second', 'Third']);
     expect(cards.every(card => card.createdBy === 'u1')).toBe(true);
     expect(cards[0].created).toBeGreaterThan(cards[1].created);
     expect(cards[1].created).toBeGreaterThan(cards[2].created);
+  });
+
+  it('writes none of a pasted list when the column was deleted', async () => {
+    serverColumn = null;
+
+    await expect(addCards('board-1', 'col-1', ['One', 'Two'], { uid: 'u1' })).rejects.toThrow();
+
+    expect(serverColumn).toBeNull();
+    expect(set).not.toHaveBeenCalled();
   });
 });
 
 describe('addCardsWithData', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    let nextId = 0;
+    vi.mocked(generateId).mockImplementation(() => `id-${++nextId}`);
+    serverColumn = { title: 'Ideas' };
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverColumn = update(serverColumn);
+      return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+    });
+  });
+
+  afterEach(() => {
+    vi.mocked(generateId).mockImplementation(() => 'mock-id-123');
   });
 
   it('resolves with each new card ID and the exact data written', async () => {
     const cards = await addCardsWithData('board-1', 'col-1', ['  One ', 'Two'], { uid: 'u1' }, 'Ann', '#fff');
 
     expect(cards).toHaveLength(2);
-    expect(cards.map(card => card.data)).toEqual(set.mock.calls.map(([, data]) => data));
-    expect(cards[0]).toEqual({ id: expect.any(String), data: expect.objectContaining({ content: 'One', createdBy: 'u1', displayName: 'Ann' }) });
+    expect(cards.map(card => [card.id, card.data])).toEqual(Object.entries(serverColumn.cards));
+    expect(cards[0]).toEqual({ id: 'id-1', data: expect.objectContaining({ content: 'One', createdBy: 'u1', displayName: 'Ann' }) });
   });
 });
 

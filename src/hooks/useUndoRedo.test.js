@@ -648,6 +648,36 @@ describe('useUndoRedo', () => {
     });
   });
 
+  test('redo of "Card added" does not recreate a column someone else deleted', async () => {
+    let serverColumn = null;
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverColumn = update(serverColumn);
+      return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+    });
+    const showNotification = vi.fn();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+    act(() => {
+      result.current.recordAction({
+        description: 'Card added',
+        undo: [{ type: 'remove', path: 'boards/board-1/columns/col-1/cards/card-1' }],
+        redo: [{ type: 'setChild', path: 'boards/board-1/columns/col-1', child: 'cards/card-1', value: { content: 'Idea' } }]
+      });
+    });
+    await act(async () => {
+      await result.current.undo();
+    });
+
+    await act(async () => {
+      await result.current.redo();
+    });
+
+    expect(serverColumn).toBeNull();
+    expect(set).not.toHaveBeenCalled();
+    expect(showNotification).toHaveBeenCalledWith('Redo failed');
+    expect(result.current.futureCount).toBe(1);
+  });
+
   test('remove operations are executed correctly', async () => {
     const showNotification = vi.fn();
     const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));

@@ -454,8 +454,9 @@ const mockProps = {
         description: 'Card added',
         undo: [{ type: 'remove', path: cardPath('new-1') }],
         redo: [{
-          type: 'set',
-          path: cardPath('new-1'),
+          type: 'setChild',
+          path: 'boards/board1/columns/col1',
+          child: 'cards/new-1',
           value: { content: 'New idea', votes: 0, created: 5000, createdBy: 'user1' }
         }]
       });
@@ -472,10 +473,10 @@ const mockProps = {
       const action = recordAction.mock.calls[0][0];
       expect(action.description).toBe('3 cards added');
       expect(action.undo).toEqual(['new-1', 'new-2', 'new-3'].map(id => ({ type: 'remove', path: cardPath(id) })));
-      expect(action.redo.map(op => [op.type, op.path, op.value.content])).toEqual([
-        ['set', cardPath('new-1'), 'One'],
-        ['set', cardPath('new-2'), 'Two'],
-        ['set', cardPath('new-3'), 'Three']
+      expect(action.redo.map(op => [op.type, op.path, op.child, op.value.content])).toEqual([
+        ['setChild', 'boards/board1/columns/col1', 'cards/new-1', 'One'],
+        ['setChild', 'boards/board1/columns/col1', 'cards/new-2', 'Two'],
+        ['setChild', 'boards/board1/columns/col1', 'cards/new-3', 'Three']
       ]);
     });
 

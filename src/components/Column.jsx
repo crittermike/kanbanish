@@ -295,11 +295,12 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
           clearDraftAndHideForm();
           highlightNewCards(cards.map(card => card.id));
           if (recordAction) {
-            const paths = cards.map(card => `boards/${boardId}/columns/${columnId}/cards/${card.id}`);
+            const columnPath = `boards/${boardId}/columns/${columnId}`;
             recordAction({
               description: cards.length === 1 ? 'Card added' : `${cards.length} cards added`,
-              undo: paths.map(path => ({ type: 'remove', path })),
-              redo: cards.map((card, index) => ({ type: 'set', path: paths[index], value: card.data }))
+              undo: cards.map(card => ({ type: 'remove', path: `${columnPath}/cards/${card.id}` })),
+              // setChild fails instead of recreating the column if someone deleted it meanwhile
+              redo: cards.map(card => ({ type: 'setChild', path: columnPath, child: `cards/${card.id}`, value: card.data }))
             });
           }
         })

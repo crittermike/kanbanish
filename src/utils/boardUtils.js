@@ -1,5 +1,6 @@
 import { ref, set } from 'firebase/database';
 import { formatBoardDate } from './boardTitle';
+import { setChildrenOfExistingNode } from './cardEdit';
 import { database } from './firebase';
 import { generateId } from './ids';
 import { parseUrlSettings } from './urlSettings';
@@ -93,12 +94,11 @@ export function addCardsWithData(boardId, columnId, contents, user = null, displ
     id: generateId(),
     data: buildCardData(content, now - index, user, displayName, userColor)
   }));
-  const writes = cards.map(card => set(
-    ref(database, `boards/${boardId}/columns/${columnId}/cards/${card.id}`),
-    card.data
-  ));
+  // One transaction on the column: if someone deleted it, nothing is written and the add rejects,
+  // instead of a plain set() recreating it as an untitled column holding just these cards
+  const children = Object.fromEntries(cards.map(card => [`cards/${card.id}`, card.data]));
 
-  return Promise.all(writes).then(() => cards);
+  return setChildrenOfExistingNode(`boards/${boardId}/columns/${columnId}`, children).then(() => cards);
 }
 
 function buildCardData(content, created, user, displayName, userColor) {

@@ -48,20 +48,29 @@ export async function patchExistingNode(path, values) {
 // Writes `value` at `childPath` (e.g. `comments/{id}`) inside the node at `path` in one transaction.
 // Rejects without writing anything when that node no longer exists, so a stale comment write, undo
 // or redo never recreates a card or group another participant deleted or moved as a stub.
-export async function setChildOfExistingNode(path, childPath, value) {
-  const keys = childPath.split('/');
-  const result = await runTransaction(ref(database, path), node => {
+export function setChildOfExistingNode(path, childPath, value) {
+  return setChildrenOfExistingNode(path, { [childPath]: value });
+}
+
+// Writes each `{ childPath: value }` entry inside the node at `path` in one transaction, so either
+// all of them land or none do. Rejects without writing anything when that node no longer exists
+// (e.g. new cards for a column another participant deleted), instead of recreating it as a stub.
+export async function setChildrenOfExistingNode(path, children) {
+  const entries = Object.entries(children).map(([childPath, value]) => [childPath.split('/'), value]);
+  const result = await runCancellableTransaction(ref(database, path), node => {
     if (node === null) {
       return null;
     }
     const next = { ...node };
-    let parent = next;
-    keys.slice(0, -1).forEach(key => {
-      const child = parent[key];
-      parent[key] = child && typeof child === 'object' ? { ...child } : {};
-      parent = parent[key];
+    entries.forEach(([keys, value]) => {
+      let parent = next;
+      keys.slice(0, -1).forEach(key => {
+        const child = parent[key];
+        parent[key] = child && typeof child === 'object' ? { ...child } : {};
+        parent = parent[key];
+      });
+      parent[keys[keys.length - 1]] = value;
     });
-    parent[keys[keys.length - 1]] = value;
     return next;
   });
   if (!result.snapshot.exists()) {
