@@ -75,9 +75,11 @@ export function addCards(boardId, columnId, contents, user = null, displayName =
  * Same as addCards, but resolves with the written card data too, so callers
  * can record undo/redo operations for the new cards.
  *
+ * @param {Function} [onCards] - Called synchronously with the new cards just before they are
+ *   written, so a caller can record history in the order the add happened, before a retry
  * @returns {Promise<{id: string, data: object}[]>} - The new cards, in the same order as contents
  */
-export function addCardsWithData(boardId, columnId, contents, user = null, displayName = '', userColor = '') {
+export function addCardsWithData(boardId, columnId, contents, user = null, displayName = '', userColor = '', onCards = null) {
   if (!boardId) {
     return Promise.reject(new Error('Board ID is required'));
   }
@@ -97,6 +99,7 @@ export function addCardsWithData(boardId, columnId, contents, user = null, displ
   // One transaction on the column: if someone deleted it, nothing is written and the add rejects,
   // instead of a plain set() recreating it as an untitled column holding just these cards
   const children = Object.fromEntries(cards.map(card => [`cards/${card.id}`, card.data]));
+  onCards?.(cards);
 
   return setChildrenOfExistingNode(`boards/${boardId}/columns/${columnId}`, children).then(() => cards);
 }

@@ -56,12 +56,14 @@ vi.mock('../hooks/useOnClickOutside', () => ({
 
 // Mock utils
 vi.mock('../utils/boardUtils', () => ({
-  addCardsWithData: vi.fn((_boardId, _columnId, contents, user) => Promise.resolve(
-    contents.map((content, index) => ({
+  addCardsWithData: vi.fn((_boardId, _columnId, contents, user, _name, _color, onCards) => {
+    const cards = contents.map((content, index) => ({
       id: `new-${index + 1}`,
       data: { content: content.trim(), votes: 0, created: 5000 - index, createdBy: user.uid }
-    }))
-  ))
+    }));
+    onCards?.(cards);
+    return Promise.resolve(cards);
+  })
 }));
 
 vi.mock('firebase/database', () => ({
@@ -379,7 +381,7 @@ const mockProps = {
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add 3 cards' })));
 
       expect(addCardsWithData).toHaveBeenCalledTimes(1);
-      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['One', 'Two', 'Three'], { uid: 'user1' }, undefined, undefined);
+      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['One', 'Two', 'Three'], { uid: 'user1' }, undefined, undefined, expect.any(Function));
     });
 
     test('"Add as 1" keeps a multi-line paste as a single card', async () => {
@@ -389,7 +391,7 @@ const mockProps = {
       await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Add as 1' })));
 
       expect(addCardsWithData).toHaveBeenCalledTimes(1);
-      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['One\nTwo'], { uid: 'user1' }, undefined, undefined);
+      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['One\nTwo'], { uid: 'user1' }, undefined, undefined, expect.any(Function));
     });
 
     test.each([
@@ -424,7 +426,7 @@ const mockProps = {
       expect(screen.queryByRole('button', { name: 'Add as 1' })).not.toBeInTheDocument();
       await act(async () => fireEvent.keyDown(textarea, { key: 'Enter' }));
 
-      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['Just one'], { uid: 'user1' }, undefined, undefined);
+      expect(addCardsWithData).toHaveBeenCalledWith('board1', 'col1', ['Just one'], { uid: 'user1' }, undefined, undefined, expect.any(Function));
     });
   });
 
@@ -491,6 +493,49 @@ const mockProps = {
 
       expect(mockShowNotification).toHaveBeenCalledWith('Error adding card');
       expect(recordAction).not.toHaveBeenCalled();
+      expect(screen.getByPlaceholderText('Enter card content...')).toHaveValue('Will fail');
+      consoleError.mockRestore();
+    });
+
+    test('records the add before its write settles, so a delete during a retry stays later in history', async () => {
+      const recordAction = vi.fn();
+      const discardAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction, discardAction });
+      let finishAdd;
+      addCardsWithData.mockImplementationOnce((_b, _c, contents, user, _n, _col, onCards) => {
+        const cards = contents.map((content, index) => ({ id: `new-${index + 1}`, data: { content, createdBy: user.uid } }));
+        onCards(cards);
+        return new Promise(resolve => {
+          finishAdd = () => resolve(cards);
+        });
+      });
+      render(<Column {...mockProps} />);
+
+      await typeAndSave('One\nTwo', { paste: true, button: 'Add 2 cards' });
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      expect(recordAction.mock.calls[0][0].description).toBe('2 cards added');
+
+      await act(async () => finishAdd());
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      expect(discardAction).not.toHaveBeenCalled();
+    });
+
+    test('discards the recorded add when its write fails', async () => {
+      const recordAction = vi.fn();
+      const discardAction = vi.fn();
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction, discardAction });
+      addCardsWithData.mockImplementationOnce((_b, _c, contents, user, _n, _col, onCards) => {
+        onCards([{ id: 'new-1', data: { content: contents[0], createdBy: user.uid } }]);
+        return Promise.reject(new Error('This column no longer exists'));
+      });
+      render(<Column {...mockProps} />);
+
+      await typeAndSave('Will fail');
+
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      expect(discardAction).toHaveBeenCalledWith(recordAction.mock.calls[0][0]);
+      expect(mockShowNotification).toHaveBeenCalledWith('Error adding card');
       expect(screen.getByPlaceholderText('Enter card content...')).toHaveValue('Will fail');
       consoleError.mockRestore();
     });

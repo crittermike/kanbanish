@@ -181,7 +181,7 @@ describe('addCards', () => {
   it('does not write back a card this client deleted before the retry', async () => {
     runTransaction.mockImplementationOnce(async () => {
       // The user deletes the first (locally visible) card, which cancels the pending add
-      supersedeChildWrites('boards/board-1/columns/col-1/cards/id-1');
+      supersedeChildWrites('boards/board-1/columns/col-1/cards/id-1', Promise.resolve());
       throw new Error('set');
     });
 
@@ -191,9 +191,21 @@ describe('addCards', () => {
     expect(Object.keys(serverColumn.cards)).toEqual(['id-2']);
   });
 
+  it('keeps writing a card whose local delete failed', async () => {
+    runTransaction.mockImplementationOnce(async () => {
+      supersedeChildWrites('boards/board-1/columns/col-1/cards/id-1', Promise.reject(new Error('denied')));
+      throw new Error('set');
+    });
+
+    await addCards('board-1', 'col-1', ['One', 'Two'], { uid: 'u1' });
+
+    expect(runTransaction).toHaveBeenCalledTimes(2);
+    expect(Object.keys(serverColumn.cards).sort()).toEqual(['id-1', 'id-2']);
+  });
+
   it('writes nothing on retry when this client deleted every card it was adding', async () => {
     runTransaction.mockImplementationOnce(async () => {
-      supersedeChildWrites('boards/board-1/columns/col-1/cards/id-1');
+      supersedeChildWrites('boards/board-1/columns/col-1/cards/id-1', Promise.resolve());
       throw new Error('set');
     });
 

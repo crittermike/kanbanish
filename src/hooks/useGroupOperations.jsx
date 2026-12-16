@@ -173,8 +173,7 @@ export function useGroupOperations({
     const commentPath = `${parentPath}/${commentChild}`;
 
     try {
-      supersedeChildWrites(commentPath);
-      await remove(ref(database, commentPath));
+      await supersedeChildWrites(commentPath, remove(ref(database, commentPath)));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',

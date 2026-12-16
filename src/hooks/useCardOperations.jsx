@@ -114,8 +114,7 @@ export function useCardOperations({
 
     try {
       if (!trimmedContent) {
-        supersedeChildWrites(cardPath);
-        await remove(cardRef);
+        await supersedeChildWrites(cardPath, remove(cardRef));
         if (recordAction) {
           recordAction({
             description: 'Card deleted',
@@ -160,8 +159,7 @@ export function useCardOperations({
       const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
 
       try {
-        supersedeChildWrites(cardPath);
-        await remove(cardRef);
+        await supersedeChildWrites(cardPath, remove(cardRef));
         if (recordAction) {
           recordAction({
             description: 'Card deleted',
@@ -463,8 +461,7 @@ export function useCardOperations({
       const commentChild = `comments/${commentId}`;
       const commentPath = `${parentPath}/${commentChild}`;
 
-      supersedeChildWrites(commentPath);
-      await remove(ref(database, commentPath));
+      await supersedeChildWrites(commentPath, remove(ref(database, commentPath)));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',

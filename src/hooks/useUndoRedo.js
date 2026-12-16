@@ -86,8 +86,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
       if (op.type === 'set') {
         return set(dbRef, op.value);
       }
-      supersedeChildWrites(op.path);
-      return remove(dbRef);
+      return supersedeChildWrites(op.path, remove(dbRef));
     });
     await Promise.all(promises);
   }, []);
