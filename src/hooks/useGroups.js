@@ -1,10 +1,96 @@
-import { get, ref, set, remove } from 'firebase/database';
+import { ref, set, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
 import { NODE_MISSING_MESSAGE } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
 import { hasCardAddedSince } from '../utils/workflowUtils';
+
+const applyOps = ops => Promise.all(ops.map(op => (op.type === 'set'
+  ? set(ref(database, op.path), op.value)
+  : remove(ref(database, op.path)))));
+
+const MAX_CANCELLED_MOVE_RETRIES = 3;
+
+// Returns a copy of `node` with `value` at `keys` (null removes it), copying only along the path
+const withValueAt = (node, [key, ...rest], value) => {
+  const copy = node && typeof node === 'object' ? { ...node } : {};
+  if (rest.length > 0) {
+    copy[key] = withValueAt(copy[key], rest, value);
+  } else if (value === null) {
+    delete copy[key];
+  } else {
+    copy[key] = value;
+  }
+  return copy;
+};
+
+// Moves a card to another column in one transaction on the board's columns, built from their current
+// value: the cached snapshot can miss votes, reactions or comments added by others (or hold this
+// client's pending optimistic votes), and separate writes could recreate a card someone else just
+// deleted or leave it in neither column after a partial failure. The group cardIds updates and the
+// undo/redo ops are derived from the same state as the card. Rejects without writing anything when
+// the card is no longer in the source column.
+const moveCardAcrossColumns = async (base, cardId, sourceColumnId, targetColumnId, targetGroupId) => {
+  let ops = null;
+  const buildMove = columnsNow => {
+    ops = null;
+    if (columnsNow === null) {
+      // Committing null on missing columns is a no-op; if the server has them, it reruns with them
+      return null;
+    }
+    const card = columnsNow[sourceColumnId]?.cards?.[cardId];
+    if (!card) {
+      return undefined; // Abort: the card was deleted or moved
+    }
+    const redo = [];
+    const undo = [];
+    let next = columnsNow;
+    const write = (keys, value, previous) => {
+      const path = `${base}/${keys.join('/')}`;
+      redo.push(value === null ? { type: 'remove', path } : { type: 'set', path, value });
+      undo.push(previous === undefined || previous === null
+        ? { type: 'remove', path }
+        : { type: 'set', path, value: previous });
+      next = withValueAt(next, keys, value);
+    };
+
+    const { groupId: sourceGroupId, ...cardWithoutGroup } = card;
+    write([sourceColumnId, 'cards', cardId], null, card);
+    write([targetColumnId, 'cards', cardId], targetGroupId ? { ...cardWithoutGroup, groupId: targetGroupId } : cardWithoutGroup);
+
+    const targetGroup = targetGroupId && columnsNow[targetColumnId]?.groups?.[targetGroupId];
+    if (targetGroup) {
+      const currentCardIds = targetGroup.cardIds || [];
+      if (!currentCardIds.includes(cardId)) {
+        write([targetColumnId, 'groups', targetGroupId, 'cardIds'], [...currentCardIds, cardId], targetGroup.cardIds);
+      }
+    }
+    const sourceGroup = sourceGroupId && columnsNow[sourceColumnId]?.groups?.[sourceGroupId];
+    if (sourceGroup?.cardIds?.includes(cardId)) {
+      write([sourceColumnId, 'groups', sourceGroupId, 'cardIds'], sourceGroup.cardIds.filter(id => id !== cardId), sourceGroup.cardIds);
+    }
+
+    ops = { undo, redo };
+    return next;
+  };
+
+  // The SDK cancels a pending transaction with Error('set') when this client writes an
+  // overlapping path; retry those instead of failing
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await runTransaction(ref(database, base), buildMove);
+      if (!result.committed || !ops) {
+        throw new Error(NODE_MISSING_MESSAGE);
+      }
+      return ops;
+    } catch (error) {
+      if (error?.message !== 'set' || attempt >= MAX_CANCELLED_MOVE_RETRIES) {
+        throw error;
+      }
+    }
+  }
+};
 
 /**
  * Hook for card grouping operations.
@@ -20,10 +106,6 @@ import { hasCardAddedSince } from '../utils/workflowUtils';
  * @param {Function|null} [params.showNotification] - Shows an error toast when a write fails
  * @returns {Object} Group operations
  */
-const applyOps = ops => Promise.all(ops.map(op => (op.type === 'set'
-  ? set(ref(database, op.path), op.value)
-  : remove(ref(database, op.path)))));
-
 export const useGroups = ({ boardId, user, columns, recordAction = null, showNotification = null }) => {
   // Move a card between columns or into/out of groups
   const moveCard = useCallback((cardId, sourceColumnId, targetColumnId, targetGroupId = null) => {
@@ -100,37 +182,7 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       }
       removeFromSourceGroup();
     } else {
-      // Moving between different columns
-      const sourceCardPath = `${base}/${sourceColumnId}/cards/${cardId}`;
-      const targetCardPath = `${base}/${targetColumnId}/cards/${cardId}`;
-
-      if (targetGroupId) {
-        addToTargetGroup();
-      }
-      removeFromSourceGroup();
-
-      // Read the card fresh before every attempt: the local snapshot can miss votes, reactions or
-      // comments added by others (or hold this client's pending optimistic votes), and writing it
-      // would also recreate a card someone else just deleted.
-      return commit(async () => {
-        const snapshot = await get(ref(database, sourceCardPath));
-        if (!snapshot.exists()) {
-          throw new Error(NODE_MISSING_MESSAGE);
-        }
-        const freshCard = snapshot.val();
-        const { groupId: _groupId, ...cardWithoutGroup } = freshCard;
-        const newCardData = targetGroupId ? { ...cardWithoutGroup, groupId: targetGroupId } : cardWithoutGroup;
-        const cardForward = [
-          { type: 'remove', path: sourceCardPath },
-          { type: 'set', path: targetCardPath, value: newCardData }
-        ];
-        const cardUndo = [
-          { type: 'remove', path: targetCardPath },
-          { type: 'set', path: sourceCardPath, value: freshCard }
-        ];
-        await applyOps([...cardForward, ...forward]);
-        return { undo: [...cardUndo, ...undo], redo: [...cardForward, ...forward] };
-      });
+      return commit(() => moveCardAcrossColumns(base, cardId, sourceColumnId, targetColumnId, targetGroupId));
     }
 
     return commit(() => applyOps(forward).then(() => ({ undo, redo: forward })));
