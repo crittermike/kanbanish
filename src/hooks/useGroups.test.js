@@ -694,6 +694,57 @@ describe('useGroups', () => {
       expect(runTransaction).toHaveBeenCalledTimes(2);
       expect(serverColumns.col1.groups.g1.cardIds).toEqual(['card1']);
     });
+
+    it('rebuilds a group-to-group move and its undo from the rerun after concurrent drops', async () => {
+      const recordAction = vi.fn();
+      const cached = {
+        cards: { card1: { content: 'a', groupId: 'g1' } },
+        groups: { g1: { cardIds: ['card1'] }, g2: { cardIds: [] } }
+      };
+      const props = createMockProps({ recordAction, columns: { col1: cached } });
+      // Others dropped card3 into g1 and card4 into g2 before our write reached the server
+      const server = {
+        cards: {
+          card1: { content: 'a', groupId: 'g1' },
+          card3: { content: 'c', groupId: 'g1' },
+          card4: { content: 'd', groupId: 'g2' }
+        },
+        groups: { g1: { cardIds: ['card1', 'card3'] }, g2: { cardIds: ['card4'] } }
+      };
+      // Like Firebase, run the updater on the cached value first, then rerun it on the server value
+      runTransaction.mockImplementationOnce(async (_ref, update) => {
+        update(cached);
+        const next = update(server);
+        serverColumns = { col1: next };
+        return { committed: true, snapshot: snapshotOf(next) };
+      });
+      const { result } = renderHook(() => useGroups(props));
+
+      await act(async () => {
+        await result.current.moveCard('card1', 'col1', 'col1', 'g2');
+      });
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverColumns.col1.groups.g1.cardIds).toEqual(['card3']);
+      expect(serverColumns.col1.groups.g2.cardIds).toEqual(['card4', 'card1']);
+      expect(serverColumns.col1.cards.card1.groupId).toBe('g2');
+      expect(serverColumns.col1.cards.card3.groupId).toBe('g1');
+      expect(serverColumns.col1.cards.card4.groupId).toBe('g2');
+      expect(recordAction).toHaveBeenCalledTimes(1);
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card moved',
+        undo: [
+          { type: 'set', path: `${P}/cards/card1/groupId`, value: 'g1' },
+          { type: 'set', path: `${P}/groups/g2/cardIds`, value: ['card4'] },
+          { type: 'set', path: `${P}/groups/g1/cardIds`, value: ['card1', 'card3'] }
+        ],
+        redo: [
+          { type: 'set', path: `${P}/cards/card1/groupId`, value: 'g2' },
+          { type: 'set', path: `${P}/groups/g2/cardIds`, value: ['card4', 'card1'] },
+          { type: 'set', path: `${P}/groups/g1/cardIds`, value: ['card3'] }
+        ]
+      });
+    });
   });
 
   describe('a stale local cache is checked on the server instead of aborting', () => {
