@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { DndProvider } from 'react-dnd';
 import { HTML5Backend } from 'react-dnd-html5-backend';
 import Board from './components/Board';
+import BoardUnavailable from './components/BoardUnavailable';
 import Dashboard from './components/Dashboard';
 import ErrorBoundary from './components/ErrorBoundary';
 import OfflineIndicator from './components/OfflineIndicator';
@@ -49,7 +50,6 @@ function findTemplateBySlug(slug) {
 function AppContent() {
   const { notification, handleAction } = useNotification();
   const [activeBoardId, setActiveBoardId] = useState(() => getBoardIdFromUrl());
-  const { addBoard } = useRecentBoards();
 
   // Listen for browser back/forward navigation
   useEffect(() => {
@@ -68,10 +68,15 @@ function AppContent() {
     url.searchParams.delete('template');
     window.history.pushState({}, '', url.toString());
     setActiveBoardId(boardId);
+  }, []);
 
-    // Track this board visit in recent boards
-    addBoard({ id: boardId });
-  }, [addBoard]);
+  // Leave the board for the dashboard
+  const handleGoToDashboard = useCallback(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('board');
+    window.history.pushState({}, '', url.toString());
+    setActiveBoardId(null);
+  }, []);
 
   // Handle ?template=X URL param: auto-create board from template and redirect
   const templateProcessed = useRef(false);
@@ -140,7 +145,12 @@ function AppContent() {
         </a>
       )}
       {activeBoardId ? (
-        <BoardGate key={activeBoardId} boardId={activeBoardId} onOpenBoard={handleOpenBoard} />
+        <BoardGate
+          key={activeBoardId}
+          boardId={activeBoardId}
+          onOpenBoard={handleOpenBoard}
+          onGoToDashboard={handleGoToDashboard}
+        />
       ) : (
         <DashboardGate
           onOpenBoard={handleOpenBoard}
@@ -169,11 +179,11 @@ function AppContent() {
  * Wraps the Board in a BoardProvider and passes the boardId.
  * BoardProvider handles Firebase subscription; Board handles rendering.
  */
-function BoardGate({ boardId, onOpenBoard }) {
+function BoardGate({ boardId, onOpenBoard, onGoToDashboard }) {
   return (
     <DndProvider backend={HTML5Backend}>
       <BoardProvider initialBoardId={boardId}>
-        <BoardWithTracking onOpenBoard={onOpenBoard} />
+        <BoardWithTracking onOpenBoard={onOpenBoard} onGoToDashboard={onGoToDashboard} />
       </BoardProvider>
     </DndProvider>
   );
@@ -181,21 +191,36 @@ function BoardGate({ boardId, onOpenBoard }) {
 
 /**
  * Wrapper that tracks board visits in localStorage once board data loads.
+ * The board mounts only once it is known to exist, so nothing writes to an unchecked ID;
+ * a missing or unreadable board shows a message instead.
  */
-function BoardWithTracking({ onOpenBoard }) {
-  const { boardId, boardTitle, columns } = useBoardContext();
+function BoardWithTracking({ onOpenBoard, onGoToDashboard }) {
+  const { boardId, boardStatus, boardTitle, columns } = useBoardContext();
   const { addBoard } = useRecentBoards();
+  const ready = boardStatus === 'ready';
 
   // Track board visit with metadata when board data loads
   useEffect(() => {
-    if (boardId && boardTitle && columns) {
+    if (ready && boardId && boardTitle && columns) {
       const cardCount = Object.values(columns).reduce(
         (total, col) => total + Object.keys(col.cards || {}).length,
         0
       );
       addBoard({ id: boardId, title: boardTitle, cardCount });
     }
-  }, [boardId, boardTitle, columns, addBoard]);
+  }, [ready, boardId, boardTitle, columns, addBoard]);
+
+  if (boardStatus === 'notFound' || boardStatus === 'error') {
+    return <BoardUnavailable reason={boardStatus} onGoToDashboard={onGoToDashboard} />;
+  }
+
+  if (!ready) {
+    return (
+      <main className="board-loading" aria-busy="true">
+        <p role="status">Loading board…</p>
+      </main>
+    );
+  }
 
   return <Board onNavigateToBoard={onOpenBoard} />;
 }

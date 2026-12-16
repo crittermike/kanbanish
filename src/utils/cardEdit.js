@@ -143,6 +143,73 @@ export async function setChildrenOfExistingNode(path, children) {
   }
 }
 
+const COLUMN_MISSING_MESSAGE = 'This column no longer exists';
+
+// Restores a deleted card into the column at `columnPath` in one transaction, for undo of "Card
+// deleted". Rejects without writing anything when the column no longer exists, so a stale undo never
+// recreates it as an untitled ghost column. If the card's group is gone (someone ungrouped it
+// meanwhile) the card comes back ungrouped; if the group exists without it in `cardIds`, the card is
+// appended there, so it never comes back with a `groupId` that nothing renders. Like
+// setChildrenOfExistingNode, a retry of an SDK-cancelled (Error('set')) transaction is dropped once
+// this client's removal of the restored card (see supersedeChildWrites) succeeded.
+export async function restoreCardToColumn(columnPath, cardId, card) {
+  const write = { removal: null };
+  const cardPath = `${columnPath}/cards/${cardId}`;
+  if (!pendingChildWrites.has(cardPath)) {
+    pendingChildWrites.set(cardPath, new Set());
+  }
+  pendingChildWrites.get(cardPath).add(write);
+
+  const update = column => {
+    if (column === null) {
+      // Committing null on a missing column is a no-op; if the server has it, it reruns with it
+      return null;
+    }
+    const next = { ...column, cards: { ...(column.cards || {}) } };
+    const restored = { ...card };
+    const group = restored.groupId ? column.groups?.[restored.groupId] : null;
+    if (restored.groupId && !group) {
+      delete restored.groupId;
+    } else if (group) {
+      const cardIds = Array.isArray(group.cardIds) ? group.cardIds : Object.values(group.cardIds || {});
+      if (!cardIds.includes(cardId)) {
+        next.groups = { ...column.groups, [restored.groupId]: { ...group, cardIds: [...cardIds, cardId] } };
+      }
+    }
+    next.cards[cardId] = restored;
+    return next;
+  };
+
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const result = await runTransaction(ref(database, columnPath), update);
+        if (!result.snapshot.exists()) {
+          throw new Error(COLUMN_MISSING_MESSAGE);
+        }
+        return;
+      } catch (error) {
+        if (error?.message !== 'set' || attempt >= MAX_CANCELLED_PATCH_RETRIES) {
+          throw error;
+        }
+        if (write.removal) {
+          const [outcome] = await Promise.allSettled([write.removal]);
+          write.removal = null;
+          if (outcome.status === 'fulfilled') {
+            return;
+          }
+        }
+      }
+    }
+  } finally {
+    const pending = pendingChildWrites.get(cardPath);
+    pending.delete(write);
+    if (pending.size === 0) {
+      pendingChildWrites.delete(cardPath);
+    }
+  }
+}
+
 export const NO_CARDS_TO_GROUP_MESSAGE = 'None of these cards exist anymore';
 
 const MAX_CANCELLED_GROUP_RETRIES = 3;

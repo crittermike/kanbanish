@@ -1,6 +1,6 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { groupExistingCards, patchExistingNode, setChildOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
+import { groupExistingCards, patchExistingNode, restoreCardToColumn, setChildOfExistingNode, setChildrenOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
 import { moveCardInColumns } from '../utils/cardMove';
 import { database } from '../utils/firebase';
 import { isMacPlatform } from '../utils/platform';
@@ -19,13 +19,18 @@ const MAX_HISTORY = 50;
  * into the node only if it still exists, and fails otherwise,
  * or { type: 'setChild', path: string, child: string, value: any }, which writes value at the
  * child path (e.g. `comments/{id}`) inside the node only if it still exists, and fails otherwise,
+ * or { type: 'setChildren', path: string, children: { [childPath]: any } }, which writes every entry
+ * inside the node in one transaction (all or nothing) only if it still exists, and fails otherwise,
  * or { type: 'group', path: string, groupId: string, value: Object }, which writes the group into
  * the column at path and sets groupId on only its cards that still exist, and fails if none do,
  * or { type: 'move', path: string, cardId, fromColumnId, toColumnId, groupId, beforeCardId? }, which
  * moves the card between the columns at path (into groupId, or out of any group when null) against
  * their current state, adding or removing only this card in groups' cardIds (inserted before
  * beforeCardId when that card is still in the group, else appended), and fails if the card is no
- * longer in fromColumnId or the group is gone.
+ * longer in fromColumnId or the group is gone,
+ * or { type: 'restoreCard', path: string, cardId: string, value: Object }, which writes the deleted
+ * card back into the column at path only if the column still exists (failing otherwise), ungrouped
+ * when its group is gone and re-added to the group's cardIds when the group no longer lists it.
  */
 
 /**
@@ -34,9 +39,11 @@ const MAX_HISTORY = 50;
  * @param {Object} params
  * @param {string|null} params.boardId - Current board ID (clears history on change)
  * @param {Function} params.showNotification - Notification function from NotificationContext
+ * @param {boolean} [params.enabled=true] - When false (board missing or not loaded), undo/redo
+ *   and their shortcuts do nothing, so no history entry can write to the board
  * @returns {Object} Undo/redo state and operations
  */
-export const useUndoRedo = ({ boardId, showNotification }) => {
+export const useUndoRedo = ({ boardId, showNotification, enabled = true }) => {
   // History lives in refs so undo/redo stay stable and always act on the
   // current stacks, even when called from a callback captured earlier
   // (e.g. a toast's Undo action). State mirrors it for rendering.
@@ -58,6 +65,10 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
   // Track whether an undo/redo is currently executing to avoid recording it
   const isUndoRedoRef = useRef(false);
 
+  // A ref so callbacks captured earlier (e.g. a toast's Undo action) see the current value
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+
   // Clear history when board changes
   useEffect(() => {
     setPast([]);
@@ -66,7 +77,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   /**
    * Execute an array of Firebase operations.
-   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'group'|'move', path: string, value?: any, values?: Object, child?: string, groupId?: string}>} operations
+   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'setChildren'|'group'|'move'|'restoreCard', path: string, value?: any, values?: Object, child?: string, children?: Object, groupId?: string, cardId?: string}>} operations
    */
   const executeOperations = useCallback(async (operations) => {
     const promises = operations.map(op => {
@@ -76,8 +87,14 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
       if (op.type === 'setChild') {
         return setChildOfExistingNode(op.path, op.child, op.value);
       }
+      if (op.type === 'setChildren') {
+        return setChildrenOfExistingNode(op.path, op.children);
+      }
       if (op.type === 'group') {
         return groupExistingCards(op.path, op.groupId, op.value);
+      }
+      if (op.type === 'restoreCard') {
+        return restoreCardToColumn(op.path, op.cardId, op.value);
       }
       if (op.type === 'move') {
         return moveCardInColumns(op.path, op);
@@ -137,7 +154,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
    */
   const undo = useCallback(async () => {
     const currentPast = pastRef.current;
-    if (isUndoRedoRef.current || currentPast.length === 0) {
+    if (!enabledRef.current || isUndoRedoRef.current || currentPast.length === 0) {
       return;
     }
 
@@ -166,7 +183,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
    * Redo the last undone action. Ignored while another undo/redo is still saving.
    */
   const redo = useCallback(async () => {
-    if (isUndoRedoRef.current || futureRef.current.length === 0) {
+    if (!enabledRef.current || isUndoRedoRef.current || futureRef.current.length === 0) {
       return;
     }
 
@@ -196,6 +213,9 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
    * and Ctrl+Shift+Z / Cmd+Shift+Z (redo), plus Ctrl+Y (redo) off Mac.
    */
   useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
     const handleKeyDown = (e) => {
       // Don't intercept when user is typing in an input/textarea
       const tag = e.target.tagName;
@@ -229,15 +249,15 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo]);
+  }, [enabled, undo, redo]);
 
   return {
     recordAction,
     discardAction,
     undo,
     redo,
-    canUndo: past.length > 0,
-    canRedo: future.length > 0,
+    canUndo: enabled && past.length > 0,
+    canRedo: enabled && future.length > 0,
     pastCount: past.length,
     futureCount: future.length
   };

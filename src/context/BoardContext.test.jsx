@@ -35,13 +35,16 @@ const TitleProbe = () => {
 
 describe('BoardProvider board listener', () => {
   let listeners;
+  let cancelListeners;
 
   beforeEach(() => {
     vi.clearAllMocks();
     listeners = {};
+    cancelListeners = {};
     ref.mockImplementation((_db, path) => path);
-    onValue.mockImplementation((path, cb) => {
+    onValue.mockImplementation((path, cb, cancel) => {
       listeners[path] = cb;
+      cancelListeners[path] = cancel;
       return () => {};
     });
     get.mockResolvedValue({ exists: () => false });
@@ -121,6 +124,53 @@ describe('BoardProvider board listener', () => {
     set.mockImplementation(() => Promise.resolve());
     remove.mockImplementation(() => Promise.resolve());
     vi.restoreAllMocks();
+  });
+
+  describe('board existence', () => {
+    const presenceWrites = () => set.mock.calls.filter(([path]) => path === 'boards/board-1/presence/user-1');
+
+    it('reports a missing board as not found and writes nothing to its ID', async () => {
+      await renderBoard(null);
+      expect(contextValue.boardStatus).toBe('loading');
+
+      act(() => {
+        contextValue.updateBoardTitle('Sprint 13');
+      });
+      emitBoard(null);
+
+      expect(contextValue.boardStatus).toBe('notFound');
+      expect(set.mock.calls.filter(([path]) => path.startsWith('boards/board-1'))).toEqual([]);
+    });
+
+    it('treats a board holding only presence entries as not found', async () => {
+      await renderBoard({ presence: { 'user-2': { lastSeen: 1 } }, cardCreationActivity: {} });
+
+      expect(contextValue.boardStatus).toBe('notFound');
+      expect(presenceWrites()).toEqual([]);
+    });
+
+    it('loads an existing board and starts presence once it arrives', async () => {
+      await renderBoard(null);
+      expect(presenceWrites()).toEqual([]);
+
+      emitBoard({ title: 'Sprint 12', columns: {} });
+
+      expect(contextValue.boardStatus).toBe('ready');
+      expect(screen.getByTestId('board-title')).toHaveTextContent('Sprint 12');
+      expect(presenceWrites()).toHaveLength(1);
+    });
+
+    it('shows an error when the board listener is cancelled', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await renderBoard(null);
+
+      act(() => {
+        cancelListeners['boards/board-1'](new Error('permission_denied'));
+      });
+
+      expect(contextValue.boardStatus).toBe('error');
+      expect(showNotification).toHaveBeenCalledWith('Could not load this board');
+    });
   });
 
   it('records an undoable action when the board is renamed', async () => {

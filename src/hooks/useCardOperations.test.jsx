@@ -293,6 +293,22 @@ describe('useCardOperations', () => {
       expect(deleted).toBe(true);
     });
 
+    it('records an undo that restores the card into its existing column', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useCardOperations({ ...mockProps, recordAction }));
+
+      await act(async () => {
+        await result.current.deleteCard();
+      });
+
+      expect(recordAction).toHaveBeenCalledWith({
+        description: 'Card deleted',
+        undo: [{ type: 'restoreCard', path: 'boards/board-123/columns/column-456', cardId: 'card-789', value: mockProps.cardData }],
+        redo: [{ type: 'remove', path: 'boards/board-123/columns/column-456/cards/card-789' }]
+      });
+    });
+
     it('keeps the card when the confirm is cancelled', async () => {
       vi.spyOn(window, 'confirm').mockReturnValue(false);
       const { result } = renderHook(() => useCardOperations(mockProps));

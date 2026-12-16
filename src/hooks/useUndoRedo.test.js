@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, test, beforeEach, afterEach, expect } from 'vitest';
+import { supersedeChildWrites } from '../utils/cardEdit';
 import { useUndoRedo } from './useUndoRedo';
 
 vi.mock('../utils/firebase', () => ({
@@ -228,6 +229,38 @@ describe('useUndoRedo', () => {
     expect(result.current.futureCount).toBe(0);
     expect(showNotification).not.toHaveBeenCalled();
     expect(set).not.toHaveBeenCalled();
+  });
+
+  test('undo, redo and their shortcuts write nothing while disabled', async () => {
+    const showNotification = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useUndoRedo({ boardId: 'board-1', showNotification, enabled }),
+      { initialProps: { enabled: true } }
+    );
+    act(() => {
+      result.current.recordAction({
+        description: 'Board renamed',
+        undo: [{ type: 'set', path: 'boards/board-1/title', value: 'old' }],
+        redo: [{ type: 'set', path: 'boards/board-1/title', value: 'new' }]
+      });
+    });
+    const capturedUndo = result.current.undo;
+
+    rerender({ enabled: false });
+    expect(result.current.canUndo).toBe(false);
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }));
+      await capturedUndo();
+      await result.current.redo();
+    });
+
+    expect(set).not.toHaveBeenCalled();
+    expect(showNotification).not.toHaveBeenCalled();
+    expect(result.current.pastCount).toBe(1);
+
+    rerender({ enabled: true });
+    expect(result.current.canUndo).toBe(true);
   });
 
   test('history clears when boardId changes', () => {
@@ -648,6 +681,115 @@ describe('useUndoRedo', () => {
     });
   });
 
+  describe('restoring a deleted card', () => {
+    const columnPath = 'boards/board-1/columns/col-1';
+    let serverColumn;
+    const deleteAction = card => ({
+      description: 'Card deleted',
+      undo: [{ type: 'restoreCard', path: columnPath, cardId: 'card-1', value: card }],
+      redo: [{ type: 'remove', path: `${columnPath}/cards/card-1` }]
+    });
+    const undoDelete = async (card, showNotification = vi.fn()) => {
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+      act(() => {
+        result.current.recordAction(deleteAction(card));
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      return result;
+    };
+
+    beforeEach(() => {
+      runTransaction.mockImplementation(async (_ref, update) => {
+        serverColumn = update(serverColumn);
+        return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+      });
+    });
+
+    test('restores the card exactly when nothing else changed', async () => {
+      const card = { content: 'Idea', createdBy: 'user-1', votes: 2 };
+      serverColumn = { title: 'Went well', cards: { 'card-2': { content: 'Other' } } };
+
+      const result = await undoDelete(card);
+
+      expect(serverColumn).toEqual({ title: 'Went well', cards: { 'card-2': { content: 'Other' }, 'card-1': card } });
+      expect(set).not.toHaveBeenCalled();
+      expect(result.current.futureCount).toBe(1);
+    });
+
+    test('does not recreate a column someone else deleted', async () => {
+      serverColumn = null;
+      const showNotification = vi.fn();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await undoDelete({ content: 'Idea' }, showNotification);
+
+      expect(serverColumn).toBeNull();
+      expect(set).not.toHaveBeenCalled();
+      expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      expect(result.current.pastCount).toBe(1);
+    });
+
+    test('restores a grouped card ungrouped when its group was removed', async () => {
+      serverColumn = { title: 'Went well', cards: {} };
+
+      await undoDelete({ content: 'Idea', groupId: 'group-1' });
+
+      expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea' });
+    });
+
+    test('restores a grouped card into its group when the group still exists', async () => {
+      const group = { name: 'Theme', cardIds: ['card-1', 'card-2'] };
+      serverColumn = { title: 'Went well', cards: { 'card-2': { content: 'Other', groupId: 'group-1' } }, groups: { 'group-1': group } };
+
+      await undoDelete({ content: 'Idea', groupId: 'group-1' });
+
+      expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea', groupId: 'group-1' });
+      expect(serverColumn.groups['group-1']).toEqual(group);
+    });
+
+    test('re-adds the card to its group when the group exists without it in cardIds', async () => {
+      serverColumn = {
+        title: 'Went well',
+        cards: { 'card-2': { content: 'Other', groupId: 'group-1' } },
+        groups: { 'group-1': { name: 'Theme', cardIds: ['card-2'] } }
+      };
+
+      await undoDelete({ content: 'Idea', groupId: 'group-1' });
+
+      expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea', groupId: 'group-1' });
+      expect(serverColumn.groups['group-1'].cardIds).toEqual(['card-2', 'card-1']);
+    });
+
+    test('does not restore the card again when this client deleted it while the undo was saving', async () => {
+      serverColumn = { title: 'Went well', cards: {} };
+      runTransaction.mockImplementationOnce(async () => {
+        supersedeChildWrites(`${columnPath}/cards/card-1`, Promise.resolve());
+        throw new Error('set');
+      });
+
+      const result = await undoDelete({ content: 'Idea' });
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverColumn.cards).toEqual({});
+      expect(result.current.futureCount).toBe(1);
+    });
+
+    test('retries the restore when this client failed to delete the card while the undo was saving', async () => {
+      serverColumn = { title: 'Went well', cards: {} };
+      runTransaction.mockImplementationOnce(async () => {
+        supersedeChildWrites(`${columnPath}/cards/card-1`, Promise.reject(new Error('denied')));
+        throw new Error('set');
+      });
+
+      await undoDelete({ content: 'Idea' });
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea' });
+    });
+  });
+
   test('redo of "Card added" does not recreate a column someone else deleted', async () => {
     let serverColumn = null;
     runTransaction.mockImplementation(async (_ref, update) => {
@@ -674,6 +816,74 @@ describe('useUndoRedo', () => {
 
     expect(serverColumn).toBeNull();
     expect(set).not.toHaveBeenCalled();
+    expect(showNotification).toHaveBeenCalledWith('Redo failed');
+    expect(result.current.futureCount).toBe(1);
+  });
+
+  test('redo of a pasted list writes every card in one column transaction', async () => {
+    let serverColumn = { title: 'Ideas', cards: { other: { content: 'Other' } } };
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverColumn = update(serverColumn);
+      return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+    });
+    const showNotification = vi.fn();
+    const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+    act(() => {
+      result.current.recordAction({
+        description: '2 cards added',
+        undo: [],
+        redo: [{
+          type: 'setChildren',
+          path: 'boards/board-1/columns/col-1',
+          children: { 'cards/card-1': { content: 'One' }, 'cards/card-2': { content: 'Two' } }
+        }]
+      });
+    });
+    await act(async () => {
+      await result.current.undo();
+    });
+
+    await act(async () => {
+      await result.current.redo();
+    });
+
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+    expect(serverColumn).toEqual({
+      title: 'Ideas',
+      cards: { other: { content: 'Other' }, 'card-1': { content: 'One' }, 'card-2': { content: 'Two' } }
+    });
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  test('redo of a pasted list writes nothing when the column was deleted', async () => {
+    let serverColumn = null;
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverColumn = update(serverColumn);
+      return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+    });
+    const showNotification = vi.fn();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+    act(() => {
+      result.current.recordAction({
+        description: '2 cards added',
+        undo: [],
+        redo: [{
+          type: 'setChildren',
+          path: 'boards/board-1/columns/col-1',
+          children: { 'cards/card-1': { content: 'One' }, 'cards/card-2': { content: 'Two' } }
+        }]
+      });
+    });
+    await act(async () => {
+      await result.current.undo();
+    });
+
+    await act(async () => {
+      await result.current.redo();
+    });
+
+    expect(serverColumn).toBeNull();
     expect(showNotification).toHaveBeenCalledWith('Redo failed');
     expect(result.current.futureCount).toBe(1);
   });
