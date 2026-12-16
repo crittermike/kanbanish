@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { set, remove, runTransaction } from 'firebase/database';
+import { set, runTransaction } from 'firebase/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../../context/BoardContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
@@ -652,7 +652,8 @@ describe('CardDetailModal', () => {
   describe('saving edits', () => {
     const defaultImplementation = useCardOperations.getMockImplementation();
     const cardPath = 'boards/board-1/columns/col-1/cards/card-1';
-    const descPath = `${cardPath}/description`;
+    const patch = values => ({ type: 'patch', path: cardPath, values });
+    const appliedPatch = call => runTransaction.mock.calls[call][1]({ content: 'Server card', description: 'Server notes' });
     const originalCard = baseContext.columns['col-1'].cards['card-1'];
 
     // A stable hook result keeps the card-change reset effect from re-running on every render
@@ -803,11 +804,11 @@ describe('CardDetailModal', () => {
       editDescription('  New notes  ');
 
       await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
-      expect(set).toHaveBeenCalledWith(undefined, 'New notes');
+      expect(appliedPatch(0)).toEqual({ content: 'Server card', description: 'New notes' });
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card description edited',
-        undo: [{ type: 'set', path: descPath, value: 'Old notes' }],
-        redo: [{ type: 'set', path: descPath, value: 'New notes' }]
+        undo: [patch({ description: 'Old notes' })],
+        redo: [patch({ description: 'New notes' })]
       });
     });
 
@@ -818,8 +819,8 @@ describe('CardDetailModal', () => {
 
       await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
         description: 'Card description edited',
-        undo: [{ type: 'remove', path: descPath }],
-        redo: [{ type: 'set', path: descPath, value: 'Fresh notes' }]
+        undo: [patch({ description: null })],
+        redo: [patch({ description: 'Fresh notes' })]
       }));
     });
 
@@ -830,16 +831,16 @@ describe('CardDetailModal', () => {
 
       await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
         description: 'Card description edited',
-        undo: [{ type: 'set', path: descPath, value: 'Old notes' }],
-        redo: [{ type: 'remove', path: descPath }]
+        undo: [patch({ description: 'Old notes' })],
+        redo: [patch({ description: null })]
       }));
-      expect(remove).toHaveBeenCalled();
+      expect(appliedPatch(0)).toEqual({ content: 'Server card' });
     });
 
     it('locks the description while a save is pending so a later save undoes to the confirmed value', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       let rejectSave;
-      set.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
+      runTransaction.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
       const { recordAction } = renderEditable({ description: 'Old notes' });
       const textarea = screen.getByPlaceholderText('Add a more detailed description...');
 
@@ -847,7 +848,7 @@ describe('CardDetailModal', () => {
       expect(textarea).toHaveAttribute('readonly');
       expect(textarea).toHaveAttribute('aria-busy', 'true');
       editDescription('Notes B');
-      expect(set).toHaveBeenCalledTimes(1);
+      expect(runTransaction).toHaveBeenCalledTimes(1);
 
       rejectSave(new Error('denied'));
       await waitFor(() => expect(textarea).not.toHaveAttribute('readonly'));
@@ -857,22 +858,42 @@ describe('CardDetailModal', () => {
       await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card description edited',
-        undo: [{ type: 'set', path: descPath, value: 'Old notes' }],
-        redo: [{ type: 'set', path: descPath, value: 'Notes B' }]
+        undo: [patch({ description: 'Old notes' })],
+        redo: [patch({ description: 'Notes B' })]
       });
     });
 
     it.each([
-      ['set', 'New notes', { description: 'Old notes' }],
-      ['remove', '', { description: 'Old notes' }]
-    ])('shows an error and records nothing when the description %s fails', async (method, value, overrides) => {
+      ['save', 'New notes', { description: 'Old notes' }],
+      ['clear', '', { description: 'Old notes' }]
+    ])('shows an error and records nothing when the description %s fails', async (_method, value, overrides) => {
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      (method === 'set' ? set : remove).mockRejectedValueOnce(new Error('denied'));
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
       const { recordAction } = renderEditable(overrides);
 
       editDescription(value);
 
       await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not save the description. Please try again.'));
+      expect(recordAction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['setting', 'New notes'],
+      ['clearing', '']
+    ])('does not recreate a deleted or moved card when %s its description', async (_action, value) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      let written;
+      runTransaction.mockImplementationOnce(async (_ref, update) => {
+        written = update(null);
+        return { committed: true, snapshot: { exists: () => written !== null } };
+      });
+      const { recordAction } = renderEditable({ description: 'Old notes' });
+
+      editDescription(value);
+
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not save the description. Please try again.'));
+      expect(written).toBeNull();
+      expect(set).not.toHaveBeenCalled();
       expect(recordAction).not.toHaveBeenCalled();
     });
   });
