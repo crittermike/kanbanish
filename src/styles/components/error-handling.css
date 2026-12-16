@@ -82,6 +82,11 @@
     border: 1px solid transparent;
 }
 
+a.error-boundary-btn {
+    display: inline-block;
+    text-decoration: none;
+}
+
 .error-boundary-btn-primary {
     background-color: var(--accent);
     color: var(--text-on-accent);
@@ -128,4 +133,12 @@
     to {
         transform: translateY(0);
     }
+}
+
+.board-loading {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 60vh;
+    color: var(--text-muted);
 }

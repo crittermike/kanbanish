@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import App from './App';
 
@@ -29,11 +29,13 @@ vi.mock('./hooks/useRecentBoards', () => ({
 }));
 
 // Mock BoardContext — needed when BoardGate renders BoardProvider
+const boardContextState = vi.hoisted(() => ({ boardId: null, boardStatus: 'ready' }));
 vi.mock('./context/BoardContext', () => ({
   BoardProvider: ({ children }) => <div data-testid="board-provider">{children}</div>,
   useBoardContext: () => ({
     user: null,
-    boardId: null,
+    boardId: boardContextState.boardId,
+    boardStatus: boardContextState.boardStatus,
     setBoardId: vi.fn(),
     boardTitle: 'Test Board',
     setBoardTitle: vi.fn(),
@@ -118,6 +120,8 @@ describe('App Component', () => {
   const originalLocation = window.location;
 
   afterEach(() => {
+    boardContextState.boardId = null;
+    boardContextState.boardStatus = 'ready';
     // Restore location
     delete window.location;
     window.location = originalLocation;
@@ -152,6 +156,42 @@ describe('App Component', () => {
 
     // Dashboard should NOT be rendered
     expect(screen.queryByTestId('dashboard')).not.toBeInTheDocument();
+  });
+
+  test.each([
+    ['notFound', "This board doesn't exist"],
+    ['error', 'Could not load this board']
+  ])('shows a message instead of the board when its status is %s, with a way back to the dashboard', async (status, title) => {
+    boardContextState.boardId = 'missing-1';
+    boardContextState.boardStatus = status;
+    delete window.location;
+    window.location = { ...originalLocation, search: '?board=missing-1', href: 'http://localhost/?board=missing-1', pathname: '/' };
+    const pushStateSpy = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
+
+    render(<App />);
+
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+    expect(screen.queryByTestId('board')).not.toBeInTheDocument();
+    expect(recentBoardsMock.addBoard).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'missing-1' }));
+
+    fireEvent.click(screen.getByRole('link', { name: 'Go to your boards' }));
+
+    expect(pushStateSpy).toHaveBeenCalledWith({}, '', 'http://localhost/');
+    expect(screen.getByTestId('dashboard')).toBeInTheDocument();
+    pushStateSpy.mockRestore();
+  });
+
+  test('keeps the board unmounted and untracked until its first snapshot shows it exists', () => {
+    boardContextState.boardId = 'pending-1';
+    boardContextState.boardStatus = 'loading';
+    delete window.location;
+    window.location = { ...originalLocation, search: '?board=pending-1', href: 'http://localhost/?board=pending-1' };
+
+    render(<App />);
+
+    expect(screen.getByText('Loading board…')).toBeInTheDocument();
+    expect(screen.queryByTestId('board')).not.toBeInTheDocument();
+    expect(recentBoardsMock.addBoard).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'pending-1' }));
   });
 
   test('creates board from template when ?template=lean-coffee and no ?board= param', async () => {

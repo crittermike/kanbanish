@@ -41,6 +41,7 @@ src/
 ├── components/
 │   ├── Board.jsx                # Main board layout: header, settings panel, columns (600+ lines)
 │   ├── Dashboard.jsx            # Landing page: one-click template tiles, join, recent boards
+│   ├── BoardUnavailable.jsx     # Shown instead of the board when its ID has no board or can't be read
 │   ├── Column.jsx               # Single column with cards
 │   ├── Card.jsx                 # Individual card (content, votes, reactions, comments)
 │   ├── CardGroup.jsx            # Grouped cards container
@@ -182,6 +183,7 @@ All Firebase writes use `set()` and `remove()` — never `update()`. This is an 
 ### Component Architecture
 
 - `App.jsx` gates between Dashboard and Board views based on `?board=` URL param
+- `BoardContext` exposes `boardStatus` (`loading` → `ready`, `notFound` or `error`): a `?board=` ID with no board (or only leftover `presence`/`cardCreationActivity`) is `notFound`, a cancelled board listener is `error` (with a "Could not load this board" toast). In those states `App.jsx` renders `BoardUnavailable` (message + "Go to your boards") instead of `Board`, and presence isn't written, so nothing creates a ghost board at that ID
 - `App.jsx` also handles `?template=<id>` URL param: auto-creates a board from a matching template and redirects to it (see URL Settings below)
 - `App.jsx` uses `window.history.pushState` for URL management (no React Router)
 - `Board.jsx` is the main layout: header bar, settings panel, and columns grid

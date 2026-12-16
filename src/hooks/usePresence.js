@@ -19,16 +19,17 @@ const ACTIVE_THRESHOLD_MS = 30000;
  * @param {Object|null} params.user - Current Firebase user
  * @param {string} params.displayName - Current user's display name
  * @param {string} params.userColor - Current user's color
+ * @param {boolean} [params.enabled=true] - Whether the board exists; no presence is written until it does
  * @returns {Object} Presence state and card creation tracking functions
  */
-export const usePresence = ({ boardId, user, displayName, userColor }) => {
+export const usePresence = ({ boardId, user, displayName, userColor, enabled = true }) => {
   const [activeUsers, setActiveUsers] = useState(0);
   const [presenceData, setPresenceData] = useState({});
   const [cardCreationActivity, setCardCreationActivity] = useState({});
 
   // Track user presence on the board
   useEffect(() => {
-    if (boardId && user) {
+    if (boardId && user && enabled) {
       const presenceRef = ref(database, `boards/${boardId}/presence/${user.uid}`);
       const presenceCountRef = ref(database, `boards/${boardId}/presence`);
 
@@ -94,7 +95,7 @@ export const usePresence = ({ boardId, user, displayName, userColor }) => {
         }
       };
     }
-  }, [boardId, user, displayName, userColor]);
+  }, [boardId, user, displayName, userColor, enabled]);
 
   // Track users adding cards
   useEffect(() => {
