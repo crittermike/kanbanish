@@ -1162,7 +1162,7 @@ describe('useCardOperations', () => {
         await result.current.setCardColor('#58a6ff');
       });
 
-      expect(set).toHaveBeenCalled();
+      expect(serverCard).toMatchObject({ content: 'Test card content', color: '#58a6ff' });
       expect(mockShowNotification).not.toHaveBeenCalledWith('Card labels and colors are unavailable until cards are revealed');
     });
 
@@ -1174,8 +1174,7 @@ describe('useCardOperations', () => {
         await result.current.setCardColor('#58a6ff');
       });
 
-      expect(set).not.toHaveBeenCalled();
-      expect(remove).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
       expect(mockShowNotification).toHaveBeenCalledWith('Card labels and colors are unavailable until cards are revealed');
     });
 
@@ -1186,7 +1185,7 @@ describe('useCardOperations', () => {
         await result.current.setCardTags(['bug', 'retro']);
       });
 
-      expect(set).toHaveBeenCalled();
+      expect(serverCard).toMatchObject({ content: 'Test card content', tags: ['bug', 'retro'] });
       expect(mockShowNotification).not.toHaveBeenCalledWith('Card labels and colors are unavailable until cards are revealed');
     });
 
@@ -1198,20 +1197,20 @@ describe('useCardOperations', () => {
         await result.current.setCardTags(['bug', 'retro']);
       });
 
-      expect(set).not.toHaveBeenCalled();
-      expect(remove).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
       expect(mockShowNotification).toHaveBeenCalledWith('Card labels and colors are unavailable until cards are revealed');
     });
   });
 
   describe('Metadata undo recording', () => {
-    const colorPath = 'boards/board-123/columns/column-456/cards/card-789/color';
-    const tagsPath = 'boards/board-123/columns/column-456/cards/card-789/tags';
+    const cardPath = 'boards/board-123/columns/column-456/cards/card-789';
+    const patch = values => ({ type: 'patch', path: cardPath, values });
 
     const renderWithCard = cardOverrides => {
       const recordAction = vi.fn();
       const props = createMockProps({ recordAction });
       props.cardData = { ...props.cardData, ...cardOverrides };
+      serverCard = { ...props.cardData };
       const { result } = renderHook(() => useCardOperations(props));
       return { result, recordAction };
     };
@@ -1223,8 +1222,8 @@ describe('useCardOperations', () => {
       });
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card color changed',
-        undo: [{ type: 'remove', path: colorPath }],
-        redo: [{ type: 'set', path: colorPath, value: '#58a6ff' }]
+        undo: [patch({ color: null })],
+        redo: [patch({ color: '#58a6ff' })]
       });
     });
 
@@ -1233,10 +1232,11 @@ describe('useCardOperations', () => {
       await act(async () => {
         await result.current.setCardColor(null);
       });
+      expect(serverCard).not.toHaveProperty('color');
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card color changed',
-        undo: [{ type: 'set', path: colorPath, value: '#58a6ff' }],
-        redo: [{ type: 'remove', path: colorPath }]
+        undo: [patch({ color: '#58a6ff' })],
+        redo: [patch({ color: null })]
       });
     });
 
@@ -1249,7 +1249,7 @@ describe('useCardOperations', () => {
     });
 
     it('records nothing when the color write fails', async () => {
-      set.mockImplementationOnce(() => Promise.reject(new Error('fail')));
+      runTransaction.mockImplementationOnce(() => Promise.reject(new Error('fail')));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result, recordAction } = renderWithCard({});
       await act(async () => {
@@ -1261,7 +1261,7 @@ describe('useCardOperations', () => {
     });
 
     it('shows an error and records nothing when the label write fails', async () => {
-      set.mockImplementationOnce(() => Promise.reject(new Error('fail')));
+      runTransaction.mockImplementationOnce(() => Promise.reject(new Error('fail')));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result, recordAction } = renderWithCard({});
       await act(async () => {
@@ -1269,6 +1269,24 @@ describe('useCardOperations', () => {
       });
       expect(recordAction).not.toHaveBeenCalled();
       expect(mockShowNotification).toHaveBeenCalledWith('Could not change the card labels. Please try again.');
+      consoleSpy.mockRestore();
+    });
+
+    it.each([
+      ['color', result => result.current.setCardColor('#58a6ff'), 'Could not change the card color. Please try again.'],
+      ['color clear', result => result.current.setCardColor(null), 'Could not change the card color. Please try again.'],
+      ['labels', result => result.current.setCardTags(['bug']), 'Could not change the card labels. Please try again.'],
+      ['labels clear', result => result.current.setCardTags([]), 'Could not change the card labels. Please try again.']
+    ])('does not recreate a deleted or moved card when changing its %s', async (_name, change, message) => {
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { result, recordAction } = renderWithCard({ color: '#ff0000', tags: ['old'] });
+      serverCard = null;
+      await act(async () => {
+        await change(result);
+      });
+      expect(serverCard).toBeNull();
+      expect(recordAction).not.toHaveBeenCalled();
+      expect(mockShowNotification).toHaveBeenCalledWith(message);
       consoleSpy.mockRestore();
     });
 
@@ -1288,8 +1306,8 @@ describe('useCardOperations', () => {
       });
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card labels changed',
-        undo: [{ type: 'remove', path: tagsPath }],
-        redo: [{ type: 'set', path: tagsPath, value: ['bug'] }]
+        undo: [patch({ tags: null })],
+        redo: [patch({ tags: ['bug'] })]
       });
     });
 
@@ -1300,8 +1318,8 @@ describe('useCardOperations', () => {
       });
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card labels changed',
-        undo: [{ type: 'set', path: tagsPath, value: ['bug'] }],
-        redo: [{ type: 'remove', path: tagsPath }]
+        undo: [patch({ tags: ['bug'] })],
+        redo: [patch({ tags: null })]
       });
     });
 
@@ -1312,8 +1330,8 @@ describe('useCardOperations', () => {
       });
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Card labels changed',
-        undo: [{ type: 'set', path: tagsPath, value: ['bug'] }],
-        redo: [{ type: 'set', path: tagsPath, value: ['bug', 'retro'] }]
+        undo: [patch({ tags: ['bug'] })],
+        redo: [patch({ tags: ['bug', 'retro'] })]
       });
     });
 
