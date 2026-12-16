@@ -302,8 +302,12 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
         action = {
           description: cards.length === 1 ? 'Card added' : `${cards.length} cards added`,
           undo: cards.map(card => ({ type: 'remove', path: `${columnPath}/cards/${card.id}` })),
-          // setChild fails instead of recreating the column if someone deleted it meanwhile
-          redo: cards.map(card => ({ type: 'setChild', path: columnPath, child: `cards/${card.id}`, value: card.data }))
+          // One all-or-nothing transaction that fails instead of recreating the column if someone deleted it meanwhile
+          redo: [{
+            type: 'setChildren',
+            path: columnPath,
+            children: Object.fromEntries(cards.map(card => [`cards/${card.id}`, card.data]))
+          }]
         };
         recordAction(action);
       };
