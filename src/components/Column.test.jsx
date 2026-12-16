@@ -1,6 +1,6 @@
 import { render, screen, fireEvent, act, within, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { remove, set } from 'firebase/database';
+import { remove, runTransaction, set } from 'firebase/database';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import { setAddCardShortcutOn, useAddCardShortcut } from '../hooks/useAddCardShortcut';
@@ -67,7 +67,8 @@ vi.mock('../utils/boardUtils', () => ({
 vi.mock('firebase/database', () => ({
   ref: vi.fn((_db, path) => ({ path })),
   set: vi.fn().mockResolvedValue(undefined),
-  remove: vi.fn().mockResolvedValue(undefined)
+  remove: vi.fn().mockResolvedValue(undefined),
+  runTransaction: vi.fn()
 }));
 
 vi.mock('../utils/firebase', () => ({
@@ -173,6 +174,19 @@ const mockProps = {
   });
 
   describe('editing the title', () => {
+    // Server copy of the column for title transactions; undefined once the column is deleted
+    let serverColumn;
+    const renamedTo = () => serverColumn?.title;
+
+    beforeEach(() => {
+      serverColumn = { title: 'Test Column', cards: {} };
+      runTransaction.mockImplementation(async (ref, update) => {
+        expect(ref).toEqual({ path: 'boards/board1/columns/col1' });
+        serverColumn = update(serverColumn ?? null) ?? undefined;
+        return { committed: true, snapshot: { exists: () => serverColumn !== undefined } };
+      });
+    });
+
     const startEditing = (value) => {
       fireEvent.click(screen.getByTitle('Click to edit column title'));
       const input = screen.getByRole('textbox', { name: 'Column title' });
@@ -193,7 +207,7 @@ const mockProps = {
       render(<Column {...mockProps} />);
       fireEvent.keyDown(startEditing('  New name  '), { key: 'Enter' });
 
-      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'New name');
+      expect(renamedTo()).toBe('New name');
       expect(await screen.findByRole('button', { name: /new name/i })).toBeInTheDocument();
     });
 
@@ -225,7 +239,7 @@ const mockProps = {
 
       await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
 
-      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
+      expect(renamedTo()).toBe('Renamed');
     });
 
     test('blur after an earlier Escape still saves', async () => {
@@ -235,7 +249,7 @@ const mockProps = {
 
       await act(async () => fireEvent.blur(input));
 
-      expect(set).toHaveBeenCalledWith({ path: 'boards/board1/columns/col1/title' }, 'Renamed');
+      expect(renamedTo()).toBe('Renamed');
     });
 
     test('records an undoable rename', async () => {
@@ -246,11 +260,11 @@ const mockProps = {
       const input = startEditing('Renamed');
       await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
 
-      const path = 'boards/board1/columns/col1/title';
+      const path = 'boards/board1/columns/col1';
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Column renamed',
-        undo: [{ type: 'set', path, value: 'Test Column' }],
-        redo: [{ type: 'set', path, value: 'Renamed' }]
+        undo: [{ type: 'patch', path, values: { title: 'Test Column' } }],
+        redo: [{ type: 'patch', path, values: { title: 'Renamed' } }]
       });
     });
 
@@ -271,7 +285,7 @@ const mockProps = {
       vi.spyOn(console, 'error').mockImplementation(() => {});
       const recordAction = vi.fn();
       useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
-      set.mockRejectedValueOnce(new Error('denied'));
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
       render(<Column {...mockProps} />);
 
       const input = startEditing('Renamed');
@@ -280,6 +294,38 @@ const mockProps = {
       expect(mockShowNotification).toHaveBeenCalledWith('Error renaming column');
       expect(recordAction).not.toHaveBeenCalled();
       console.error.mockRestore();
+    });
+
+    test('renaming a deleted column does not recreate it and shows an error', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      serverColumn = undefined;
+      render(<Column {...mockProps} />);
+
+      const input = startEditing('Renamed');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      expect(serverColumn).toBeUndefined();
+      expect(mockShowNotification).toHaveBeenCalledWith('Error renaming column');
+      expect(recordAction).not.toHaveBeenCalled();
+      console.error.mockRestore();
+    });
+
+    test('undoing a rename after the column was deleted does not recreate it', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      render(<Column {...mockProps} />);
+
+      const input = startEditing('Renamed');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+      const [undo] = recordAction.mock.calls[0][0].undo;
+      serverColumn = undefined;
+      const { patchExistingNode } = await import('../utils/cardEdit');
+
+      await expect(patchExistingNode(undo.path, undo.values)).rejects.toThrow();
+      expect(serverColumn).toBeUndefined();
+      expect(set).not.toHaveBeenCalled();
     });
 
     describe.each([

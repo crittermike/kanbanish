@@ -1,6 +1,6 @@
 import { ref, set, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
-import { NODE_MISSING_MESSAGE } from '../utils/cardEdit';
+import { NODE_MISSING_MESSAGE, patchExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
@@ -350,17 +350,15 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       return;
     }
 
-    const namePath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/name`;
-    const nameRef = ref(database, namePath);
-    withRetry(() => set(nameRef, newName), { operationName: 'Update group name' })
+    // Patch only an existing group so a stale rename, undo or redo never recreates an ungrouped one
+    const groupPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
+    withRetry(() => patchExistingNode(groupPath, { name: newName }), { operationName: 'Update group name' })
       .then(() => {
         if (recordAction) {
           recordAction({
             description: 'Group renamed',
-            undo: [previousName === undefined
-              ? { type: 'remove', path: namePath }
-              : { type: 'set', path: namePath, value: previousName }],
-            redo: [{ type: 'set', path: namePath, value: newName }]
+            undo: [{ type: 'patch', path: groupPath, values: { name: previousName ?? null } }],
+            redo: [{ type: 'patch', path: groupPath, values: { name: newName } }]
           });
         }
       })
@@ -378,9 +376,13 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       return;
     }
 
-    const expandedRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/expanded`);
-    withRetry(() => set(expandedRef, expanded), { operationName: 'Toggle group expanded' })
+    const groupPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
+    withRetry(() => patchExistingNode(groupPath, { expanded }), { operationName: 'Toggle group expanded' })
       .catch(error => {
+        // The group was ungrouped meanwhile; nothing to collapse or expand
+        if (error?.message === NODE_MISSING_MESSAGE) {
+          return;
+        }
         console.error('Error updating group expanded state:', error);
       });
   }, [boardId, user]);
