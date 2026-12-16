@@ -2,6 +2,7 @@ import { renderHook, act } from '@testing-library/react';
 import { remove } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { patchExistingNode } from '../utils/cardEdit';
+import { startExclusiveTimer } from '../utils/exclusiveTimer';
 import { useColumnTimer } from './useColumnTimer';
 
 // Mock Firebase
@@ -11,6 +12,11 @@ vi.mock('../utils/firebase', () => ({
 
 vi.mock('../utils/cardEdit', () => ({
   patchExistingNode: vi.fn(() => Promise.resolve())
+}));
+
+vi.mock('../utils/exclusiveTimer', () => ({
+  startExclusiveTimer: vi.fn(() => Promise.resolve()),
+  supersedeTimerStarts: vi.fn()
 }));
 
 vi.mock('firebase/database', () => ({
@@ -34,15 +40,18 @@ describe('useColumnTimer', () => {
   });
 
   describe('startColumnTimer', () => {
-    it('should patch the timer into the existing column', async () => {
+    it('should start the timer exclusively on the column', async () => {
       const { result } = renderHook(() => useColumnTimer(mockProps));
 
       await act(async () => {
         result.current.startColumnTimer('col-1', 300);
       });
 
-      expect(patchExistingNode).toHaveBeenCalledTimes(1);
-      const callArgs = patchExistingNode.mock.calls[0][1].timer;
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
+      expect(startExclusiveTimer).toHaveBeenCalledWith('board-123', 'col-1', expect.any(Object));
+      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.duration).toBe(300);
       expect(callArgs.isRunning).toBe(true);
       expect(callArgs.pausedRemaining).toBe(null);
@@ -58,7 +67,7 @@ describe('useColumnTimer', () => {
         result.current.startColumnTimer('col-1', 300);
       });
 
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
     });
 
     it('should return early if user is null', async () => {
@@ -69,7 +78,7 @@ describe('useColumnTimer', () => {
         result.current.startColumnTimer('col-1', 300);
       });
 
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
     });
 
     it('should return early if columnId is falsy', async () => {
@@ -79,7 +88,7 @@ describe('useColumnTimer', () => {
         result.current.startColumnTimer(null, 300);
       });
 
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
     });
 
     it('should include workflowPhase in timer data', async () => {
@@ -90,12 +99,12 @@ describe('useColumnTimer', () => {
         result.current.startColumnTimer('col-1', 600);
       });
 
-      const callArgs = patchExistingNode.mock.calls[0][1].timer;
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.phase).toBe('INTERACTIONS');
     });
 
     it('should handle Firebase write errors', async () => {
-      vi.mocked(patchExistingNode).mockRejectedValueOnce(new Error('Firebase error'));
+      vi.mocked(startExclusiveTimer).mockRejectedValueOnce(new Error('Firebase error'));
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useColumnTimer(mockProps));
 
@@ -115,7 +124,7 @@ describe('useColumnTimer', () => {
         result.current.startColumnTimer('col-1', 300);
       });
 
-      const callArgs = patchExistingNode.mock.calls[0][1].timer;
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.startedAt).toBeGreaterThanOrEqual(beforeTime);
       expect(callArgs.startedAt).toBeLessThanOrEqual(Date.now());
     });
@@ -227,7 +236,7 @@ describe('useColumnTimer', () => {
         result.current.resumeColumnTimer('col-1', timerData);
       });
 
-      const callArgs = patchExistingNode.mock.calls[0][1].timer;
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.duration).toBe(150);
       expect(callArgs.isRunning).toBe(true);
       expect(callArgs.pausedRemaining).toBe(null);
@@ -248,7 +257,7 @@ describe('useColumnTimer', () => {
         result.current.resumeColumnTimer('col-1', timerData);
       });
 
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
     });
 
     it('should return early if timerData is null', async () => {
@@ -258,11 +267,11 @@ describe('useColumnTimer', () => {
         result.current.resumeColumnTimer('col-1', null);
       });
 
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
     });
 
     it('should handle Firebase write errors', async () => {
-      vi.mocked(patchExistingNode).mockRejectedValueOnce(new Error('Firebase error'));
+      vi.mocked(startExclusiveTimer).mockRejectedValueOnce(new Error('Firebase error'));
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const timerData = {
         duration: 300,
@@ -355,7 +364,7 @@ describe('useColumnTimer', () => {
         result.current.restartColumnTimer('col-1', timerData);
       });
 
-      const callArgs = patchExistingNode.mock.calls[0][1].timer;
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.duration).toBe(300); // Original duration, not pausedRemaining
       expect(callArgs.isRunning).toBe(true);
       expect(callArgs.pausedRemaining).toBe(null);
@@ -377,7 +386,7 @@ describe('useColumnTimer', () => {
         result.current.restartColumnTimer('col-1', timerData);
       });
 
-      const callArgs = patchExistingNode.mock.calls[0][1].timer;
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.phase).toBe('INTERACTIONS');
     });
 
@@ -388,7 +397,7 @@ describe('useColumnTimer', () => {
         result.current.restartColumnTimer('col-1', null);
       });
 
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
     });
 
     it('should return early if boardId is null', async () => {
@@ -406,11 +415,11 @@ describe('useColumnTimer', () => {
         result.current.restartColumnTimer('col-1', timerData);
       });
 
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
     });
 
     it('should handle Firebase write errors', async () => {
-      vi.mocked(patchExistingNode).mockRejectedValueOnce(new Error('Firebase error'));
+      vi.mocked(startExclusiveTimer).mockRejectedValueOnce(new Error('Firebase error'));
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const timerData = {
         duration: 300,
@@ -474,7 +483,7 @@ describe('useColumnTimer', () => {
       await act(async () => {
         result.current.startColumnTimer(colId, 300);
       });
-      expect(patchExistingNode).toHaveBeenCalledTimes(1);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
 
       // Pause timer
       const timerData = {
@@ -502,14 +511,14 @@ describe('useColumnTimer', () => {
       await act(async () => {
         result.current.resumeColumnTimer(colId, pausedTimerData);
       });
-      expect(patchExistingNode).toHaveBeenCalledTimes(1);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
 
       // Restart timer
       vi.clearAllMocks();
       await act(async () => {
         result.current.restartColumnTimer(colId, pausedTimerData);
       });
-      expect(patchExistingNode).toHaveBeenCalledTimes(1);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
 
       // Reset timer
       vi.clearAllMocks();
@@ -577,41 +586,28 @@ describe('useColumnTimer', () => {
   });
 
   describe('missing column', () => {
-    const missing = () => Promise.reject(new Error('This card no longer exists'));
+    const missing = () => Promise.reject(new Error('This timer’s column or board no longer exists'));
     const paused = { duration: 300, originalDuration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
     const cases = [
-      ['startColumnTimer', (r) => r.startColumnTimer('col-1', 300), "Couldn't start the timer"],
-      ['resumeColumnTimer', (r) => r.resumeColumnTimer('col-1', paused), "Couldn't update the timer"],
-      ['restartColumnTimer', (r) => r.restartColumnTimer('col-1', paused), "Couldn't update the timer"],
-      ['setColumnDefaultTimer', (r) => r.setColumnDefaultTimer('col-1', 600), "Couldn't save the column's default timer"]
+      ['startColumnTimer', startExclusiveTimer, (r) => r.startColumnTimer('col-1', 300), "Couldn't start the timer"],
+      ['resumeColumnTimer', startExclusiveTimer, (r) => r.resumeColumnTimer('col-1', paused), "Couldn't update the timer"],
+      ['restartColumnTimer', startExclusiveTimer, (r) => r.restartColumnTimer('col-1', paused), "Couldn't update the timer"],
+      ['setColumnDefaultTimer', patchExistingNode, (r) => r.setColumnDefaultTimer('col-1', 600), "Couldn't save the column's default timer"]
     ];
 
-    it.each(cases)('%s writes only through the existing column and keeps other timers', async (_name, run, message) => {
-      vi.mocked(patchExistingNode).mockImplementationOnce(missing);
+    it.each(cases)('%s shows a toast and removes nothing', async (_name, writeFn, run, message) => {
+      vi.mocked(writeFn).mockImplementationOnce(missing);
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const showNotification = vi.fn();
-      const columns = { 'col-1': {}, 'col-2': { timer: { isRunning: true } } };
-      const { result } = renderHook(() => useColumnTimer(createMockProps({ columns, showNotification })));
+      const { result } = renderHook(() => useColumnTimer(createMockProps({ showNotification })));
 
       await act(async () => {
         run(result.current);
       });
 
-      expect(patchExistingNode).toHaveBeenCalledWith('boards/board-123/columns/col-1', expect.any(Object));
       expect(remove).not.toHaveBeenCalled();
       expect(showNotification).toHaveBeenCalledWith(message);
       consoleErrorSpy.mockRestore();
-    });
-
-    it('clears other timers once the timer starts on an existing column', async () => {
-      const columns = { 'col-1': {}, 'col-2': { timer: { isRunning: true } } };
-      const { result } = renderHook(() => useColumnTimer(createMockProps({ columns })));
-
-      await act(async () => {
-        result.current.startColumnTimer('col-1', 300);
-      });
-
-      expect(remove).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -619,11 +615,11 @@ describe('useColumnTimer', () => {
     const running = { duration: 300, originalDuration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null };
     const paused = { duration: 300, originalDuration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
     const cases = [
-      ['startColumnTimer', patchExistingNode, (r) => r.startColumnTimer('col-1', 300), "Couldn't start the timer"],
+      ['startColumnTimer', startExclusiveTimer, (r) => r.startColumnTimer('col-1', 300), "Couldn't start the timer"],
       ['pauseColumnTimer', patchExistingNode, (r) => r.pauseColumnTimer('col-1', running), "Couldn't update the timer"],
-      ['resumeColumnTimer', patchExistingNode, (r) => r.resumeColumnTimer('col-1', paused), "Couldn't update the timer"],
+      ['resumeColumnTimer', startExclusiveTimer, (r) => r.resumeColumnTimer('col-1', paused), "Couldn't update the timer"],
       ['resetColumnTimer', remove, (r) => r.resetColumnTimer('col-1'), "Couldn't update the timer"],
-      ['restartColumnTimer', patchExistingNode, (r) => r.restartColumnTimer('col-1', running), "Couldn't update the timer"],
+      ['restartColumnTimer', startExclusiveTimer, (r) => r.restartColumnTimer('col-1', running), "Couldn't update the timer"],
       ['setColumnDefaultTimer (set)', patchExistingNode, (r) => r.setColumnDefaultTimer('col-1', 600), "Couldn't save the column's default timer"],
       ['setColumnDefaultTimer (clear)', remove, (r) => r.setColumnDefaultTimer('col-1', null), "Couldn't save the column's default timer"]
     ];
