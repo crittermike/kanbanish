@@ -231,6 +231,38 @@ describe('useUndoRedo', () => {
     expect(set).not.toHaveBeenCalled();
   });
 
+  test('undo, redo and their shortcuts write nothing while disabled', async () => {
+    const showNotification = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useUndoRedo({ boardId: 'board-1', showNotification, enabled }),
+      { initialProps: { enabled: true } }
+    );
+    act(() => {
+      result.current.recordAction({
+        description: 'Board renamed',
+        undo: [{ type: 'set', path: 'boards/board-1/title', value: 'old' }],
+        redo: [{ type: 'set', path: 'boards/board-1/title', value: 'new' }]
+      });
+    });
+    const capturedUndo = result.current.undo;
+
+    rerender({ enabled: false });
+    expect(result.current.canUndo).toBe(false);
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }));
+      await capturedUndo();
+      await result.current.redo();
+    });
+
+    expect(set).not.toHaveBeenCalled();
+    expect(showNotification).not.toHaveBeenCalled();
+    expect(result.current.pastCount).toBe(1);
+
+    rerender({ enabled: true });
+    expect(result.current.canUndo).toBe(true);
+  });
+
   test('history clears when boardId changes', () => {
     const showNotification = vi.fn();
     const { result, rerender } = renderHook(

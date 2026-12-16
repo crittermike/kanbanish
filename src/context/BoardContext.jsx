@@ -359,7 +359,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const {
     recordAction, discardAction, undo, redo,
     canUndo, canRedo, pastCount, futureCount
-  } = useUndoRedo({ boardId, showNotification });
+  } = useUndoRedo({ boardId, showNotification, enabled: boardStatus === 'ready' });
 
   // Board settings hook
   const {

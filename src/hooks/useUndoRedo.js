@@ -39,9 +39,11 @@ const MAX_HISTORY = 50;
  * @param {Object} params
  * @param {string|null} params.boardId - Current board ID (clears history on change)
  * @param {Function} params.showNotification - Notification function from NotificationContext
+ * @param {boolean} [params.enabled=true] - When false (board missing or not loaded), undo/redo
+ *   and their shortcuts do nothing, so no history entry can write to the board
  * @returns {Object} Undo/redo state and operations
  */
-export const useUndoRedo = ({ boardId, showNotification }) => {
+export const useUndoRedo = ({ boardId, showNotification, enabled = true }) => {
   // History lives in refs so undo/redo stay stable and always act on the
   // current stacks, even when called from a callback captured earlier
   // (e.g. a toast's Undo action). State mirrors it for rendering.
@@ -62,6 +64,10 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   // Track whether an undo/redo is currently executing to avoid recording it
   const isUndoRedoRef = useRef(false);
+
+  // A ref so callbacks captured earlier (e.g. a toast's Undo action) see the current value
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
 
   // Clear history when board changes
   useEffect(() => {
@@ -148,7 +154,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
    */
   const undo = useCallback(async () => {
     const currentPast = pastRef.current;
-    if (isUndoRedoRef.current || currentPast.length === 0) {
+    if (!enabledRef.current || isUndoRedoRef.current || currentPast.length === 0) {
       return;
     }
 
@@ -177,7 +183,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
    * Redo the last undone action. Ignored while another undo/redo is still saving.
    */
   const redo = useCallback(async () => {
-    if (isUndoRedoRef.current || futureRef.current.length === 0) {
+    if (!enabledRef.current || isUndoRedoRef.current || futureRef.current.length === 0) {
       return;
     }
 
@@ -207,6 +213,9 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
    * and Ctrl+Shift+Z / Cmd+Shift+Z (redo), plus Ctrl+Y (redo) off Mac.
    */
   useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
     const handleKeyDown = (e) => {
       // Don't intercept when user is typing in an input/textarea
       const tag = e.target.tagName;
@@ -240,15 +249,15 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [undo, redo]);
+  }, [enabled, undo, redo]);
 
   return {
     recordAction,
     discardAction,
     undo,
     redo,
-    canUndo: past.length > 0,
-    canRedo: future.length > 0,
+    canUndo: enabled && past.length > 0,
+    canRedo: enabled && future.length > 0,
     pastCount: past.length,
     futureCount: future.length
   };
