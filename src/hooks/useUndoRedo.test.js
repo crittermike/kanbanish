@@ -648,6 +648,75 @@ describe('useUndoRedo', () => {
     });
   });
 
+  describe('restoring a deleted card', () => {
+    const columnPath = 'boards/board-1/columns/col-1';
+    let serverColumn;
+    const deleteAction = card => ({
+      description: 'Card deleted',
+      undo: [{ type: 'restoreCard', path: columnPath, cardId: 'card-1', value: card }],
+      redo: [{ type: 'remove', path: `${columnPath}/cards/card-1` }]
+    });
+    const undoDelete = async (card, showNotification = vi.fn()) => {
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+      act(() => {
+        result.current.recordAction(deleteAction(card));
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      return result;
+    };
+
+    beforeEach(() => {
+      runTransaction.mockImplementation(async (_ref, update) => {
+        serverColumn = update(serverColumn);
+        return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+      });
+    });
+
+    test('restores the card exactly when nothing else changed', async () => {
+      const card = { content: 'Idea', createdBy: 'user-1', votes: 2 };
+      serverColumn = { title: 'Went well', cards: { 'card-2': { content: 'Other' } } };
+
+      const result = await undoDelete(card);
+
+      expect(serverColumn).toEqual({ title: 'Went well', cards: { 'card-2': { content: 'Other' }, 'card-1': card } });
+      expect(set).not.toHaveBeenCalled();
+      expect(result.current.futureCount).toBe(1);
+    });
+
+    test('does not recreate a column someone else deleted', async () => {
+      serverColumn = null;
+      const showNotification = vi.fn();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await undoDelete({ content: 'Idea' }, showNotification);
+
+      expect(serverColumn).toBeNull();
+      expect(set).not.toHaveBeenCalled();
+      expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      expect(result.current.pastCount).toBe(1);
+    });
+
+    test('restores a grouped card ungrouped when its group was removed', async () => {
+      serverColumn = { title: 'Went well', cards: {} };
+
+      await undoDelete({ content: 'Idea', groupId: 'group-1' });
+
+      expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea' });
+    });
+
+    test('restores a grouped card into its group when the group still exists', async () => {
+      const group = { name: 'Theme', cardIds: ['card-1', 'card-2'] };
+      serverColumn = { title: 'Went well', cards: { 'card-2': { content: 'Other', groupId: 'group-1' } }, groups: { 'group-1': group } };
+
+      await undoDelete({ content: 'Idea', groupId: 'group-1' });
+
+      expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea', groupId: 'group-1' });
+      expect(serverColumn.groups['group-1']).toEqual(group);
+    });
+  });
+
   test('redo of "Card added" does not recreate a column someone else deleted', async () => {
     let serverColumn = null;
     runTransaction.mockImplementation(async (_ref, update) => {

@@ -143,6 +143,29 @@ export async function setChildrenOfExistingNode(path, children) {
   }
 }
 
+export const COLUMN_MISSING_MESSAGE = 'This column no longer exists';
+
+// Restores a deleted card into the column at `columnPath` in one transaction, for undo of "Card
+// deleted". Rejects without writing anything when the column no longer exists, so a stale undo never
+// recreates it as an untitled ghost column; drops the card's `groupId` when that group is gone from
+// the column (someone ungrouped it meanwhile), so the card comes back ungrouped instead of nowhere.
+export async function restoreCardToColumn(columnPath, cardId, card) {
+  const result = await runCancellableTransaction(ref(database, columnPath), column => {
+    if (column === null) {
+      // Committing null on a missing column is a no-op; if the server has it, it reruns with it
+      return null;
+    }
+    const restored = { ...card };
+    if (restored.groupId && !column.groups?.[restored.groupId]) {
+      delete restored.groupId;
+    }
+    return { ...column, cards: { ...(column.cards || {}), [cardId]: restored } };
+  });
+  if (!result.snapshot.exists()) {
+    throw new Error(COLUMN_MISSING_MESSAGE);
+  }
+}
+
 export const NO_CARDS_TO_GROUP_MESSAGE = 'None of these cards exist anymore';
 
 const MAX_CANCELLED_GROUP_RETRIES = 3;

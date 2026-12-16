@@ -1,6 +1,6 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { groupExistingCards, patchExistingNode, setChildOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
+import { groupExistingCards, patchExistingNode, restoreCardToColumn, setChildOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
 import { moveCardInColumns } from '../utils/cardMove';
 import { database } from '../utils/firebase';
 import { isMacPlatform } from '../utils/platform';
@@ -66,7 +66,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   /**
    * Execute an array of Firebase operations.
-   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'group'|'move', path: string, value?: any, values?: Object, child?: string, groupId?: string}>} operations
+   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'group'|'move'|'restoreCard', path: string, value?: any, values?: Object, child?: string, groupId?: string, cardId?: string}>} operations
    */
   const executeOperations = useCallback(async (operations) => {
     const promises = operations.map(op => {
@@ -78,6 +78,9 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
       }
       if (op.type === 'group') {
         return groupExistingCards(op.path, op.groupId, op.value);
+      }
+      if (op.type === 'restoreCard') {
+        return restoreCardToColumn(op.path, op.cardId, op.value);
       }
       if (op.type === 'move') {
         return moveCardInColumns(op.path, op);
