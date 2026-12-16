@@ -622,6 +622,23 @@ describe('useGroups', () => {
       expect(history.current.canUndo).toBe(true);
     });
 
+    it('undo fails without recreating a column someone else deleted', async () => {
+      const { history, move, showNotification } = setup({
+        col1: { cards: { card1: { content: 'a' } } },
+        col2: { cards: {} }
+      }, 'col1', 'col2', null);
+      await move();
+      const server = { col2: { cards: { card1: { content: 'a' } } } };
+      serverColumns = server;
+
+      await act(async () => {
+        await history.current.undo();
+      });
+
+      expect(serverColumns).toBe(server);
+      expect(showNotification).toHaveBeenCalledWith('Undo failed');
+    });
+
     it('redo fails without recreating a group someone else ungrouped', async () => {
       const { history, move, showNotification } = setup({
         col1: { cards: { card1: { content: 'a' } }, groups: { g1: { cardIds: [] } } }

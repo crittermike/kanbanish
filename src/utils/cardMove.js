@@ -70,12 +70,15 @@ const existingGroupId = (column, card) => (card.groupId && column?.groups?.[card
 // value: the cached snapshot can miss votes, reactions or comments added by others (or hold this
 // client's pending optimistic votes), and separate writes could recreate a card someone else just
 // deleted or leave it in neither column after a partial failure. Rejects without writing anything
-// when the card is no longer in the source column or the target group is gone.
+// when the card is no longer in the source column or the target column or group is gone.
 const moveCardAcrossColumns = (base, cardId, sourceColumnId, targetColumnId, targetGroupId) =>
   runMoveTransaction(base, (columnsNow, write) => {
     const card = columnsNow[sourceColumnId]?.cards?.[cardId];
     if (!card) {
       return false; // The card was deleted or moved
+    }
+    if (!columnsNow[targetColumnId]) {
+      return false; // The target column was deleted, so writing the card would recreate it untitled
     }
     const targetGroup = targetGroupId ? columnsNow[targetColumnId]?.groups?.[targetGroupId] : null;
     if (targetGroupId && !targetGroup) {
@@ -136,7 +139,7 @@ const moveCardWithinColumn = (columnPath, cardId, targetGroupId) =>
  * Moves a card from one column to another (or the same one), into `groupId` or out of any group,
  * against the current server state of the columns at `columnsPath`. Only this card is added to or
  * removed from groups' cardIds; nothing is written when the card is no longer in `fromColumnId` or
- * the target group is gone (rejects), or when the card is already there (resolves unchanged).
+ * the target column or group is gone (rejects), or when the card is already there (resolves unchanged).
  *
  * @returns {Promise<{changed: boolean, previousGroupId: string|null}>}
  */
