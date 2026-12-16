@@ -1,7 +1,7 @@
-import { ref, set, remove, runTransaction } from 'firebase/database';
+import { ref, remove, runTransaction } from 'firebase/database';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNotification } from '../context/NotificationContext';
-import { saveCardEdit, setChildOfExistingNode } from '../utils/cardEdit';
+import { patchExistingNode, saveCardEdit, setChildOfExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { toggleReaction } from '../utils/reactionToggle';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
@@ -510,20 +510,15 @@ export function useCardOperations({
       return;
     }
     try {
-      const colorPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/color`;
-      const colorRef = ref(database, colorPath);
+      const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
       const previousColor = cardData.color || null;
       const nextColor = color || null;
-      if (nextColor) {
-        await set(colorRef, nextColor);
-      } else {
-        await remove(colorRef);
-      }
+      await patchExistingNode(cardPath, { color: nextColor });
       if (recordAction && previousColor !== nextColor) {
         recordAction({
           description: 'Card color changed',
-          undo: [previousColor ? { type: 'set', path: colorPath, value: previousColor } : { type: 'remove', path: colorPath }],
-          redo: [nextColor ? { type: 'set', path: colorPath, value: nextColor } : { type: 'remove', path: colorPath }]
+          undo: [{ type: 'patch', path: cardPath, values: { color: previousColor } }],
+          redo: [{ type: 'patch', path: cardPath, values: { color: nextColor } }]
         });
       }
     } catch (error) {
@@ -539,20 +534,15 @@ export function useCardOperations({
       return;
     }
     try {
-      const tagsPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/tags`;
-      const tagsRef = ref(database, tagsPath);
+      const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
       const previousTags = Array.isArray(cardData.tags) && cardData.tags.length > 0 ? cardData.tags : null;
       const nextTags = tags && tags.length > 0 ? tags : null;
-      if (nextTags) {
-        await set(tagsRef, nextTags);
-      } else {
-        await remove(tagsRef);
-      }
+      await patchExistingNode(cardPath, { tags: nextTags });
       if (recordAction && JSON.stringify(previousTags) !== JSON.stringify(nextTags)) {
         recordAction({
           description: 'Card labels changed',
-          undo: [previousTags ? { type: 'set', path: tagsPath, value: previousTags } : { type: 'remove', path: tagsPath }],
-          redo: [nextTags ? { type: 'set', path: tagsPath, value: nextTags } : { type: 'remove', path: tagsPath }]
+          undo: [{ type: 'patch', path: cardPath, values: { tags: previousTags } }],
+          redo: [{ type: 'patch', path: cardPath, values: { tags: nextTags } }]
         });
       }
     } catch (error) {

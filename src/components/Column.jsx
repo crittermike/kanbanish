@@ -1,4 +1,4 @@
-import { ref, set, remove } from 'firebase/database';
+import { ref, remove } from 'firebase/database';
 import { memo, useState, useRef, useEffect, useCallback } from 'react';
 import { useDrop } from 'react-dnd';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MoreVertical, Trash2, Plus } from 'react-feather';
@@ -6,6 +6,7 @@ import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
 import { addCardsWithData } from '../utils/boardUtils';
+import { patchExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { getDefaultGroupName } from '../utils/groupName';
 import { parsePastedCards } from '../utils/pasteCards';
@@ -172,18 +173,17 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
         return;
       }
 
-      const titlePath = `boards/${boardId}/columns/${columnId}/title`;
+      // Patch only an existing column so a stale rename, undo or redo never recreates a deleted one
+      const columnPath = `boards/${boardId}/columns/${columnId}`;
 
-      set(ref(database, titlePath), trimmedTitle)
+      patchExistingNode(columnPath, { title: trimmedTitle })
         .then(() => {
           setIsEditing(false);
           if (recordAction) {
             recordAction({
               description: 'Column renamed',
-              undo: [previousTitle === undefined
-                ? { type: 'remove', path: titlePath }
-                : { type: 'set', path: titlePath, value: previousTitle }],
-              redo: [{ type: 'set', path: titlePath, value: trimmedTitle }]
+              undo: [{ type: 'patch', path: columnPath, values: { title: previousTitle ?? null } }],
+              redo: [{ type: 'patch', path: columnPath, values: { title: trimmedTitle } }]
             });
           }
         })

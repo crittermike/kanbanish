@@ -1,4 +1,3 @@
-import { ref, remove, set } from 'firebase/database';
 import { useRef, useState, useCallback, useMemo, useEffect } from 'react';
 import {
   X, Tag,
@@ -10,9 +9,8 @@ import { useNotification } from '../../context/NotificationContext';
 import { useCardOperations } from '../../hooks/useCardOperations';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { getInitials } from '../../utils/avatarColors';
-import { saveCardEdit } from '../../utils/cardEdit';
+import { patchExistingNode, saveCardEdit } from '../../utils/cardEdit';
 import { sortColumnEntries } from '../../utils/columnOrder';
-import { database } from '../../utils/firebase';
 import {
   filterVisibleInteractionData,
   getDisabledReason,
@@ -350,16 +348,11 @@ const CardDetailModal = ({
     const original = cardData?.description || '';
     const savingKey = cardKey;
     if (trimmed === original || savingDescriptionKeysRef.current.has(savingKey)) return;
-    const descPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/description`;
-    const descRef = ref(database, descPath);
+    const cardPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
     savingDescriptionKeysRef.current.add(savingKey);
     setSavingDescriptionKeys(new Set(savingDescriptionKeysRef.current));
     try {
-      if (trimmed) {
-        await set(descRef, trimmed);
-      } else {
-        await remove(descRef);
-      }
+      await patchExistingNode(cardPath, { description: trimmed || null });
     } catch (error) {
       console.error('Error saving card description:', error);
       showNotification('Could not save the description. Please try again.');
@@ -369,9 +362,7 @@ const CardDetailModal = ({
       setSavingDescriptionKeys(new Set(savingDescriptionKeysRef.current));
     }
     if (recordAction) {
-      const toOp = value => (value
-        ? { type: 'set', path: descPath, value }
-        : { type: 'remove', path: descPath });
+      const toOp = value => ({ type: 'patch', path: cardPath, values: { description: value || null } });
       recordAction({
         description: 'Card description edited',
         undo: [toOp(original)],
