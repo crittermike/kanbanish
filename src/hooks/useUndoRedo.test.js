@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, test, beforeEach, afterEach, expect } from 'vitest';
+import { supersedeChildWrites } from '../utils/cardEdit';
 import { useUndoRedo } from './useUndoRedo';
 
 vi.mock('../utils/firebase', () => ({
@@ -714,6 +715,46 @@ describe('useUndoRedo', () => {
 
       expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea', groupId: 'group-1' });
       expect(serverColumn.groups['group-1']).toEqual(group);
+    });
+
+    test('re-adds the card to its group when the group exists without it in cardIds', async () => {
+      serverColumn = {
+        title: 'Went well',
+        cards: { 'card-2': { content: 'Other', groupId: 'group-1' } },
+        groups: { 'group-1': { name: 'Theme', cardIds: ['card-2'] } }
+      };
+
+      await undoDelete({ content: 'Idea', groupId: 'group-1' });
+
+      expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea', groupId: 'group-1' });
+      expect(serverColumn.groups['group-1'].cardIds).toEqual(['card-2', 'card-1']);
+    });
+
+    test('does not restore the card again when this client deleted it while the undo was saving', async () => {
+      serverColumn = { title: 'Went well', cards: {} };
+      runTransaction.mockImplementationOnce(async () => {
+        supersedeChildWrites(`${columnPath}/cards/card-1`, Promise.resolve());
+        throw new Error('set');
+      });
+
+      const result = await undoDelete({ content: 'Idea' });
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverColumn.cards).toEqual({});
+      expect(result.current.futureCount).toBe(1);
+    });
+
+    test('retries the restore when this client failed to delete the card while the undo was saving', async () => {
+      serverColumn = { title: 'Went well', cards: {} };
+      runTransaction.mockImplementationOnce(async () => {
+        supersedeChildWrites(`${columnPath}/cards/card-1`, Promise.reject(new Error('denied')));
+        throw new Error('set');
+      });
+
+      await undoDelete({ content: 'Idea' });
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverColumn.cards['card-1']).toEqual({ content: 'Idea' });
     });
   });
 
