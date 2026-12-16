@@ -713,7 +713,7 @@ describe('useGroups', () => {
     });
 
     it('shows an error and records no undo when renaming a group fails', async () => {
-      set.mockImplementation(() => Promise.reject(permissionDenied()));
+      runTransaction.mockImplementation(() => Promise.reject(permissionDenied()));
       const showNotification = vi.fn();
       const recordAction = vi.fn();
       const { result } = renderHook(() => useGroups(createMockProps({
@@ -949,15 +949,62 @@ describe('useGroups', () => {
   });
 
   describe('updateGroupName', () => {
-    it('should update the group name via Firebase set()', async () => {
-      const { result } = renderHook(() => useGroups(mockProps));
+    const groupPath = 'boards/board-123/columns/col1/groups/group1';
+    const columns = { col1: { groups: { group1: { name: 'Old Name', cardIds: ['c1'] } } } };
+
+    // Server state for transactions on the group node: `group` is what the server holds
+    const serveGroup = group => {
+      let current = group;
+      runTransaction.mockImplementation(async (_ref, update) => {
+        const next = update(current ?? null);
+        current = next ?? undefined;
+        return { committed: true, snapshot: snapshotOf(current) };
+      });
+      return () => current;
+    };
+
+    it('patches only the name of the existing group', async () => {
+      const server = serveGroup({ name: 'Old Name', cardIds: ['c1'] });
+      const { result } = renderHook(() => useGroups(createMockProps({ columns })));
 
       await act(async () => {
         result.current.updateGroupName('col1', 'group1', 'Renamed Group');
       });
 
-      expect(ref).toHaveBeenCalled();
-      expect(set).toHaveBeenCalledWith('mock-ref', 'Renamed Group');
+      expect(ref).toHaveBeenCalledWith({}, groupPath);
+      expect(set).not.toHaveBeenCalled();
+      expect(server()).toEqual({ name: 'Renamed Group', cardIds: ['c1'] });
+    });
+
+    it('retries a rename the SDK cancelled for an overlapping local write', async () => {
+      const server = serveGroup({ name: 'Old Name', cardIds: ['c1'] });
+      runTransaction.mockRejectedValueOnce(new Error('set'));
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({ columns, showNotification })));
+
+      await act(async () => {
+        result.current.updateGroupName('col1', 'group1', 'Renamed Group');
+      });
+
+      expect(server()).toEqual({ name: 'Renamed Group', cardIds: ['c1'] });
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+
+    it('does not recreate a removed group and shows an error', async () => {
+      const server = serveGroup(undefined);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const showNotification = vi.fn();
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({ columns, recordAction, showNotification })));
+
+      await act(async () => {
+        result.current.updateGroupName('col1', 'group1', 'New Name');
+      });
+
+      expect(server()).toBeUndefined();
+      expect(set).not.toHaveBeenCalled();
+      expect(showNotification).toHaveBeenCalledWith('Error renaming group');
+      expect(recordAction).not.toHaveBeenCalled();
     });
 
     it('should do nothing when boardId is null', async () => {
@@ -968,7 +1015,7 @@ describe('useGroups', () => {
         result.current.updateGroupName('col1', 'group1', 'New Name');
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should do nothing when user is null', async () => {
@@ -979,14 +1026,12 @@ describe('useGroups', () => {
         result.current.updateGroupName('col1', 'group1', 'New Name');
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     describe('undo recording', () => {
-      const path = 'boards/board-123/columns/col1/groups/group1/name';
-      const columns = { col1: { groups: { group1: { name: 'Old Name' } } } };
-
-      it('records the old and new names', async () => {
+      it('records patches of the old and new names', async () => {
+        serveGroup({ name: 'Old Name' });
         const recordAction = vi.fn();
         const { result } = renderHook(() => useGroups(createMockProps({ columns, recordAction })));
 
@@ -996,12 +1041,13 @@ describe('useGroups', () => {
 
         expect(recordAction).toHaveBeenCalledWith({
           description: 'Group renamed',
-          undo: [{ type: 'set', path, value: 'Old Name' }],
-          redo: [{ type: 'set', path, value: 'New Name' }]
+          undo: [{ type: 'patch', path: groupPath, values: { name: 'Old Name' } }],
+          redo: [{ type: 'patch', path: groupPath, values: { name: 'New Name' } }]
         });
       });
 
       it('removes the name on undo when the group had none', async () => {
+        serveGroup({});
         const recordAction = vi.fn();
         const unnamed = { col1: { groups: { group1: {} } } };
         const { result } = renderHook(() => useGroups(createMockProps({ columns: unnamed, recordAction })));
@@ -1010,7 +1056,24 @@ describe('useGroups', () => {
           result.current.updateGroupName('col1', 'group1', 'New Name');
         });
 
-        expect(recordAction.mock.calls[0][0].undo).toEqual([{ type: 'remove', path }]);
+        expect(recordAction.mock.calls[0][0].undo).toEqual([{ type: 'patch', path: groupPath, values: { name: null } }]);
+      });
+
+      it('undo after the group was removed does not recreate it', async () => {
+        const server = serveGroup({ name: 'Old Name' });
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useGroups(createMockProps({ columns, recordAction })));
+
+        await act(async () => {
+          result.current.updateGroupName('col1', 'group1', 'New Name');
+        });
+        const [undo] = recordAction.mock.calls[0][0].undo;
+        serveGroup(undefined);
+        const { patchExistingNode } = await import('../utils/cardEdit');
+
+        await expect(patchExistingNode(undo.path, undo.values)).rejects.toThrow();
+        expect(server()).toEqual({ name: 'New Name' });
+        expect(set).not.toHaveBeenCalled();
       });
 
       it('skips the write and records nothing for an unchanged name', async () => {
@@ -1021,32 +1084,47 @@ describe('useGroups', () => {
           result.current.updateGroupName('col1', 'group1', 'Old Name');
         });
 
-        expect(set).not.toHaveBeenCalled();
+        expect(runTransaction).not.toHaveBeenCalled();
         expect(recordAction).not.toHaveBeenCalled();
       });
     });
   });
 
   describe('toggleGroupExpanded', () => {
-    it('should set expanded to true via Firebase set()', async () => {
+    const groupOnServer = group => {
+      let current = group;
+      runTransaction.mockImplementation(async (_ref, update) => {
+        current = update(current ?? null) ?? undefined;
+        return { committed: true, snapshot: snapshotOf(current) };
+      });
+      return () => current;
+    };
+
+    it.each([true, false])('patches expanded to %s on the existing group', async expanded => {
+      const server = groupOnServer({ name: 'G', expanded: !expanded });
+      const { result } = renderHook(() => useGroups(mockProps));
+
+      await act(async () => {
+        result.current.toggleGroupExpanded('col1', 'group1', expanded);
+      });
+
+      expect(ref).toHaveBeenCalledWith({}, 'boards/board-123/columns/col1/groups/group1');
+      expect(set).not.toHaveBeenCalled();
+      expect(server()).toEqual({ name: 'G', expanded });
+    });
+
+    it('ignores a group that was removed without recreating it', async () => {
+      const server = groupOnServer(undefined);
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useGroups(mockProps));
 
       await act(async () => {
         result.current.toggleGroupExpanded('col1', 'group1', true);
       });
 
-      expect(ref).toHaveBeenCalled();
-      expect(set).toHaveBeenCalledWith('mock-ref', true);
-    });
-
-    it('should set expanded to false via Firebase set()', async () => {
-      const { result } = renderHook(() => useGroups(mockProps));
-
-      await act(async () => {
-        result.current.toggleGroupExpanded('col1', 'group1', false);
-      });
-
-      expect(set).toHaveBeenCalledWith('mock-ref', false);
+      expect(server()).toBeUndefined();
+      expect(set).not.toHaveBeenCalled();
+      expect(errorSpy).not.toHaveBeenCalled();
     });
 
     it('should do nothing when boardId is null', async () => {
@@ -1057,7 +1135,7 @@ describe('useGroups', () => {
         result.current.toggleGroupExpanded('col1', 'group1', true);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should do nothing when user is null', async () => {
@@ -1068,7 +1146,7 @@ describe('useGroups', () => {
         result.current.toggleGroupExpanded('col1', 'group1', true);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
   });
 });
