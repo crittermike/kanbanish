@@ -1,141 +1,11 @@
 import { ref, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
 import { groupExistingCards, NODE_MISSING_MESSAGE, patchExistingNode } from '../utils/cardEdit';
+import { moveCardInColumns } from '../utils/cardMove';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
 import { hasCardAddedSince } from '../utils/workflowUtils';
-
-const MAX_CANCELLED_MOVE_RETRIES = 3;
-
-// Returns a copy of `node` with `value` at `keys` (null removes it), copying only along the path
-const withValueAt = (node, [key, ...rest], value) => {
-  const copy = node && typeof node === 'object' ? { ...node } : {};
-  if (rest.length > 0) {
-    copy[key] = withValueAt(copy[key], rest, value);
-  } else if (value === null) {
-    delete copy[key];
-  } else {
-    copy[key] = value;
-  }
-  return copy;
-};
-
-// Runs `buildMove` (columnsNow, write) => boolean in one transaction on `base`, retrying transactions
-// the SDK cancelled with Error('set') for an overlapping local write. `write(keys, value, previous)`
-// records the change plus its undo/redo op; returning false means the card or target group is gone.
-// Resolves to the undo/redo ops of the committed state (empty, with nothing changed, when the current
-// state needs no change), rejects when the card or target group is gone.
-// No-op and missing cases commit the node unchanged instead of aborting: the SDK runs the update on
-// the local cache first and an abort there never reaches the server, so a stale cache would turn a
-// real move into a silent no-op. The outcome is decided from the last run, against server state.
-const runMoveTransaction = async (base, buildMove) => {
-  let ops = null;
-  const update = nodeNow => {
-    ops = null;
-    if (nodeNow === null) {
-      // Committing null on a missing node is a no-op; if the server has it, it reruns with it
-      return null;
-    }
-    const redo = [];
-    const undo = [];
-    let next = nodeNow;
-    const write = (keys, value, previous) => {
-      const path = `${base}/${keys.join('/')}`;
-      redo.push(value === null ? { type: 'remove', path } : { type: 'set', path, value });
-      undo.push(previous === undefined || previous === null
-        ? { type: 'remove', path }
-        : { type: 'set', path, value: previous });
-      next = withValueAt(next, keys, value);
-    };
-    if (!buildMove(nodeNow, write)) {
-      return nodeNow; // Missing card or group; ops stays null
-    }
-    ops = { undo, redo };
-    return redo.length > 0 ? next : nodeNow;
-  };
-
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const result = await runTransaction(ref(database, base), update);
-      if (!result.committed || !ops) {
-        throw new Error(NODE_MISSING_MESSAGE);
-      }
-      return ops;
-    } catch (error) {
-      if (error?.message !== 'set' || attempt >= MAX_CANCELLED_MOVE_RETRIES) {
-        throw error;
-      }
-    }
-  }
-};
-
-// Moves a card to another column in one transaction on the board's columns, built from their current
-// value: the cached snapshot can miss votes, reactions or comments added by others (or hold this
-// client's pending optimistic votes), and separate writes could recreate a card someone else just
-// deleted or leave it in neither column after a partial failure. The group cardIds updates and the
-// undo/redo ops are derived from the same state as the card. Rejects without writing anything when
-// the card is no longer in the source column.
-const moveCardAcrossColumns = (base, cardId, sourceColumnId, targetColumnId, targetGroupId) =>
-  runMoveTransaction(base, (columnsNow, write) => {
-    const card = columnsNow[sourceColumnId]?.cards?.[cardId];
-    if (!card) {
-      return false; // The card was deleted or moved
-    }
-    const targetGroup = targetGroupId ? columnsNow[targetColumnId]?.groups?.[targetGroupId] : null;
-    if (targetGroupId && !targetGroup) {
-      return false; // The target group was ungrouped, so the card would point at nothing
-    }
-
-    const { groupId: sourceGroupId, ...cardWithoutGroup } = card;
-    write([sourceColumnId, 'cards', cardId], null, card);
-    write([targetColumnId, 'cards', cardId], targetGroupId ? { ...cardWithoutGroup, groupId: targetGroupId } : cardWithoutGroup);
-
-    if (targetGroup) {
-      const currentCardIds = targetGroup.cardIds || [];
-      if (!currentCardIds.includes(cardId)) {
-        write([targetColumnId, 'groups', targetGroupId, 'cardIds'], [...currentCardIds, cardId], targetGroup.cardIds);
-      }
-    }
-    const sourceGroup = sourceGroupId && columnsNow[sourceColumnId]?.groups?.[sourceGroupId];
-    if (sourceGroup?.cardIds?.includes(cardId)) {
-      write([sourceColumnId, 'groups', sourceGroupId, 'cardIds'], sourceGroup.cardIds.filter(id => id !== cardId), sourceGroup.cardIds);
-    }
-    return true;
-  });
-
-// Moves a card into or out of a group within its column in one transaction on the column, so the
-// card's groupId and both groups' cardIds come from the current server state: writing cardIds from
-// the cached snapshot drops cards others grouped at the same time (leaving them hidden), and separate
-// writes could recreate a deleted card or ungrouped group. Rejects without writing anything when the
-// card or the target group is gone.
-const moveCardWithinColumn = (columnPath, cardId, targetGroupId) =>
-  runMoveTransaction(columnPath, (columnNow, write) => {
-    const card = columnNow.cards?.[cardId];
-    if (!card) {
-      return false; // The card was deleted or moved
-    }
-    const targetGroup = targetGroupId ? columnNow.groups?.[targetGroupId] : null;
-    if (targetGroupId && !targetGroup) {
-      return false; // The target group was ungrouped
-    }
-
-    const sourceGroupId = card.groupId || null;
-    if (sourceGroupId !== targetGroupId) {
-      write(['cards', cardId, 'groupId'], targetGroupId, card.groupId);
-    }
-    if (targetGroup) {
-      const currentCardIds = targetGroup.cardIds || [];
-      if (!currentCardIds.includes(cardId)) {
-        write(['groups', targetGroupId, 'cardIds'], [...currentCardIds, cardId], targetGroup.cardIds);
-      }
-    }
-    const sourceGroup = sourceGroupId && sourceGroupId !== targetGroupId && columnNow.groups?.[sourceGroupId];
-    if (sourceGroup?.cardIds?.includes(cardId)) {
-      write(['groups', sourceGroupId, 'cardIds'], sourceGroup.cardIds.filter(id => id !== cardId), sourceGroup.cardIds);
-    }
-    return true;
-  });
 
 const MAX_CANCELLED_UNGROUP_RETRIES = 3;
 
@@ -234,15 +104,21 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
     }
 
     const base = `boards/${boardId}/columns`;
-    const move = sourceColumnId === targetColumnId
-      ? () => moveCardWithinColumn(`${base}/${sourceColumnId}`, cardId, targetGroupId || null)
-      : () => moveCardAcrossColumns(base, cardId, sourceColumnId, targetColumnId, targetGroupId);
+    const redoOp = { type: 'move', path: base, cardId, fromColumnId: sourceColumnId, toColumnId: targetColumnId, groupId: targetGroupId || null };
 
-    // The transaction runs inside the attempt so each retry rereads the current state
-    return withRetry(move, { operationName: 'Move card' })
-      .then(({ undo: undoOps, redo: redoOps }) => {
-        if (recordAction && redoOps.length > 0) {
-          recordAction({ description: 'Card moved', undo: undoOps, redo: redoOps });
+    // The transaction runs inside the attempt so each retry rereads the current state. Undo/redo
+    // replay the move against the state current then, so they only move this card
+    return withRetry(() => moveCardInColumns(base, redoOp), { operationName: 'Move card' })
+      .then(({ changed, previousGroupId, previousBeforeCardId }) => {
+        if (recordAction && changed) {
+          const undoOp = {
+            ...redoOp,
+            fromColumnId: targetColumnId,
+            toColumnId: sourceColumnId,
+            groupId: previousGroupId,
+            beforeCardId: previousBeforeCardId
+          };
+          recordAction({ description: 'Card moved', undo: [undoOp], redo: [redoOp] });
         }
       })
       .catch(error => {
