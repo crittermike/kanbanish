@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { ref, set, remove } from 'firebase/database';
+import { get, ref, set, remove } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useGroups } from './useGroups';
 
@@ -10,6 +10,7 @@ vi.mock('../utils/firebase', () => ({
 
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
+  get: vi.fn(),
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve())
 }));
@@ -18,18 +19,28 @@ vi.mock('../utils/ids', () => ({
   generateId: vi.fn(() => 'mock-group-id')
 }));
 
-const createMockProps = (overrides = {}) => ({
-  boardId: 'board-123',
-  user: { uid: 'user1' },
-  columns: {},
-  ...overrides
-});
+const snapshotOf = value => ({ exists: () => value !== undefined && value !== null, val: () => value ?? null });
+
+// By default the server holds the same columns the hook was given; get() reads the last ref() path
+let serverColumns = {};
+const readServer = () => {
+  const path = ref.mock.calls.at(-1)?.[1] || '';
+  const [, , , ...rest] = path.split('/');
+  return snapshotOf(rest.reduce((node, key) => node?.[key], serverColumns));
+};
+
+const createMockProps = (overrides = {}) => {
+  const props = { boardId: 'board-123', user: { uid: 'user1' }, columns: {}, ...overrides };
+  serverColumns = props.columns;
+  return props;
+};
 
 describe('useGroups', () => {
   let mockProps;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    get.mockImplementation(() => Promise.resolve(readServer()));
     mockProps = createMockProps();
   });
 
@@ -404,6 +415,85 @@ describe('useGroups', () => {
         });
 
         expect(recordAction).not.toHaveBeenCalled();
+      });
+    });
+    describe('cross-column move uses the current server card', () => {
+      const P = 'boards/board-123/columns';
+      const localCard = { content: 'test', votes: 1, voters: { user1: 1 } };
+
+      it('preserves votes and comments on the server that the local snapshot lacks', async () => {
+        const recordAction = vi.fn();
+        const serverCard = {
+          content: 'test', votes: 2, voters: { user1: 1, user2: 1 }, comments: { c1: { content: 'hi' } }
+        };
+        const props = createMockProps({
+          recordAction,
+          columns: { col1: { cards: { card1: localCard } }, col2: { cards: {} } }
+        });
+        serverColumns = { col1: { cards: { card1: serverCard } }, col2: { cards: {} } };
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await result.current.moveCard('card1', 'col1', 'col2');
+        });
+
+        expect(ref).toHaveBeenCalledWith({}, `${P}/col1/cards/card1`);
+        expect(set).toHaveBeenCalledTimes(1);
+        expect(set).toHaveBeenCalledWith('mock-ref', serverCard);
+        const action = recordAction.mock.calls[0][0];
+        expect(action.redo).toContainEqual({ type: 'set', path: `${P}/col2/cards/card1`, value: serverCard });
+        expect(action.undo).toContainEqual({ type: 'set', path: `${P}/col1/cards/card1`, value: serverCard });
+      });
+
+      it('writes nothing and records no undo when the card was deleted on the server', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const recordAction = vi.fn();
+        const props = createMockProps({
+          recordAction,
+          columns: {
+            col1: { cards: { card1: { ...localCard, groupId: 'g1' } }, groups: { g1: { cardIds: ['card1', 'card2'] } } },
+            col2: { cards: {}, groups: { g2: { cardIds: ['card3'] } } }
+          }
+        });
+        serverColumns = { col1: { cards: {} }, col2: { cards: {} } };
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await expect(result.current.moveCard('card1', 'col1', 'col2', 'g2')).rejects.toThrow('This card no longer exists');
+        });
+
+        expect(set).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        expect(recordAction).not.toHaveBeenCalled();
+      });
+
+      it('rereads the card on every retry attempt', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const serverCard = { content: 'test', votes: 3 };
+          remove.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('offline'), { code: 'NETWORK_ERROR' })));
+          const props = createMockProps({ columns: { col1: { cards: { card1: localCard } }, col2: { cards: {} } } });
+          serverColumns = { col1: { cards: { card1: { content: 'test', votes: 2 } } }, col2: { cards: {} } };
+          get.mockImplementationOnce(() => Promise.resolve(readServer()))
+            .mockImplementationOnce(() => Promise.resolve(snapshotOf(serverCard)));
+          const { result } = renderHook(() => useGroups(props));
+
+          let promise;
+          act(() => {
+            promise = result.current.moveCard('card1', 'col1', 'col2');
+          });
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(10000);
+          });
+          await expect(promise).resolves.toBeUndefined();
+
+          expect(get).toHaveBeenCalledTimes(2);
+          expect(set).toHaveBeenLastCalledWith('mock-ref', serverCard);
+        } finally {
+          vi.useRealTimers();
+          remove.mockImplementation(() => Promise.resolve());
+        }
       });
     });
   });

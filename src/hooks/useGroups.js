@@ -1,5 +1,6 @@
-import { ref, set, remove } from 'firebase/database';
+import { get, ref, set, remove } from 'firebase/database';
 import { useCallback } from 'react';
+import { NODE_MISSING_MESSAGE } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
@@ -19,6 +20,10 @@ import { hasCardAddedSince } from '../utils/workflowUtils';
  * @param {Function|null} [params.showNotification] - Shows an error toast when a write fails
  * @returns {Object} Group operations
  */
+const applyOps = ops => Promise.all(ops.map(op => (op.type === 'set'
+  ? set(ref(database, op.path), op.value)
+  : remove(ref(database, op.path)))));
+
 export const useGroups = ({ boardId, user, columns, recordAction = null, showNotification = null }) => {
   // Move a card between columns or into/out of groups
   const moveCard = useCallback((cardId, sourceColumnId, targetColumnId, targetGroupId = null) => {
@@ -64,6 +69,18 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       }
     };
 
+    // Issue the writes inside the attempt so each retry re-sends them; resolves to the undo/redo ops
+    const commit = attempt => withRetry(attempt, { operationName: 'Move card' })
+      .then(({ undo: undoOps, redo: redoOps }) => {
+        if (recordAction) {
+          recordAction({ description: 'Card moved', undo: undoOps, redo: redoOps });
+        }
+      })
+      .catch(error => {
+        console.error('Error moving card:', error);
+        throw error; // Re-throw so caller can handle it
+      });
+
     if (sourceColumnId === targetColumnId) {
       // Moving within the same column (grouping/ungrouping)
       if ((cardData.groupId || null) === (targetGroupId || null)) {
@@ -87,36 +104,36 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       const sourceCardPath = `${base}/${sourceColumnId}/cards/${cardId}`;
       const targetCardPath = `${base}/${targetColumnId}/cards/${cardId}`;
 
-      // Create new card data, setting groupId if moving into a group
-      const { groupId: _groupId, ...cardDataWithoutGroup } = cardData;
-      const newCardData = targetGroupId
-        ? { ...cardDataWithoutGroup, groupId: targetGroupId }
-        : cardDataWithoutGroup;
-
-      forward.push({ type: 'remove', path: sourceCardPath });
-      forward.push({ type: 'set', path: targetCardPath, value: newCardData });
-      undo.push({ type: 'remove', path: targetCardPath });
-      undo.push({ type: 'set', path: sourceCardPath, value: cardData });
-
       if (targetGroupId) {
         addToTargetGroup();
       }
       removeFromSourceGroup();
+
+      // Read the card fresh before every attempt: the local snapshot can miss votes, reactions or
+      // comments added by others (or hold this client's pending optimistic votes), and writing it
+      // would also recreate a card someone else just deleted.
+      return commit(async () => {
+        const snapshot = await get(ref(database, sourceCardPath));
+        if (!snapshot.exists()) {
+          throw new Error(NODE_MISSING_MESSAGE);
+        }
+        const freshCard = snapshot.val();
+        const { groupId: _groupId, ...cardWithoutGroup } = freshCard;
+        const newCardData = targetGroupId ? { ...cardWithoutGroup, groupId: targetGroupId } : cardWithoutGroup;
+        const cardForward = [
+          { type: 'remove', path: sourceCardPath },
+          { type: 'set', path: targetCardPath, value: newCardData }
+        ];
+        const cardUndo = [
+          { type: 'remove', path: targetCardPath },
+          { type: 'set', path: sourceCardPath, value: freshCard }
+        ];
+        await applyOps([...cardForward, ...forward]);
+        return { undo: [...cardUndo, ...undo], redo: [...cardForward, ...forward] };
+      });
     }
 
-    // Issue the writes inside the callback so each retry re-sends them
-    return withRetry(() => Promise.all(forward.map(op => (op.type === 'set'
-      ? set(ref(database, op.path), op.value)
-      : remove(ref(database, op.path))))), { operationName: 'Move card' })
-      .then(() => {
-        if (recordAction) {
-          recordAction({ description: 'Card moved', undo, redo: forward });
-        }
-      })
-      .catch(error => {
-        console.error('Error moving card:', error);
-        throw error; // Re-throw so caller can handle it
-      });
+    return commit(() => applyOps(forward).then(() => ({ undo, redo: forward })));
   }, [boardId, user, columns, recordAction]);
 
   // Create a new group with selected cards

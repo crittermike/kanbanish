@@ -263,6 +263,7 @@ users/{userId}/preferences/
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
 - **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card and group votes write both in one `runTransaction` on the card or group node so they stay in step, the total never goes below zero and the vote limit is rechecked against the latest entry; a transaction the SDK cancels for an overlapping local write (`Error("set")`) is retried; Reset all votes clears only `votes`/`voters` on each card and group in its own `runTransaction`, so it keeps concurrent edits and never recreates deleted or moved items
 - **Card text edits** (and their undo/redo, a `patch` op in `useUndoRedo`) merge only the changed fields into the current card in one `runTransaction` (`utils/cardEdit.js`) and fail instead of recreating a card someone else deleted or moved
+- **Cross-column card moves** (`moveCard` in `useGroups`) read the card fresh from the server on every attempt and write that, not the local snapshot; if the card is gone they write nothing, record no undo and reject so the caller shows an error
 - **Reactions** track both count and per-user state for toggling; a toggle flips the user's marker and sets `count` to the number of reactors in one `runTransaction` on the `reactions/{emoji}` node (`utils/reactionToggle.js`), retrying SDK-cancelled (`Error("set")`) transactions
 - **Groups** hold a `cardIds` array; cards reference their group via `groupId`
 
