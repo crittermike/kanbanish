@@ -38,13 +38,15 @@ export function addColumn(boardId, title = 'New Column', columns = {}) {
  * Moves a column one step left or right. The complete ordering is written as
  * one `columnOrder` value, never into the column nodes, so concurrent moves
  * can't leave a mixed ordering and a stale move can't recreate a deleted column.
+ * It is written inside the existing board in one transaction, so a stale move
+ * never recreates a deleted board as an empty ghost board.
  *
  * @param {string} boardId - The ID of the board
  * @param {Object} columns - The board's current columns
  * @param {Object} columnOrder - The board's current columnId → rank map
  * @param {string} columnId - The column to move
  * @param {'left'|'right'} direction - Which way to move it
- * @returns {Promise} - Resolves when the ordering is written; rejects if the move isn't possible
+ * @returns {Promise} - Resolves when the ordering is written; rejects if the move isn't possible or the board is gone
  */
 export function moveColumn(boardId, columns, columnOrder, columnId, direction) {
   if (!boardId) {
@@ -54,7 +56,7 @@ export function moveColumn(boardId, columns, columnOrder, columnId, direction) {
   if (!orders) {
     return Promise.reject(new Error('Column cannot be moved'));
   }
-  return set(ref(database, `boards/${boardId}/columnOrder`), orders);
+  return setChildrenOfExistingNode(`boards/${boardId}`, { columnOrder: orders });
 }
 
 /**

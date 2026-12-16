@@ -511,35 +511,55 @@ describe('createBoardFromTemplate', () => {
 });
 
 describe('moveColumn', () => {
+  let serverBoard;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    ref.mockImplementation((_db, path) => path);
+    serverBoard = { title: 'Board', columnOrder: { a_1: 0 } };
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverBoard = update(serverBoard);
+      return { committed: true, snapshot: { exists: () => serverBoard !== null } };
+    });
   });
 
-  it('writes the complete ordering as one columnOrder value, never into column nodes', async () => {
+  afterEach(() => {
+    ref.mockImplementation(() => 'mock-ref');
+  });
+
+  it('writes the complete ordering as one columnOrder value inside the board, never into column nodes', async () => {
     const columns = { a_1: { title: 'A' }, b_2: { title: 'B' }, c_3: { title: 'C' } };
-    ref.mockImplementation((_db, path) => path);
 
     await moveColumn('board-1', columns, null, 'a_1', 'right');
 
-    expect(set).toHaveBeenCalledTimes(1);
-    expect(set).toHaveBeenCalledWith('boards/board-1/columnOrder', { b_2: 0, a_1: 1, c_3: 2 });
-    ref.mockImplementation(() => 'mock-ref');
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+    expect(runTransaction.mock.calls[0][0]).toBe('boards/board-1');
+    expect(serverBoard).toEqual({ title: 'Board', columnOrder: { b_2: 0, a_1: 1, c_3: 2 } });
+    expect(set).not.toHaveBeenCalled();
   });
 
   it('drops columns that no longer exist from the written ordering', async () => {
     const columns = { a_1: {}, c_3: {} };
-    ref.mockImplementation((_db, path) => path);
 
     await moveColumn('board-1', columns, { a_1: 0, b_2: 1, c_3: 2 }, 'c_3', 'left');
 
-    expect(set).toHaveBeenCalledWith('boards/board-1/columnOrder', { c_3: 0, a_1: 1 });
-    ref.mockImplementation(() => 'mock-ref');
+    expect(serverBoard.columnOrder).toEqual({ c_3: 0, a_1: 1 });
+  });
+
+  it('rejects without recreating a board that was deleted', async () => {
+    serverBoard = null;
+    const columns = { a_1: {}, b_2: {} };
+
+    await expect(moveColumn('board-1', columns, null, 'a_1', 'right')).rejects.toThrow();
+    expect(serverBoard).toBeNull();
+    expect(set).not.toHaveBeenCalled();
   });
 
   it('rejects moves past either end without writing', async () => {
     const columns = { a_1: {}, b_2: {} };
     await expect(moveColumn('board-1', columns, null, 'a_1', 'left')).rejects.toThrow('Column cannot be moved');
     await expect(moveColumn('board-1', columns, null, 'b_2', 'right')).rejects.toThrow('Column cannot be moved');
+    expect(runTransaction).not.toHaveBeenCalled();
     expect(set).not.toHaveBeenCalled();
   });
 });
