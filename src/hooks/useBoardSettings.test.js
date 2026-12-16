@@ -8,7 +8,7 @@ vi.mock('../utils/firebase', () => ({
 }));
 
 vi.mock('firebase/database', () => ({
-  ref: vi.fn(() => 'mock-ref'),
+  ref: vi.fn((_db, path) => path),
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve())
 }));
@@ -60,25 +60,86 @@ describe('useBoardSettings', () => {
   });
 
   describe('updateBoardSettings', () => {
-    it('should write merged settings to Firebase when boardId and user exist', async () => {
+    it('should write only the changed key to its own child path', async () => {
       const { result } = renderHook(() => useBoardSettings(mockProps));
 
       await act(async () => {
-        result.current.updateBoardSettings({ votingEnabled: false });
+        await result.current.updateBoardSettings({ sortByVotes: true });
       });
 
-      expect(ref).toHaveBeenCalledWith({}, 'boards/board-123/settings');
-      expect(set).toHaveBeenCalledWith('mock-ref', {
-        votingEnabled: false,
-        downvotingEnabled: false,
-        multipleVotesAllowed: false,
-        votesPerUser: 3,
-        sortByVotes: false,
-        retrospectiveMode: false,
-        workflowPhase: 'CREATION',
-        resultsViewIndex: 0,
-        flowStartedAt: null
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledWith('boards/board-123/settings/sortByVotes', true);
+      expect(ref).not.toHaveBeenCalledWith({}, 'boards/board-123/settings');
+    });
+
+    it('should write each key of a multi-key change and no others', async () => {
+      const { result } = renderHook(() => useBoardSettings(mockProps));
+
+      await act(async () => {
+        await result.current.updateBoardSettings({
+          retrospectiveMode: true,
+          workflowPhase: 'CREATION',
+          votingEnabled: true,
+          flowStartedAt: 123,
+          resultsViewIndex: null
+        });
       });
+
+      expect(set.mock.calls).toEqual([
+        ['boards/board-123/settings/retrospectiveMode', true],
+        ['boards/board-123/settings/workflowPhase', 'CREATION'],
+        ['boards/board-123/settings/votingEnabled', true],
+        ['boards/board-123/settings/flowStartedAt', 123],
+        ['boards/board-123/settings/resultsViewIndex', null]
+      ]);
+    });
+
+    it('should resolve only after every key is saved', async () => {
+      let finishSecond;
+      set
+        .mockReturnValueOnce(Promise.resolve())
+        .mockReturnValueOnce(new Promise(resolve => { finishSecond = resolve; }));
+      const { result } = renderHook(() => useBoardSettings(mockProps));
+
+      let settled = false;
+      let pending;
+      act(() => {
+        pending = result.current.updateBoardSettings({ workflowPhase: 'GROUPING', resultsViewIndex: 0 })
+          .then(() => { settled = true; });
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(settled).toBe(false);
+      expect(mockProps.setters.setWorkflowPhase).not.toHaveBeenCalled();
+
+      await act(async () => {
+        finishSecond();
+        await pending;
+      });
+
+      expect(settled).toBe(true);
+      expect(mockProps.setters.setWorkflowPhase).toHaveBeenCalledWith('GROUPING');
+      expect(mockProps.setters.setResultsViewIndex).toHaveBeenCalledWith(0);
+    });
+
+    it('should show the toast and not apply locally when any key of a multi-key change fails', async () => {
+      const error = new Error('PERMISSION_DENIED');
+      set
+        .mockReturnValueOnce(Promise.resolve())
+        .mockReturnValueOnce(Promise.reject(error));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useBoardSettings({ ...mockProps, showNotification }));
+
+      await act(async () => {
+        await result.current.updateBoardSettings({ retrospectiveMode: true, workflowPhase: 'CREATION' });
+      });
+
+      expect(showNotification).toHaveBeenCalledWith('Couldn\'t save the board settings');
+      expect(mockProps.setters.setRetrospectiveMode).not.toHaveBeenCalled();
+      expect(mockProps.setters.setWorkflowPhase).not.toHaveBeenCalled();
+      consoleSpy.mockRestore();
     });
 
     it('should call applySettingsLocally after successful Firebase write', async () => {
@@ -141,39 +202,6 @@ describe('useBoardSettings', () => {
 
       expect(set).not.toHaveBeenCalled();
       expect(props.setters.setSortByVotesState).toHaveBeenCalledWith(true);
-    });
-
-    it('should merge new settings with existing state for Firebase write', async () => {
-      const props = createMockProps({
-        settingsState: {
-          votingEnabled: true,
-          downvotingEnabled: true,
-          multipleVotesAllowed: true,
-          votesPerUser: 5,
-          sortByVotes: true,
-          retrospectiveMode: true,
-          workflowPhase: 'INTERACTIONS',
-          resultsViewIndex: 2,
-          flowStartedAt: 123
-        }
-      });
-      const { result } = renderHook(() => useBoardSettings(props));
-
-      await act(async () => {
-        result.current.updateBoardSettings({ votesPerUser: 10 });
-      });
-
-      expect(set).toHaveBeenCalledWith('mock-ref', {
-        votingEnabled: true,
-        downvotingEnabled: true,
-        multipleVotesAllowed: true,
-        votesPerUser: 10,
-        sortByVotes: true,
-        retrospectiveMode: true,
-        workflowPhase: 'INTERACTIONS',
-        resultsViewIndex: 2,
-        flowStartedAt: 123
-      });
     });
   });
 
@@ -293,9 +321,7 @@ describe('useBoardSettings', () => {
         result.current.updateVotingEnabled(false);
       });
 
-      expect(set).toHaveBeenCalled();
-      const settingsArg = set.mock.calls[0][1];
-      expect(settingsArg.votingEnabled).toBe(false);
+      expect(set).toHaveBeenCalledWith('boards/board-123/settings/votingEnabled', false);
     });
 
     it('should call updateBoardSettings with downvotingEnabled via updateDownvotingEnabled', async () => {
@@ -305,9 +331,7 @@ describe('useBoardSettings', () => {
         result.current.updateDownvotingEnabled(true);
       });
 
-      expect(set).toHaveBeenCalled();
-      const settingsArg = set.mock.calls[0][1];
-      expect(settingsArg.downvotingEnabled).toBe(true);
+      expect(set).toHaveBeenCalledWith('boards/board-123/settings/downvotingEnabled', true);
     });
 
     it('should call updateBoardSettings with multipleVotesAllowed via updateMultipleVotesAllowed', async () => {
@@ -317,9 +341,7 @@ describe('useBoardSettings', () => {
         result.current.updateMultipleVotesAllowed(true);
       });
 
-      expect(set).toHaveBeenCalled();
-      const settingsArg = set.mock.calls[0][1];
-      expect(settingsArg.multipleVotesAllowed).toBe(true);
+      expect(set).toHaveBeenCalledWith('boards/board-123/settings/multipleVotesAllowed', true);
     });
 
     it('should call updateBoardSettings with votesPerUser via updateVotesPerUser', async () => {
@@ -329,9 +351,7 @@ describe('useBoardSettings', () => {
         result.current.updateVotesPerUser(10);
       });
 
-      expect(set).toHaveBeenCalled();
-      const settingsArg = set.mock.calls[0][1];
-      expect(settingsArg.votesPerUser).toBe(10);
+      expect(set).toHaveBeenCalledWith('boards/board-123/settings/votesPerUser', 10);
     });
 
     it('should call updateBoardSettings with sortByVotes via setSortByVotes', async () => {
@@ -341,9 +361,7 @@ describe('useBoardSettings', () => {
         result.current.setSortByVotes(true);
       });
 
-      expect(set).toHaveBeenCalled();
-      const settingsArg = set.mock.calls[0][1];
-      expect(settingsArg.sortByVotes).toBe(true);
+      expect(set).toHaveBeenCalledWith('boards/board-123/settings/sortByVotes', true);
     });
   });
 });
