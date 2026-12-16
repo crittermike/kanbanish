@@ -837,6 +837,20 @@ describe('useGroups', () => {
       expect(server()).toEqual({ name: 'Renamed Group', cardIds: ['c1'] });
     });
 
+    it('retries a rename the SDK cancelled for an overlapping local write', async () => {
+      const server = serveGroup({ name: 'Old Name', cardIds: ['c1'] });
+      runTransaction.mockRejectedValueOnce(new Error('set'));
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useGroups(createMockProps({ columns, showNotification })));
+
+      await act(async () => {
+        result.current.updateGroupName('col1', 'group1', 'Renamed Group');
+      });
+
+      expect(server()).toEqual({ name: 'Renamed Group', cardIds: ['c1'] });
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+
     it('does not recreate a removed group and shows an error', async () => {
       const server = serveGroup(undefined);
       vi.spyOn(console, 'error').mockImplementation(() => {});

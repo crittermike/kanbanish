@@ -5,11 +5,27 @@ const EDITABLE_FIELDS = ['content', 'displayName', 'userColor'];
 
 export const NODE_MISSING_MESSAGE = 'This card no longer exists';
 
+const MAX_CANCELLED_PATCH_RETRIES = 3;
+
+// The SDK cancels a pending transaction with Error('set') when this client writes a path inside
+// the node (e.g. a timer pause or card move); retry those instead of failing the patch
+async function runCancellableTransaction(nodeRef, update) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await runTransaction(nodeRef, update);
+    } catch (error) {
+      if (error?.message !== 'set' || attempt >= MAX_CANCELLED_PATCH_RETRIES) {
+        throw error;
+      }
+    }
+  }
+}
+
 // Merges `values` into the node at `path` in one transaction (null removes a field). Rejects without
 // writing anything when the node no longer exists, so a stale edit, undo or redo never recreates a
 // card another participant deleted or moved as a stub missing its author, votes and comments.
 export async function patchExistingNode(path, values) {
-  const result = await runTransaction(ref(database, path), node => {
+  const result = await runCancellableTransaction(ref(database, path), node => {
     if (node === null) {
       // Committing null on a missing node is a no-op; if the server has the node, it reruns with it
       return null;

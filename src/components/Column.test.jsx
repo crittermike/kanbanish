@@ -312,6 +312,21 @@ const mockProps = {
       console.error.mockRestore();
     });
 
+    test('retries a rename the SDK cancelled for an overlapping local write', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      runTransaction.mockRejectedValueOnce(new Error('set'));
+      render(<Column {...mockProps} />);
+
+      const input = startEditing('Renamed');
+      await act(async () => fireEvent.keyDown(input, { key: 'Enter' }));
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(renamedTo()).toBe('Renamed');
+      expect(mockShowNotification).not.toHaveBeenCalledWith('Error renaming column');
+      expect(recordAction).toHaveBeenCalled();
+    });
+
     test('undoing a rename after the column was deleted does not recreate it', async () => {
       const recordAction = vi.fn();
       useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
