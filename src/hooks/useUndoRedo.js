@@ -1,6 +1,6 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { patchExistingNode, setChildOfExistingNode } from '../utils/cardEdit';
+import { groupExistingCards, patchExistingNode, setChildOfExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { isMacPlatform } from '../utils/platform';
 
@@ -17,7 +17,9 @@ const MAX_HISTORY = 50;
  * or { type: 'patch', path: string, values: Object }, which merges values (null removes a field)
  * into the node only if it still exists, and fails otherwise,
  * or { type: 'setChild', path: string, child: string, value: any }, which writes value at the
- * child path (e.g. `comments/{id}`) inside the node only if it still exists, and fails otherwise.
+ * child path (e.g. `comments/{id}`) inside the node only if it still exists, and fails otherwise,
+ * or { type: 'group', path: string, groupId: string, value: Object }, which writes the group into
+ * the column at path and sets groupId on only its cards that still exist, and fails if none do.
  */
 
 /**
@@ -58,7 +60,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   /**
    * Execute an array of Firebase operations.
-   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild', path: string, value?: any, values?: Object, child?: string}>} operations
+   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'group', path: string, value?: any, values?: Object, child?: string, groupId?: string}>} operations
    */
   const executeOperations = useCallback(async (operations) => {
     const promises = operations.map(op => {
@@ -67,6 +69,9 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
       }
       if (op.type === 'setChild') {
         return setChildOfExistingNode(op.path, op.child, op.value);
+      }
+      if (op.type === 'group') {
+        return groupExistingCards(op.path, op.groupId, op.value);
       }
       const dbRef = ref(database, op.path);
       if (op.type === 'set') {

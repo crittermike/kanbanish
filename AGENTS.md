@@ -267,6 +267,7 @@ users/{userId}/preferences/
 - **Cross-column card moves** (`moveCard` in `useGroups`) run one `runTransaction` on `boards/{id}/columns` that removes the card, writes its current value (only `groupId` changed) to the target and updates both groups' `cardIds`, with undo/redo built from that same state; if the card is gone they write nothing, record no undo and reject so the caller shows an error; SDK-cancelled (`Error("set")`) transactions are retried
 - **Reactions** track both count and per-user state for toggling; a toggle flips the user's marker and sets `count` to the number of reactors in one `runTransaction` on the `reactions/{emoji}` node (`utils/reactionToggle.js`), retrying SDK-cancelled (`Error("set")`) transactions
 - **Groups** hold a `cardIds` array; cards reference their group via `groupId`
+- **Grouping writes** (create group, redo of "Cards grouped", undo of "Cards ungrouped", a `group` op in `useUndoRedo`) run one `runTransaction` on the column (`groupExistingCards` in `utils/cardEdit.js`) that writes the group and sets `groupId` only on its cards that still exist, dropping deleted ones from `cardIds`; if none exist it writes nothing and fails
 
 ## Steps (Health → Add → Group → Vote → Discuss → Poll)
 

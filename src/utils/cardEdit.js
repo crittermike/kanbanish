@@ -53,6 +53,56 @@ export async function setChildOfExistingNode(path, childPath, value) {
   }
 }
 
+export const NO_CARDS_TO_GROUP_MESSAGE = 'None of these cards exist anymore';
+
+const MAX_CANCELLED_GROUP_RETRIES = 3;
+
+// Writes the group at `groups/{groupId}` and points its cards at it in one transaction on the
+// column at `columnPath`, built from the current column: only cards that still exist get `groupId`
+// and stay in the group's cardIds, so a stale group, undo or redo never recreates a deleted card as
+// a stub. Rejects without writing anything when none of the group's cards exist. Resolves to the
+// card IDs that were grouped.
+export async function groupExistingCards(columnPath, groupId, group) {
+  let groupedCardIds = [];
+  const buildGroup = column => {
+    groupedCardIds = [];
+    if (column === null) {
+      // Committing null on a missing column is a no-op; if the server has it, it reruns with it
+      return null;
+    }
+    const cards = column.cards || {};
+    groupedCardIds = (group.cardIds || []).filter(cardId => cards[cardId]);
+    if (groupedCardIds.length === 0) {
+      return undefined;
+    }
+    const nextCards = { ...cards };
+    groupedCardIds.forEach(cardId => {
+      nextCards[cardId] = { ...cards[cardId], groupId };
+    });
+    return {
+      ...column,
+      cards: nextCards,
+      groups: { ...(column.groups || {}), [groupId]: { ...group, cardIds: groupedCardIds } }
+    };
+  };
+
+  // The SDK cancels a pending transaction with Error('set') when this client writes an
+  // overlapping path; retry those instead of failing
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await runTransaction(ref(database, columnPath), buildGroup);
+      if (!result.committed || groupedCardIds.length === 0) {
+        throw new Error(NO_CARDS_TO_GROUP_MESSAGE);
+      }
+      return groupedCardIds;
+    } catch (error) {
+      if (error?.message !== 'set' || attempt >= MAX_CANCELLED_GROUP_RETRIES) {
+        throw error;
+      }
+    }
+  }
+}
+
 // Saves a card text edit by merging only the fields that changed into the current card, never the
 // cached card: the cache can hold optimistic values from this client's pending vote transactions,
 // and writing those would persist them before the cancelled transaction is retried. Resolves to
