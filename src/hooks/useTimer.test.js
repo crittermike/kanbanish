@@ -1,11 +1,17 @@
 import { renderHook, act } from '@testing-library/react';
 import { set, remove } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { useTimer } from './useTimer';
 
 // Mock Firebase
 vi.mock('../utils/firebase', () => ({
   database: {}
+}));
+
+vi.mock('../utils/exclusiveTimer', () => ({
+  startExclusiveTimer: vi.fn(() => Promise.resolve()),
+  supersedeTimerStarts: vi.fn()
 }));
 
 vi.mock('firebase/database', () => ({
@@ -32,15 +38,18 @@ describe('useTimer', () => {
   });
 
   describe('startTimer', () => {
-    it('should create timer with correct data and call set()', async () => {
+    it('should start the global timer exclusively', async () => {
       const { result } = renderHook(() => useTimer(mockProps));
 
       await act(async () => {
         result.current.startTimer(300);
       });
 
-      expect(set).toHaveBeenCalledTimes(1);
-      const callArgs = set.mock.calls[0][1];
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
+      expect(startExclusiveTimer).toHaveBeenCalledWith('board-123', null, expect.any(Object));
+      expect(set).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.duration).toBe(300);
       expect(callArgs.isRunning).toBe(true);
       expect(callArgs.pausedRemaining).toBe(null);
@@ -48,7 +57,7 @@ describe('useTimer', () => {
       expect(typeof callArgs.startedAt).toBe('number');
     });
 
-    it('should call setTimerData with correct data', async () => {
+    it('should leave timerData to the board listener', async () => {
       const setTimerDataMock = vi.fn();
       const props = createMockProps({ setTimerData: setTimerDataMock });
       const { result } = renderHook(() => useTimer(props));
@@ -57,10 +66,8 @@ describe('useTimer', () => {
         result.current.startTimer(300);
       });
 
-      expect(setTimerDataMock).toHaveBeenCalledTimes(1);
-      const callArgs = setTimerDataMock.mock.calls[0][0];
-      expect(callArgs.duration).toBe(300);
-      expect(callArgs.isRunning).toBe(true);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
+      expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
     it('should return early if boardId is null', async () => {
@@ -73,7 +80,7 @@ describe('useTimer', () => {
         result.current.startTimer(300);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -87,7 +94,7 @@ describe('useTimer', () => {
         result.current.startTimer(300);
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -99,12 +106,12 @@ describe('useTimer', () => {
         result.current.startTimer(600);
       });
 
-      const callArgs = set.mock.calls[0][1];
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.phase).toBe('INTERACTIONS');
     });
 
     it('should handle Firebase set() errors', async () => {
-      vi.mocked(set).mockRejectedValueOnce(new Error('Firebase error'));
+      vi.mocked(startExclusiveTimer).mockRejectedValueOnce(new Error('Firebase error'));
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useTimer(mockProps));
 
@@ -124,7 +131,7 @@ describe('useTimer', () => {
         result.current.startTimer(300);
       });
 
-      const callArgs = set.mock.calls[0][1];
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.startedAt).toBeGreaterThanOrEqual(beforeTime);
       expect(callArgs.startedAt).toBeLessThanOrEqual(Date.now());
     });
@@ -174,7 +181,7 @@ describe('useTimer', () => {
       expect(callArgs.pausedRemaining).toBe(0);
     });
 
-    it('should call setTimerData with updated timer', async () => {
+    it('should leave timerData to the board listener', async () => {
       const now = Date.now();
       const timerData = {
         duration: 300,
@@ -291,7 +298,7 @@ describe('useTimer', () => {
         result.current.resumeTimer();
       });
 
-      const callArgs = set.mock.calls[0][1];
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.duration).toBe(150);
       expect(callArgs.isRunning).toBe(true);
       expect(callArgs.pausedRemaining).toBe(null);
@@ -314,10 +321,8 @@ describe('useTimer', () => {
         result.current.resumeTimer();
       });
 
-      expect(setTimerDataMock).toHaveBeenCalledTimes(1);
-      const callArgs = setTimerDataMock.mock.calls[0][0];
-      expect(callArgs.duration).toBe(150);
-      expect(callArgs.isRunning).toBe(true);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
+      expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
     it('should return early if pausedRemaining is null', async () => {
@@ -337,7 +342,7 @@ describe('useTimer', () => {
         result.current.resumeTimer();
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -351,7 +356,7 @@ describe('useTimer', () => {
         result.current.resumeTimer();
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -372,7 +377,7 @@ describe('useTimer', () => {
         result.current.resumeTimer();
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -393,7 +398,7 @@ describe('useTimer', () => {
         result.current.resumeTimer();
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -405,7 +410,7 @@ describe('useTimer', () => {
         pausedRemaining: 150,
         phase: 'CREATION'
       };
-      vi.mocked(set).mockRejectedValueOnce(new Error('Firebase error'));
+      vi.mocked(startExclusiveTimer).mockRejectedValueOnce(new Error('Firebase error'));
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const props = createMockProps({ timerData });
       const { result } = renderHook(() => useTimer(props));
@@ -538,14 +543,14 @@ describe('useTimer', () => {
         result.current.restartTimer();
       });
 
-      const callArgs = set.mock.calls[0][1];
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.duration).toBe(300); // Original duration, not pausedRemaining
       expect(callArgs.isRunning).toBe(true);
       expect(callArgs.pausedRemaining).toBe(null);
       expect(typeof callArgs.startedAt).toBe('number');
     });
 
-    it('should call setTimerData with restarted timer', async () => {
+    it('should leave timerData to the board listener', async () => {
       const timerData = {
         duration: 300,
         startedAt: null,
@@ -561,10 +566,8 @@ describe('useTimer', () => {
         result.current.restartTimer();
       });
 
-      expect(setTimerDataMock).toHaveBeenCalledTimes(1);
-      const callArgs = setTimerDataMock.mock.calls[0][0];
-      expect(callArgs.duration).toBe(300);
-      expect(callArgs.isRunning).toBe(true);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
+      expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
     it('should include workflowPhase in restarted timer', async () => {
@@ -582,7 +585,7 @@ describe('useTimer', () => {
         result.current.restartTimer();
       });
 
-      const callArgs = set.mock.calls[0][1];
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.phase).toBe('INTERACTIONS');
     });
 
@@ -602,7 +605,7 @@ describe('useTimer', () => {
         result.current.restartTimer();
       });
 
-      const callArgs = set.mock.calls[0][1];
+      const callArgs = startExclusiveTimer.mock.calls[0][2];
       expect(callArgs.startedAt).toBeGreaterThanOrEqual(beforeTime);
       expect(callArgs.startedAt).toBeLessThanOrEqual(Date.now());
     });
@@ -617,7 +620,7 @@ describe('useTimer', () => {
         result.current.restartTimer();
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -638,7 +641,7 @@ describe('useTimer', () => {
         result.current.restartTimer();
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -659,7 +662,7 @@ describe('useTimer', () => {
         result.current.restartTimer();
       });
 
-      expect(set).not.toHaveBeenCalled();
+      expect(startExclusiveTimer).not.toHaveBeenCalled();
       expect(setTimerDataMock).not.toHaveBeenCalled();
     });
 
@@ -671,7 +674,7 @@ describe('useTimer', () => {
         pausedRemaining: 100,
         phase: 'CREATION'
       };
-      vi.mocked(set).mockRejectedValueOnce(new Error('Firebase error'));
+      vi.mocked(startExclusiveTimer).mockRejectedValueOnce(new Error('Firebase error'));
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const props = createMockProps({ timerData });
       const { result } = renderHook(() => useTimer(props));
@@ -682,6 +685,25 @@ describe('useTimer', () => {
 
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error restarting timer:', expect.any(Error));
       consoleErrorSpy.mockRestore();
+    });
+  });
+
+  describe('superseding pending starts', () => {
+    it('marks pending starts superseded before pausing or resetting', async () => {
+      const timerData = { duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null };
+      const { result } = renderHook(() => useTimer(createMockProps({ timerData })));
+
+      await act(async () => {
+        result.current.pauseTimer();
+      });
+      expect(supersedeTimerStarts).toHaveBeenCalledWith('board-123');
+      expect(supersedeTimerStarts.mock.invocationCallOrder[0]).toBeLessThan(set.mock.invocationCallOrder[0]);
+
+      await act(async () => {
+        result.current.resetTimer();
+      });
+      expect(supersedeTimerStarts).toHaveBeenCalledTimes(2);
+      expect(supersedeTimerStarts.mock.invocationCallOrder[1]).toBeLessThan(remove.mock.invocationCallOrder[0]);
     });
   });
 
@@ -728,7 +750,7 @@ describe('useTimer', () => {
       await act(async () => {
         result.current.startTimer(300);
       });
-      expect(set).toHaveBeenCalledTimes(1);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
 
       // Pause timer
       const timerData = {
@@ -762,14 +784,14 @@ describe('useTimer', () => {
       await act(async () => {
         result.current.resumeTimer();
       });
-      expect(set).toHaveBeenCalledTimes(1);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
 
       // Restart timer
       vi.clearAllMocks();
       await act(async () => {
         result.current.restartTimer();
       });
-      expect(set).toHaveBeenCalledTimes(1);
+      expect(startExclusiveTimer).toHaveBeenCalledTimes(1);
 
       // Reset timer
       vi.clearAllMocks();
@@ -784,11 +806,11 @@ describe('useTimer', () => {
     const running = { duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null };
     const paused = { duration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
     const cases = [
-      ['startTimer', set, null, (r) => r.startTimer(300), "Couldn't start the timer"],
+      ['startTimer', startExclusiveTimer, null, (r) => r.startTimer(300), "Couldn't start the timer"],
       ['pauseTimer', set, running, (r) => r.pauseTimer(), "Couldn't update the timer"],
-      ['resumeTimer', set, paused, (r) => r.resumeTimer(), "Couldn't update the timer"],
+      ['resumeTimer', startExclusiveTimer, paused, (r) => r.resumeTimer(), "Couldn't update the timer"],
       ['resetTimer', remove, running, (r) => r.resetTimer(), "Couldn't update the timer"],
-      ['restartTimer', set, running, (r) => r.restartTimer(), "Couldn't update the timer"]
+      ['restartTimer', startExclusiveTimer, running, (r) => r.restartTimer(), "Couldn't update the timer"]
     ];
 
     it.each(cases)('%s shows a toast when the write fails', async (_name, writeFn, timerData, run, message) => {

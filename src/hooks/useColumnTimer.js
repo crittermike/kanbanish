@@ -1,6 +1,7 @@
 import { ref, remove } from 'firebase/database';
 import { useCallback } from 'react';
 import { patchExistingNode } from '../utils/cardEdit';
+import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { database } from '../utils/firebase';
 
 /**
@@ -11,6 +12,8 @@ import { database } from '../utils/firebase';
  * and read by the main onValue listener in BoardContext (automatically available
  * in columns[columnId].timer). Timer and default writes patch the existing column node, so a
  * stale write on a column someone else deleted fails instead of recreating it as a ghost column.
+ * Start, resume and restart go through startExclusiveTimer, which sets this timer and clears the
+ * global and other column timers in one board transaction.
  *
  * @param {Object} params
  * @param {string|null} params.boardId - Current board ID
@@ -19,23 +22,7 @@ import { database } from '../utils/firebase';
  * @param {Function} [params.showNotification] - Shows an error toast when a timer write fails
  * @returns {Object} Column timer operations (each takes columnId + optional data)
  */
-export const useColumnTimer = ({ boardId, user, workflowPhase, columns, showNotification }) => {
-  const clearOtherTimers = useCallback((activeColumnId) => {
-    if (!boardId) return;
-    // Clear global timer (mutual exclusion)
-    const globalTimerRef = ref(database, `boards/${boardId}/timer`);
-    remove(globalTimerRef).catch(() => {});
-    // Clear other column timers
-    if (columns) {
-      Object.keys(columns).forEach((colId) => {
-        if (colId !== activeColumnId && columns[colId]?.timer) {
-          const timerRef = ref(database, `boards/${boardId}/columns/${colId}/timer`);
-          remove(timerRef).catch(() => {});
-        }
-      });
-    }
-  }, [boardId, columns]);
-
+export const useColumnTimer = ({ boardId, user, workflowPhase, showNotification }) => {
   const startColumnTimer = useCallback((columnId, duration) => {
     if (!boardId || !user || !columnId) return;
     const timerObj = {
@@ -46,16 +33,16 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns, showNoti
       pausedRemaining: null,
       phase: workflowPhase
     };
-    patchExistingNode(`boards/${boardId}/columns/${columnId}`, { timer: timerObj })
-      .then(() => clearOtherTimers(columnId))
+    startExclusiveTimer(boardId, columnId, timerObj)
       .catch(error => {
         console.error('Error starting column timer:', error);
         showNotification?.("Couldn't start the timer");
       });
-  }, [boardId, user, workflowPhase, clearOtherTimers, showNotification]);
+  }, [boardId, user, workflowPhase, showNotification]);
 
   const pauseColumnTimer = useCallback((columnId, timerData) => {
     if (!boardId || !user || !columnId || !timerData) return;
+    supersedeTimerStarts(boardId);
     const elapsed = (Date.now() - timerData.startedAt) / 1000;
     const remaining = Math.max(0, timerData.duration - elapsed);
     const updatedTimer = {
@@ -81,16 +68,16 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns, showNoti
       isRunning: true,
       pausedRemaining: null
     };
-    patchExistingNode(`boards/${boardId}/columns/${columnId}`, { timer: updatedTimer })
-      .then(() => clearOtherTimers(columnId))
+    startExclusiveTimer(boardId, columnId, updatedTimer)
       .catch(error => {
         console.error('Error resuming column timer:', error);
         showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, clearOtherTimers, showNotification]);
+  }, [boardId, user, showNotification]);
 
   const resetColumnTimer = useCallback((columnId) => {
     if (!boardId || !user || !columnId) return;
+    supersedeTimerStarts(boardId);
     const timerRef = ref(database, `boards/${boardId}/columns/${columnId}/timer`);
     remove(timerRef)
       .catch(error => {
@@ -110,13 +97,12 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, columns, showNoti
       pausedRemaining: null,
       phase: workflowPhase
     };
-    patchExistingNode(`boards/${boardId}/columns/${columnId}`, { timer: timerObj })
-      .then(() => clearOtherTimers(columnId))
+    startExclusiveTimer(boardId, columnId, timerObj)
       .catch(error => {
         console.error('Error restarting column timer:', error);
         showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, workflowPhase, clearOtherTimers, showNotification]);
+  }, [boardId, user, workflowPhase, showNotification]);
 
   const setColumnDefaultTimer = useCallback((columnId, seconds) => {
     if (!boardId || !columnId) return;
