@@ -1,6 +1,7 @@
-import { ref, set, remove } from 'firebase/database';
+import { ref, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNotification } from '../context/NotificationContext';
+import { setChildOfExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { generateId } from '../utils/ids';
 import { toggleReaction } from '../utils/reactionToggle';
@@ -84,7 +85,9 @@ export function useGroupOperations({
     }
 
     const commentId = generateId();
-    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+    const parentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
+    const commentChild = `comments/${commentId}`;
+    const commentPath = `${parentPath}/${commentChild}`;
 
     const commentData = {
       content: newComment.trim(),
@@ -95,12 +98,12 @@ export function useGroupOperations({
     };
 
     try {
-      await set(ref(database, commentPath), commentData);
+      await setChildOfExistingNode(parentPath, commentChild, commentData);
       if (recordAction) {
         recordAction({
           description: 'Comment added',
           undo: [{ type: 'remove', path: commentPath }],
-          redo: [{ type: 'set', path: commentPath, value: commentData }]
+          redo: [{ type: 'setChild', path: parentPath, child: commentChild, value: commentData }]
         });
       }
       setNewComment('');
@@ -130,16 +133,17 @@ export function useGroupOperations({
       return;
     }
 
-    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+    const parentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
+    const commentChild = `comments/${commentId}`;
     const updatedComment = { ...existingComment, content: newContent.trim() };
 
     try {
-      await set(ref(database, commentPath), updatedComment);
+      await setChildOfExistingNode(parentPath, commentChild, updatedComment);
       if (recordAction) {
         recordAction({
           description: 'Comment edited',
-          undo: [{ type: 'set', path: commentPath, value: existingComment }],
-          redo: [{ type: 'set', path: commentPath, value: updatedComment }]
+          undo: [{ type: 'setChild', path: parentPath, child: commentChild, value: existingComment }],
+          redo: [{ type: 'setChild', path: parentPath, child: commentChild, value: updatedComment }]
         });
       }
     } catch (error) {
@@ -164,14 +168,16 @@ export function useGroupOperations({
       return;
     }
 
-    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+    const parentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
+    const commentChild = `comments/${commentId}`;
+    const commentPath = `${parentPath}/${commentChild}`;
 
     try {
       await remove(ref(database, commentPath));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',
-          undo: [{ type: 'set', path: commentPath, value: existingComment }],
+          undo: [{ type: 'setChild', path: parentPath, child: commentChild, value: existingComment }],
           redo: [{ type: 'remove', path: commentPath }]
         });
       }
