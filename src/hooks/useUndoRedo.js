@@ -1,6 +1,6 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { patchExistingNode } from '../utils/cardEdit';
+import { patchExistingNode, setChildOfExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { isMacPlatform } from '../utils/platform';
 
@@ -15,7 +15,9 @@ const MAX_HISTORY = 50;
  *
  * Operation shape: { type: 'set' | 'remove', path: string, value?: any }
  * or { type: 'patch', path: string, values: Object }, which merges values (null removes a field)
- * into the node only if it still exists, and fails otherwise.
+ * into the node only if it still exists, and fails otherwise,
+ * or { type: 'setChild', path: string, child: string, value: any }, which writes value at the
+ * child path (e.g. `comments/{id}`) inside the node only if it still exists, and fails otherwise.
  */
 
 /**
@@ -56,12 +58,15 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   /**
    * Execute an array of Firebase operations.
-   * @param {Array<{type: 'set'|'remove'|'patch', path: string, value?: any, values?: Object}>} operations
+   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild', path: string, value?: any, values?: Object, child?: string}>} operations
    */
   const executeOperations = useCallback(async (operations) => {
     const promises = operations.map(op => {
       if (op.type === 'patch') {
         return patchExistingNode(op.path, op.values);
+      }
+      if (op.type === 'setChild') {
+        return setChildOfExistingNode(op.path, op.child, op.value);
       }
       const dbRef = ref(database, op.path);
       if (op.type === 'set') {

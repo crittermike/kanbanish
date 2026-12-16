@@ -92,6 +92,7 @@ src/
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
 │   ├── columnOrder.js           # sortColumnEntries(), getNextColumnOrder(), getMovedColumnOrders() — column display order
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
+│   ├── reactionToggle.js        # toggleReaction() — card/group reaction toggle in one transaction
 │   ├── cardColors.js            # CARD_COLORS — named card color palette shared by CardColorPicker/SearchFilterBar
 │   ├── groupCollapse.js         # Per-board localStorage of which groups each person collapsed (CardGroup toggle)
 │   ├── workflowUtils.js         # WORKFLOW_PHASES enum, phase permission checks
@@ -264,9 +265,11 @@ users/{userId}/preferences/
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
 - **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns in the board's `columnOrder` map come first by rank, then the rest by their optional `order`, with columns lacking both first in ID order (so older boards keep their layout). Moves write the whole `columnOrder` map with one `set()` so concurrent moves can't interleave and never touch column nodes (which would recreate a deleted column). Use it anywhere columns are listed in display order.
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
-- **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card votes write both in one `runTransaction` on the card node so they stay in step, the total never goes below zero and the vote limit is rechecked against the latest entry; a transaction the SDK cancels for an overlapping local write (`Error("set")`) is retried
+- **Comment writes** (add, edit, and undo/redo that restores a comment, a `setChild` op in `useUndoRedo`) write `comments/{id}` inside the card or group in one `runTransaction` (`setChildOfExistingNode` in `utils/cardEdit.js`) and fail instead of recreating a card or group someone else deleted or moved
+- **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card and group votes write both in one `runTransaction` on the card or group node so they stay in step, the total never goes below zero and the vote limit is rechecked against the latest entry; a transaction the SDK cancels for an overlapping local write (`Error("set")`) is retried; Reset all votes clears only `votes`/`voters` on each card and group in its own `runTransaction`, so it keeps concurrent edits and never recreates deleted or moved items
 - **Card text edits** (and their undo/redo, a `patch` op in `useUndoRedo`) merge only the changed fields into the current card in one `runTransaction` (`utils/cardEdit.js`) and fail instead of recreating a card someone else deleted or moved
-- **Reactions** track both count and per-user state for toggling
+- **Cross-column card moves** (`moveCard` in `useGroups`) run one `runTransaction` on `boards/{id}/columns` that removes the card, writes its current value (only `groupId` changed) to the target and updates both groups' `cardIds`, with undo/redo built from that same state; if the card is gone they write nothing, record no undo and reject so the caller shows an error; SDK-cancelled (`Error("set")`) transactions are retried
+- **Reactions** track both count and per-user state for toggling; a toggle flips the user's marker and sets `count` to the number of reactors in one `runTransaction` on the `reactions/{emoji}` node (`utils/reactionToggle.js`), retrying SDK-cancelled (`Error("set")`) transactions
 - **Groups** hold a `cardIds` array; cards reference their group via `groupId`
 
 ## Steps (Health → Add → Group → Vote → Discuss → Poll)
@@ -283,7 +286,7 @@ HEALTH_CHECK → HEALTH_CHECK_RESULTS → CREATION → GROUPING → INTERACTIONS
 - Health and Poll are ordinary steps. A health check on its own is just Health, then Board.
 - Retro-tagged templates (and `?retro=true`) create boards already in the Add step.
 - The Big Orca template opens on Health without a run (`retrospectiveMode: false` + a health phase). The switcher still shows Health as current; picking another step starts a run and keeps the answers.
-- In Discuss, every item that has been current is marked discussed for everyone (`discussedItems`, outside `settings` because settings writes replace the whole node). The jump list dims those items and its toggle shows "N of M discussed". Starting a run clears the marks.
+- In Discuss, every item that has been current is marked discussed for everyone (`discussedItems`, outside `settings` because they're a per-run map, not a board setting; settings writes only touch the changed keys, each at `settings/{key}`). The jump list dims those items and its toggle shows "N of M discussed". Starting a run clears the marks.
 - While answering, "See results" in `HealthCheckVoting` / `PollVoting` shows the live results.
 
 Defined in `workflowUtils.js` as the `WORKFLOW_PHASES` enum. Each phase restricts what actions are available (e.g., voting only in INTERACTIONS, card creation only in CREATION). Phase permission logic is in the `canPerformAction()` and related functions in `workflowUtils.js`.

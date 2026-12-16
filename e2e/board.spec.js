@@ -60,6 +60,28 @@ test.describe('Board', () => {
     await expect(viewer.locator('.column-title')).toHaveText([/^In Progress/, /^To Do/, /^Done/, /^New Column/]);
   });
 
+  test('moving a card to another column keeps a vote another user added', async ({ page, viewer }) => {
+    await createBoard(page, { settings: { voting: 'true' } });
+    const card = await addCard(page, 'Card to move');
+
+    await viewer.goto(page.url());
+    const remoteCard = viewer.locator('.card').filter({ hasText: 'Card to move' });
+    await remoteCard.getByRole('button', { name: 'Upvote', exact: true }).click();
+    await expect(card.locator('.vote-count')).toHaveText('1');
+
+    await card.getByText('Card to move').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Move to', exact: true }).click();
+    await dialog.getByRole('list', { name: 'Move card to column' })
+      .getByRole('button', { name: 'In Progress', exact: true }).click();
+
+    const moved = viewer.locator('.column').nth(1).locator('.card').filter({ hasText: 'Card to move' });
+    await expect(moved.locator('.vote-count')).toHaveText('1');
+    await expect(viewer.locator('.column').first().locator('.card')).toHaveCount(0);
+    await viewer.reload();
+    await expect(moved.locator('.vote-count')).toHaveText('1');
+  });
+
   test('renaming a loaded board persists the new title', async ({ page }) => {
     await createBoard(page);
 

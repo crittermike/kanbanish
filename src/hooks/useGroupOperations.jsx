@@ -1,8 +1,10 @@
-import { ref, set, remove } from 'firebase/database';
+import { ref, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useNotification } from '../context/NotificationContext';
+import { setChildOfExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { generateId } from '../utils/ids';
+import { toggleReaction } from '../utils/reactionToggle';
 import { areCommentsAllowed, areReactionsAllowed } from '../utils/workflowUtils';
 
 /**
@@ -49,16 +51,6 @@ export function useGroupOperations({
             groupData.reactions[emoji].users[user?.uid]);
   }, [groupData.reactions, user?.uid]);
 
-  const getReactionCount = useCallback(emoji => {
-    return groupData.reactions?.[emoji]?.count || 0;
-  }, [groupData.reactions]);
-
-  const getReactionRefs = useCallback(emoji => {
-    const userRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/reactions/${emoji}/users/${user?.uid}`);
-    const countRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/reactions/${emoji}/count`);
-    return { userRef, countRef };
-  }, [boardId, columnId, groupId, user?.uid]);
-
   const addReaction = useCallback(async (e, emoji) => {
     e.stopPropagation();
 
@@ -71,35 +63,14 @@ export function useGroupOperations({
       return;
     }
 
-    const { userRef, countRef } = getReactionRefs(emoji);
-    const hasUserReacted = hasUserReactedWithEmoji(emoji);
-
-    let markerWritten = false;
     try {
-      if (hasUserReacted) {
-        await remove(userRef);
-        markerWritten = true;
-        const newCount = Math.max(0, getReactionCount(emoji) - 1);
-        await set(countRef, newCount);
-      } else {
-        await set(userRef, true);
-        markerWritten = true;
-        const newCount = getReactionCount(emoji) + 1;
-        await set(countRef, newCount);
-      }
+      const reactionRef = ref(database, `boards/${boardId}/columns/${columnId}/groups/${groupId}/reactions/${emoji}`);
+      await toggleReaction(reactionRef, user.uid);
     } catch (error) {
       console.error('Error managing reaction:', error);
       showNotification('Error saving reaction');
-      if (markerWritten) {
-        // Count write failed after the marker changed: best-effort restore the marker so they agree
-        try {
-          await (hasUserReacted ? set(userRef, true) : remove(userRef));
-        } catch (rollbackError) {
-          console.error('Error reverting reaction:', rollbackError);
-        }
-      }
     }
-  }, [boardId, user, getReactionRefs, hasUserReactedWithEmoji, getReactionCount, showNotification, isReactionDisabled]);
+  }, [boardId, columnId, groupId, user, showNotification, isReactionDisabled]);
 
   // Comment operations
   const addComment = useCallback(async () => {
@@ -114,7 +85,9 @@ export function useGroupOperations({
     }
 
     const commentId = generateId();
-    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+    const parentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
+    const commentChild = `comments/${commentId}`;
+    const commentPath = `${parentPath}/${commentChild}`;
 
     const commentData = {
       content: newComment.trim(),
@@ -125,12 +98,12 @@ export function useGroupOperations({
     };
 
     try {
-      await set(ref(database, commentPath), commentData);
+      await setChildOfExistingNode(parentPath, commentChild, commentData);
       if (recordAction) {
         recordAction({
           description: 'Comment added',
           undo: [{ type: 'remove', path: commentPath }],
-          redo: [{ type: 'set', path: commentPath, value: commentData }]
+          redo: [{ type: 'setChild', path: parentPath, child: commentChild, value: commentData }]
         });
       }
       setNewComment('');
@@ -160,16 +133,17 @@ export function useGroupOperations({
       return;
     }
 
-    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+    const parentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
+    const commentChild = `comments/${commentId}`;
     const updatedComment = { ...existingComment, content: newContent.trim() };
 
     try {
-      await set(ref(database, commentPath), updatedComment);
+      await setChildOfExistingNode(parentPath, commentChild, updatedComment);
       if (recordAction) {
         recordAction({
           description: 'Comment edited',
-          undo: [{ type: 'set', path: commentPath, value: existingComment }],
-          redo: [{ type: 'set', path: commentPath, value: updatedComment }]
+          undo: [{ type: 'setChild', path: parentPath, child: commentChild, value: existingComment }],
+          redo: [{ type: 'setChild', path: parentPath, child: commentChild, value: updatedComment }]
         });
       }
     } catch (error) {
@@ -194,14 +168,16 @@ export function useGroupOperations({
       return;
     }
 
-    const commentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}/comments/${commentId}`;
+    const parentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
+    const commentChild = `comments/${commentId}`;
+    const commentPath = `${parentPath}/${commentChild}`;
 
     try {
       await remove(ref(database, commentPath));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',
-          undo: [{ type: 'set', path: commentPath, value: existingComment }],
+          undo: [{ type: 'setChild', path: parentPath, child: commentChild, value: existingComment }],
           redo: [{ type: 'remove', path: commentPath }]
         });
       }

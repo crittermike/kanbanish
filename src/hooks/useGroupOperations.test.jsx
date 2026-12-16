@@ -1,8 +1,9 @@
 import { renderHook, act } from '@testing-library/react';
-import { remove, set } from 'firebase/database';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { ref, remove, runTransaction, set } from 'firebase/database';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { areReactionsAllowed } from '../utils/workflowUtils';
 import { useGroupOperations } from './useGroupOperations';
+import { useUndoRedo } from './useUndoRedo';
 
 // Mock Firebase
 vi.mock('../utils/firebase', () => ({
@@ -12,7 +13,8 @@ vi.mock('../utils/firebase', () => ({
 vi.mock('firebase/database', () => ({
   ref: vi.fn(),
   set: vi.fn(),
-  remove: vi.fn()
+  remove: vi.fn(),
+  runTransaction: vi.fn()
 }));
 
 // Mock utilities
@@ -55,9 +57,17 @@ const mockProps = {
 };
 
 describe('useGroupOperations', () => {
+  // Simulated server copy of the reaction node, so each transaction sees the latest reactors
+  let serverReaction;
+
   beforeEach(() => {
     vi.clearAllMocks();
     areReactionsAllowed.mockReturnValue(true);
+    serverReaction = null;
+    runTransaction.mockImplementation(async (_ref, update) => {
+      serverReaction = update(serverReaction === null ? null : JSON.parse(JSON.stringify(serverReaction)));
+      return { committed: true };
+    });
   });
 
   describe('Initial State', () => {
@@ -101,70 +111,70 @@ describe('useGroupOperations', () => {
       expect(mockShowNotification).toHaveBeenCalledWith('Reactions are disabled until cards are revealed');
     });
 
+    const reactAs = async (uid, groupData = {}) => {
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, groupData, user: { uid } }));
+      await act(async () => {
+        await result.current.addReaction({ stopPropagation: vi.fn() }, '👍');
+      });
+    };
+
     it('allows reactions during review phases', async () => {
-      const props = {
+      const { result } = renderHook(() => useGroupOperations({
         ...mockProps,
         retrospectiveMode: true,
         workflowPhase: 'RESULTS',
         groupData: {}
-      };
-      const { result } = renderHook(() => useGroupOperations(props));
+      }));
 
       await act(async () => {
         await result.current.addReaction({ stopPropagation: vi.fn() }, '👍');
       });
 
-      expect(set).toHaveBeenCalled();
+      expect(serverReaction).toEqual({ count: 1, users: { user1: true } });
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 
-    it('removes an existing reaction', async () => {
-      const { result } = renderHook(() => useGroupOperations(mockProps));
+    it('saves the marker and count together in one transaction on the reaction node', async () => {
+      await reactAs('user1');
 
-      await act(async () => {
-        await result.current.addReaction({ stopPropagation: vi.fn() }, '👍');
-      });
-
-      expect(remove).toHaveBeenCalled();
-      expect(mockShowNotification).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('when saving a reaction fails', () => {
-    const react = async emoji => {
-      const { result } = renderHook(() => useGroupOperations(mockProps));
-      await act(async () => {
-        await result.current.addReaction({ stopPropagation: vi.fn() }, emoji);
-      });
-    };
-
-    it('shows an error when adding a reaction fails', async () => {
-      set.mockRejectedValueOnce(new Error('denied'));
-      await react('🎉');
-      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(ref).toHaveBeenCalledWith(expect.anything(), 'boards/board-123/columns/column-456/groups/group-789/reactions/👍');
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(set).not.toHaveBeenCalled();
       expect(remove).not.toHaveBeenCalled();
     });
 
-    it('shows an error when removing a reaction fails', async () => {
-      remove.mockRejectedValueOnce(new Error('denied'));
-      await react('👍');
+    it('counts both people when two react at once from the same stale snapshot', async () => {
+      await reactAs('alice');
+      await reactAs('bob');
+      expect(serverReaction).toEqual({ count: 2, users: { alice: true, bob: true } });
+
+      await reactAs('alice', { reactions: { '👍': { count: 1, users: { alice: true } } } });
+      expect(serverReaction).toEqual({ count: 1, users: { bob: true } });
+      expect(mockShowNotification).not.toHaveBeenCalled();
+    });
+
+    it('never makes the count negative when toggling off', async () => {
+      serverReaction = { count: 0, users: { user1: true, user2: true } };
+      await reactAs('user1');
+      await reactAs('user2');
+      expect(serverReaction).toEqual({ count: 0, users: {} });
+    });
+
+    it('retries a transaction the SDK cancels for an overlapping local write', async () => {
+      runTransaction.mockRejectedValueOnce(new Error('set'));
+      await reactAs('user1');
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverReaction).toEqual({ count: 1, users: { user1: true } });
+    });
+
+    it('shows an error and leaves the reaction unchanged when the save fails', async () => {
+      serverReaction = { count: 1, users: { user1: true } };
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
+      await reactAs('user1');
       expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
+      expect(serverReaction).toEqual({ count: 1, users: { user1: true } });
       expect(set).not.toHaveBeenCalled();
-    });
-
-    it('reverts the user marker when the count write fails after adding', async () => {
-      set.mockResolvedValueOnce().mockRejectedValueOnce(new Error('denied'));
-      await react('🎉');
-      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
-      expect(remove).toHaveBeenCalledTimes(1);
-    });
-
-    it('restores the user marker when the count write fails after removing', async () => {
-      set.mockRejectedValueOnce(new Error('denied'));
-      await react('👍');
-      expect(mockShowNotification).toHaveBeenCalledWith('Error saving reaction');
-      expect(set).toHaveBeenCalledTimes(2);
-      expect(set.mock.calls[1][1]).toBe(true);
+      expect(remove).not.toHaveBeenCalled();
     });
   });
 
@@ -302,8 +312,31 @@ describe('useGroupOperations', () => {
   });
 
   describe('Comment edit and delete undo', () => {
-    const commentPath = 'boards/board-123/columns/column-456/groups/group-789/comments/comment1';
+    const groupPath = 'boards/board-123/columns/column-456/groups/group-789';
+    const commentPath = `${groupPath}/comments/comment1`;
     const existingComment = mockProps.groupData.comments.comment1;
+    // Simulated server copy of the group, so comment writes only land on a group that exists
+    let serverGroup;
+
+    beforeEach(() => {
+      serverGroup = { name: 'Group', cardIds: ['card-1'], comments: { comment1: existingComment } };
+      runTransaction.mockImplementation(async (_ref, update) => {
+        serverGroup = update(serverGroup === null ? null : JSON.parse(JSON.stringify(serverGroup)));
+        return { committed: true, snapshot: { exists: () => serverGroup !== null } };
+      });
+    });
+
+    const undoAction = async action => {
+      const showNotification = vi.fn();
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-123', showNotification }));
+      act(() => {
+        result.current.recordAction(action);
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      return showNotification;
+    };
 
     it('records an undoable edit that restores the previous comment', async () => {
       const recordAction = vi.fn();
@@ -316,10 +349,10 @@ describe('useGroupOperations', () => {
       const updatedComment = { ...existingComment, content: 'Updated' };
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Comment edited',
-        undo: [{ type: 'set', path: commentPath, value: existingComment }],
-        redo: [{ type: 'set', path: commentPath, value: updatedComment }]
+        undo: [{ type: 'setChild', path: groupPath, child: 'comments/comment1', value: existingComment }],
+        redo: [{ type: 'setChild', path: groupPath, child: 'comments/comment1', value: updatedComment }]
       });
-      expect(set).toHaveBeenCalledWith(undefined, updatedComment);
+      expect(serverGroup.comments.comment1).toEqual(updatedComment);
     });
 
     it('records an undoable delete that restores the full comment', async () => {
@@ -332,7 +365,7 @@ describe('useGroupOperations', () => {
 
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Comment deleted',
-        undo: [{ type: 'set', path: commentPath, value: existingComment }],
+        undo: [{ type: 'setChild', path: groupPath, child: 'comments/comment1', value: existingComment }],
         redo: [{ type: 'remove', path: commentPath }]
       });
       expect(remove).toHaveBeenCalled();
@@ -349,19 +382,18 @@ describe('useGroupOperations', () => {
         await result.current.addComment();
       });
 
-      const newPath = 'boards/board-123/columns/column-456/groups/group-789/comments/mock-id-123';
-      const commentData = set.mock.calls[0][1];
+      const commentData = serverGroup.comments['mock-id-123'];
       expect(commentData).toEqual(expect.objectContaining({ content: 'New comment', createdBy: 'user1' }));
       expect(recordAction).toHaveBeenCalledWith({
         description: 'Comment added',
-        undo: [{ type: 'remove', path: newPath }],
-        redo: [{ type: 'set', path: newPath, value: commentData }]
+        undo: [{ type: 'remove', path: `${groupPath}/comments/mock-id-123` }],
+        redo: [{ type: 'setChild', path: groupPath, child: 'comments/mock-id-123', value: commentData }]
       });
     });
 
     it('does not record an add that fails to save', async () => {
       const recordAction = vi.fn();
-      set.mockRejectedValueOnce(new Error('denied'));
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
 
@@ -380,7 +412,7 @@ describe('useGroupOperations', () => {
 
     it('does not record an edit that fails to save', async () => {
       const recordAction = vi.fn();
-      set.mockRejectedValueOnce(new Error('denied'));
+      runTransaction.mockRejectedValueOnce(new Error('denied'));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
 
@@ -423,7 +455,79 @@ describe('useGroupOperations', () => {
 
       expect(recordAction).not.toHaveBeenCalled();
       expect(set).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
       expect(remove).not.toHaveBeenCalled();
+    });
+
+    describe('when the group no longer exists', () => {
+      const recordWith = async operation => {
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+        await act(async () => {
+          await operation(result.current);
+        });
+        return recordAction.mock.calls[0][0];
+      };
+
+      beforeEach(() => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+      });
+
+      afterEach(() => {
+        console.error.mockRestore();
+      });
+
+      it('does not recreate the group when adding a comment', async () => {
+        serverGroup = null;
+        const recordAction = vi.fn();
+        const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+        act(() => {
+          result.current.setNewComment('Late comment');
+        });
+        await act(async () => {
+          await result.current.addComment();
+        });
+
+        expect(serverGroup).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(recordAction).not.toHaveBeenCalled();
+        expect(mockShowNotification).toHaveBeenCalledWith('Error adding comment');
+      });
+
+      it('does not recreate the group when undoing a comment edit', async () => {
+        const action = await recordWith(ops => ops.editComment('comment1', 'Updated'));
+        serverGroup = null;
+
+        const showNotification = await undoAction(action);
+
+        expect(serverGroup).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      });
+
+      it('does not recreate the group when undoing a comment delete', async () => {
+        const action = await recordWith(ops => ops.deleteComment('comment1'));
+        serverGroup = null;
+
+        const showNotification = await undoAction(action);
+
+        expect(serverGroup).toBeNull();
+        expect(set).not.toHaveBeenCalled();
+        expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      });
+    });
+
+    it('undoing a delete restores the only comment while the group exists', async () => {
+      const recordAction = vi.fn();
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
+      await act(async () => {
+        await result.current.deleteComment('comment1');
+      });
+      delete serverGroup.comments;
+
+      await undoAction(recordAction.mock.calls[0][0]);
+
+      expect(serverGroup).toEqual({ name: 'Group', cardIds: ['card-1'], comments: { comment1: existingComment } });
     });
   });
 

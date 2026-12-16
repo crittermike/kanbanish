@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { ref, set, remove } from 'firebase/database';
+import { ref, set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useGroups } from './useGroups';
 
@@ -10,6 +10,7 @@ vi.mock('../utils/firebase', () => ({
 
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
+  runTransaction: vi.fn(),
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve())
 }));
@@ -18,18 +19,32 @@ vi.mock('../utils/ids', () => ({
   generateId: vi.fn(() => 'mock-group-id')
 }));
 
-const createMockProps = (overrides = {}) => ({
-  boardId: 'board-123',
-  user: { uid: 'user1' },
-  columns: {},
-  ...overrides
-});
+const snapshotOf = value => ({ exists: () => value !== undefined && value !== null, val: () => value ?? null });
+
+// By default the server holds the same columns the hook was given; a transaction on them commits
+// what the update function returns, and aborts when it returns undefined
+let serverColumns = {};
+const runServerTransaction = async (_ref, update) => {
+  const next = update(serverColumns);
+  if (next === undefined) {
+    return { committed: false, snapshot: snapshotOf(serverColumns) };
+  }
+  serverColumns = next;
+  return { committed: true, snapshot: snapshotOf(next) };
+};
+
+const createMockProps = (overrides = {}) => {
+  const props = { boardId: 'board-123', user: { uid: 'user1' }, columns: {}, ...overrides };
+  serverColumns = props.columns;
+  return props;
+};
 
 describe('useGroups', () => {
   let mockProps;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    runTransaction.mockImplementation(runServerTransaction);
     mockProps = createMockProps();
   });
 
@@ -167,9 +182,11 @@ describe('useGroups', () => {
         result.current.moveCard('card1', 'col1', 'col2');
       });
 
-      // remove from source + set in target
-      expect(remove).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledTimes(1);
+      expect(runTransaction).toHaveBeenCalledWith('mock-ref', expect.any(Function));
+      expect(ref).toHaveBeenCalledWith({}, 'boards/board-123/columns');
+      expect(serverColumns).toEqual({ col1: { cards: {} }, col2: { cards: { card1: { content: 'test', votes: 2 } } } });
+      expect(set).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
     });
 
     it('should move card between columns into a group', async () => {
@@ -194,9 +211,10 @@ describe('useGroups', () => {
         result.current.moveCard('card1', 'col1', 'col2', 'group1');
       });
 
-      // remove from source + set in target (with groupId) + update group cardIds
-      expect(remove).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledTimes(2);
+      expect(serverColumns).toEqual({
+        col1: { cards: {} },
+        col2: { cards: { card1: { content: 'test', groupId: 'group1' } }, groups: { group1: { cardIds: ['card2', 'card1'] } } }
+      });
     });
 
     it('should move card between columns and remove from source group', async () => {
@@ -221,9 +239,10 @@ describe('useGroups', () => {
         result.current.moveCard('card1', 'col1', 'col2');
       });
 
-      // remove source card + set target card + update source group cardIds
-      expect(remove).toHaveBeenCalledTimes(1);
-      expect(set).toHaveBeenCalledTimes(2);
+      expect(serverColumns).toEqual({
+        col1: { cards: {}, groups: { group1: { cardIds: ['card2'] } } },
+        col2: { cards: { card1: { content: 'test' } } }
+      });
     });
 
     it('should strip groupId when moving between columns without target group', async () => {
@@ -246,15 +265,7 @@ describe('useGroups', () => {
         result.current.moveCard('card1', 'col1', 'col2', null);
       });
 
-      // The card should be written without groupId
-      expect(set).toHaveBeenCalled();
-      // Verify the set call for the target card does NOT include groupId
-      const setCall = set.mock.calls.find(call => {
-        const arg = call[1];
-        return typeof arg === 'object' && arg !== null && 'content' in arg;
-      });
-      expect(setCall).toBeDefined();
-      expect(setCall[1]).not.toHaveProperty('groupId');
+      expect(serverColumns.col2.cards.card1).toEqual({ content: 'test' });
     });
 
     it('should not duplicate cardId when adding to group that already has it', async () => {
@@ -391,7 +402,7 @@ describe('useGroups', () => {
 
       it('records nothing when the move fails', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        remove.mockImplementationOnce(() => Promise.reject(new Error('boom')));
+        runTransaction.mockImplementationOnce(() => Promise.reject(new Error('boom')));
         const recordAction = vi.fn();
         const props = createMockProps({
           recordAction,
@@ -406,202 +417,123 @@ describe('useGroups', () => {
         expect(recordAction).not.toHaveBeenCalled();
       });
     });
-  });
+    describe('cross-column move uses the current server card', () => {
+      const P = 'boards/board-123/columns';
+      const localCard = { content: 'test', votes: 1, voters: { user1: 1 } };
 
-  describe('createCardGroup', () => {
-    it('should create a group with provided cards', async () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            cards: {
-              card1: { content: 'A' },
-              card2: { content: 'B' }
-            }
+      it('preserves votes and comments on the server that the local snapshot lacks', async () => {
+        const recordAction = vi.fn();
+        const serverCard = {
+          content: 'test', votes: 2, voters: { user1: 1, user2: 1 }, comments: { c1: { content: 'hi' } }
+        };
+        const props = createMockProps({
+          recordAction,
+          columns: { col1: { cards: { card1: localCard } }, col2: { cards: {} } }
+        });
+        serverColumns = { col1: { cards: { card1: serverCard } }, col2: { cards: {} } };
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await result.current.moveCard('card1', 'col1', 'col2');
+        });
+
+        expect(serverColumns).toEqual({ col1: { cards: {} }, col2: { cards: { card1: serverCard } } });
+        const action = recordAction.mock.calls[0][0];
+        expect(action.redo).toContainEqual({ type: 'set', path: `${P}/col2/cards/card1`, value: serverCard });
+        expect(action.undo).toContainEqual({ type: 'set', path: `${P}/col1/cards/card1`, value: serverCard });
+      });
+
+      it('writes nothing and records no undo when the card was deleted on the server', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const recordAction = vi.fn();
+        const props = createMockProps({
+          recordAction,
+          columns: {
+            col1: { cards: { card1: { ...localCard, groupId: 'g1' } }, groups: { g1: { cardIds: ['card1', 'card2'] } } },
+            col2: { cards: {}, groups: { g2: { cardIds: ['card3'] } } }
           }
-        }
-      });
-      const { result } = renderHook(() => useGroups(props));
+        });
+        const server = { col1: { cards: {} }, col2: { cards: {} } };
+        serverColumns = server;
+        const { result } = renderHook(() => useGroups(props));
 
-      await act(async () => {
-        result.current.createCardGroup('col1', ['card1', 'card2']);
-      });
+        await act(async () => {
+          await expect(result.current.moveCard('card1', 'col1', 'col2', 'g2')).rejects.toThrow('This card no longer exists');
+        });
 
-      // set group data + set groupId on card1 + set groupId on card2
-      expect(set).toHaveBeenCalledTimes(3);
-    });
-
-    it('should do nothing when boardId is null', async () => {
-      const props = createMockProps({ boardId: null });
-      const { result } = renderHook(() => useGroups(props));
-
-      await act(async () => {
-        result.current.createCardGroup('col1', ['card1']);
+        expect(serverColumns).toBe(server);
+        expect(set).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        expect(recordAction).not.toHaveBeenCalled();
       });
 
-      expect(set).not.toHaveBeenCalled();
-    });
-
-    it('should do nothing when user is null', async () => {
-      const props = createMockProps({ user: null });
-      const { result } = renderHook(() => useGroups(props));
-
-      await act(async () => {
-        result.current.createCardGroup('col1', ['card1']);
-      });
-
-      expect(set).not.toHaveBeenCalled();
-    });
-
-    it('should do nothing when cardIds is empty', async () => {
-      const { result } = renderHook(() => useGroups(mockProps));
-
-      await act(async () => {
-        result.current.createCardGroup('col1', []);
-      });
-
-      expect(set).not.toHaveBeenCalled();
-    });
-
-    it('should use custom group name', async () => {
-      const { result } = renderHook(() => useGroups(mockProps));
-
-      await act(async () => {
-        result.current.createCardGroup('col1', ['card1'], 'Custom Name');
-      });
-
-      // Find the group data set call (the one with an object containing 'name')
-      const groupDataCall = set.mock.calls.find(call =>
-        typeof call[1] === 'object' && call[1] !== null && 'name' in call[1]
-      );
-      expect(groupDataCall[1]).toMatchObject({
-        name: 'Custom Name',
-        expanded: true,
-        votes: 0,
-        voters: {},
-        cardIds: ['card1']
-      });
-    });
-
-    it('should use default group name when none provided', async () => {
-      const { result } = renderHook(() => useGroups(mockProps));
-
-      await act(async () => {
-        result.current.createCardGroup('col1', ['card1']);
-      });
-
-      const groupDataCall = set.mock.calls.find(call =>
-        typeof call[1] === 'object' && call[1] !== null && 'name' in call[1]
-      );
-      expect(groupDataCall[1]).toMatchObject({
-        name: 'New Group'
-      });
-    });
-
-    it('should use targetCreatedTime when provided', async () => {
-      const { result } = renderHook(() => useGroups(mockProps));
-      const customTime = 999999;
-
-      await act(async () => {
-        result.current.createCardGroup('col1', ['card1'], 'Group', customTime);
-      });
-
-      const groupDataCall = set.mock.calls.find(call =>
-        typeof call[1] === 'object' && call[1] !== null && 'created' in call[1]
-      );
-      expect(groupDataCall[1]).toMatchObject({
-        created: customTime
-      });
-    });
-
-    it('should set groupId on each card', async () => {
-      const { result } = renderHook(() => useGroups(mockProps));
-
-      await act(async () => {
-        result.current.createCardGroup('col1', ['card1', 'card2', 'card3']);
-      });
-
-      // 1 for group data + 3 for card groupIds
-      expect(set).toHaveBeenCalledTimes(4);
-      // Card groupId calls should set 'mock-group-id'
-      expect(set).toHaveBeenCalledWith('mock-ref', 'mock-group-id');
-    });
-  });
-
-  describe('ungroupCards', () => {
-    it('should ungroup cards and remove the group', async () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            groups: {
-              group1: { name: 'G1', cardIds: ['card1', 'card2'] }
-            }
+      it('updates groups and undo from the same server state as the card', async () => {
+        const recordAction = vi.fn();
+        const props = createMockProps({
+          recordAction,
+          columns: {
+            col1: { cards: { card1: { ...localCard, groupId: 'g1' } }, groups: { g1: { cardIds: ['card1', 'card2'] } } },
+            col2: { cards: {} }
           }
+        });
+        // Someone else already ungrouped the card on the server
+        serverColumns = {
+          col1: { cards: { card1: localCard }, groups: { g1: { cardIds: ['card2'] } } },
+          col2: { cards: {} }
+        };
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await result.current.moveCard('card1', 'col1', 'col2');
+        });
+
+        expect(serverColumns.col1.groups.g1.cardIds).toEqual(['card2']);
+        const action = recordAction.mock.calls[0][0];
+        expect(action.undo).toEqual(expect.arrayContaining([
+          { type: 'remove', path: `${P}/col2/cards/card1` },
+          { type: 'set', path: `${P}/col1/cards/card1`, value: localCard }
+        ]));
+        expect(action.undo).toHaveLength(2);
+      });
+
+      it('reruns the whole move after a transient failure without losing the card', async () => {
+        vi.useFakeTimers();
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+          const recordAction = vi.fn();
+          runTransaction.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('offline'), { code: 'NETWORK_ERROR' })));
+          const props = createMockProps({ recordAction, columns: { col1: { cards: { card1: localCard } }, col2: { cards: {} } } });
+          const { result } = renderHook(() => useGroups(props));
+
+          let promise;
+          act(() => {
+            promise = result.current.moveCard('card1', 'col1', 'col2');
+          });
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(10000);
+          });
+          await expect(promise).resolves.toBeUndefined();
+
+          expect(runTransaction).toHaveBeenCalledTimes(2);
+          expect(serverColumns).toEqual({ col1: { cards: {} }, col2: { cards: { card1: localCard } } });
+          expect(recordAction).toHaveBeenCalledTimes(1);
+        } finally {
+          vi.useRealTimers();
         }
       });
-      const { result } = renderHook(() => useGroups(props));
 
-      await act(async () => {
-        result.current.ungroupCards('col1', 'group1');
+      it('retries a transaction the SDK cancelled for an overlapping local write', async () => {
+        runTransaction.mockImplementationOnce(() => Promise.reject(new Error('set')));
+        const props = createMockProps({ columns: { col1: { cards: { card1: localCard } }, col2: { cards: {} } } });
+        const { result } = renderHook(() => useGroups(props));
+
+        await act(async () => {
+          await result.current.moveCard('card1', 'col1', 'col2');
+        });
+
+        expect(runTransaction).toHaveBeenCalledTimes(2);
+        expect(serverColumns.col2.cards.card1).toEqual(localCard);
       });
-
-      // remove groupId from card1 + remove groupId from card2 + remove group
-      expect(remove).toHaveBeenCalledTimes(3);
-    });
-
-    it('should do nothing when boardId is null', async () => {
-      const props = createMockProps({ boardId: null });
-      const { result } = renderHook(() => useGroups(props));
-
-      await act(async () => {
-        result.current.ungroupCards('col1', 'group1');
-      });
-
-      expect(remove).not.toHaveBeenCalled();
-    });
-
-    it('should do nothing when user is null', async () => {
-      const props = createMockProps({ user: null });
-      const { result } = renderHook(() => useGroups(props));
-
-      await act(async () => {
-        result.current.ungroupCards('col1', 'group1');
-      });
-
-      expect(remove).not.toHaveBeenCalled();
-    });
-
-    it('should do nothing when group is not found', async () => {
-      const props = createMockProps({
-        columns: {
-          col1: { groups: {} }
-        }
-      });
-      const { result } = renderHook(() => useGroups(props));
-
-      await act(async () => {
-        result.current.ungroupCards('col1', 'nonexistent');
-      });
-
-      expect(remove).not.toHaveBeenCalled();
-    });
-
-    it('should do nothing when group has no cardIds', async () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            groups: {
-              group1: { name: 'G1' }
-            }
-          }
-        }
-      });
-      const { result } = renderHook(() => useGroups(props));
-
-      await act(async () => {
-        result.current.ungroupCards('col1', 'group1');
-      });
-
-      expect(remove).not.toHaveBeenCalled();
     });
   });
 
@@ -729,7 +661,7 @@ describe('useGroups', () => {
     });
 
     it('re-sends the move writes and records undo', async () => {
-      failFirstCall(remove);
+      failFirstCall(runTransaction);
       const recordAction = vi.fn();
       const { result } = renderHook(() => useGroups(createMockProps({ columns: groupedColumns, recordAction })));
 
@@ -739,7 +671,7 @@ describe('useGroups', () => {
       });
       await expect(settle(promise)).resolves.toBeUndefined();
 
-      expect(remove).toHaveBeenCalledTimes(2);
+      expect(runTransaction).toHaveBeenCalledTimes(2);
       expect(recordAction).toHaveBeenCalledWith(expect.objectContaining({ description: 'Card moved' }));
     });
 

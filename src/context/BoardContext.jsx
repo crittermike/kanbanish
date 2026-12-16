@@ -1,4 +1,4 @@
-import { ref, onValue, off, set } from 'firebase/database';
+import { ref, onValue, off, set, remove } from 'firebase/database';
 import { createContext, useCallback, useContext, useRef, useState, useEffect, useMemo } from 'react';
 import { useBoardBackground } from '../hooks/useBoardBackground';
 import { useBoardSeries } from '../hooks/useBoardSeries';
@@ -296,11 +296,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const updateDisplayName = useCallback((newName) => {
     setDisplayName(newName);
     if (user) {
-      const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
-      get(userPrefsRef).then(snapshot => {
-        const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-        return set(userPrefsRef, { ...currentPrefs, displayName: newName });
-      }).catch(error => {
+      set(ref(database, `users/${user.uid}/preferences/displayName`), newName).catch(error => {
         console.error('Error saving display name:', error);
         showNotification('Could not save your name. Please try again.');
       });
@@ -310,11 +306,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   const updateUserColor = useCallback((newColor) => {
     setUserColor(newColor);
     if (user) {
-      const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
-      get(userPrefsRef).then(snapshot => {
-        const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-        return set(userPrefsRef, { ...currentPrefs, userColor: newColor });
-      }).catch(error => {
+      set(ref(database, `users/${user.uid}/preferences/userColor`), newColor).catch(error => {
         console.error('Error saving user color:', error);
         showNotification('Could not save your color. Please try again.');
       });
@@ -326,12 +318,11 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     setDisplayName('');
     setUserColor('');
     if (user) {
-      const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
-      get(userPrefsRef).then(snapshot => {
-        const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-        const { displayName: _dn, userColor: _uc, ...rest } = currentPrefs;
-        return set(userPrefsRef, rest);
-      }).catch(error => {
+      const prefsPath = `users/${user.uid}/preferences`;
+      Promise.all([
+        remove(ref(database, `${prefsPath}/displayName`)),
+        remove(ref(database, `${prefsPath}/userColor`))
+      ]).catch(error => {
         console.error('Error clearing display name:', error);
         showNotification('Could not save your name. Please try again.');
       });
@@ -368,13 +359,6 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   } = useBoardSettings({
     boardId,
     user,
-    settingsState: {
-      votingEnabled, downvotingEnabled, multipleVotesAllowed,
-      votesPerUser, sortByVotes, retrospectiveMode,
-      workflowPhase, resultsViewIndex, showDisplayNames, detailNavigationHintsDismissed,
-      backgroundId, customBackgroundCss, customBackgroundSize: customBackgroundSizeState,
-      flowStartedAt
-    },
     setters: {
       setVotingEnabled, setDownvotingEnabled, setMultipleVotesAllowed,
       setVotesPerUser, setSortByVotesState, setRetrospectiveMode,
@@ -598,11 +582,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     // Update dark mode preference
     const updateDarkMode = enabled => {
       if (user) {
-        const userPrefsRef = ref(database, `users/${user.uid}/preferences`);
-        get(userPrefsRef).then(snapshot => {
-          const currentPrefs = snapshot.exists() ? snapshot.val() : {};
-          return set(userPrefsRef, { ...currentPrefs, darkMode: enabled });
-        }).then(() => {
+        set(ref(database, `users/${user.uid}/preferences/darkMode`), enabled).then(() => {
           setDarkMode(enabled);
         }).catch(error => {
           console.error('Error updating dark mode preference:', error);

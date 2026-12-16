@@ -1,8 +1,9 @@
 import { ref, set, remove, runTransaction } from 'firebase/database';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNotification } from '../context/NotificationContext';
-import { saveCardEdit } from '../utils/cardEdit';
+import { saveCardEdit, setChildOfExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
+import { toggleReaction } from '../utils/reactionToggle';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
 import {
   areCommentsAllowed,
@@ -330,20 +331,6 @@ export function useCardOperations({
             cardData.reactions[emoji].users[user?.uid]);
   }, [cardData.reactions, user?.uid]);
 
-  const getReactionCount = useCallback(emoji => {
-    return (cardData.reactions &&
-            cardData.reactions[emoji] &&
-            cardData.reactions[emoji].count) || 0;
-  }, [cardData.reactions]);
-
-  const getReactionRefs = useCallback(emoji => {
-    const basePath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/reactions/${emoji}`;
-    return {
-      userRef: ref(database, `${basePath}/users/${user?.uid}`),
-      countRef: ref(database, `${basePath}/count`)
-    };
-  }, [boardId, columnId, cardId, user?.uid]);
-
   const addReaction = useCallback(async (e, emoji) => {
     if (e) e.stopPropagation();
 
@@ -356,35 +343,14 @@ export function useCardOperations({
       return;
     }
 
-    const { userRef, countRef } = getReactionRefs(emoji);
-    const hasUserReacted = hasUserReactedWithEmoji(emoji);
-
-    let markerWritten = false;
     try {
-      if (hasUserReacted) {
-        await remove(userRef);
-        markerWritten = true;
-        const newCount = Math.max(0, getReactionCount(emoji) - 1);
-        await set(countRef, newCount);
-      } else {
-        await set(userRef, true);
-        markerWritten = true;
-        const newCount = getReactionCount(emoji) + 1;
-        await set(countRef, newCount);
-      }
+      const reactionRef = ref(database, `boards/${boardId}/columns/${columnId}/cards/${cardId}/reactions/${emoji}`);
+      await toggleReaction(reactionRef, user.uid);
     } catch (error) {
       console.error('Error managing reaction:', error);
       showNotification('Error saving reaction');
-      if (markerWritten) {
-        // Count write failed after the marker changed: best-effort restore the marker so they agree
-        try {
-          await (hasUserReacted ? set(userRef, true) : remove(userRef));
-        } catch (rollbackError) {
-          console.error('Error reverting reaction:', rollbackError);
-        }
-      }
     }
-  }, [boardId, user, getReactionRefs, hasUserReactedWithEmoji, getReactionCount, showNotification, isReactionAllowed]);
+  }, [boardId, columnId, cardId, user, showNotification, isReactionAllowed]);
 
   // Comment operations
   const addComment = useCallback(async () => {
@@ -407,13 +373,15 @@ export function useCardOperations({
         displayName: displayName || '',
         color: userColor || ''
       };
-      const commentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`;
-      await set(ref(database, commentPath), commentData);
+      const parentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
+      const commentChild = `comments/${commentId}`;
+      const commentPath = `${parentPath}/${commentChild}`;
+      await setChildOfExistingNode(parentPath, commentChild, commentData);
       if (recordAction) {
         recordAction({
           description: 'Comment added',
           undo: [{ type: 'remove', path: commentPath }],
-          redo: [{ type: 'set', path: commentPath, value: commentData }]
+          redo: [{ type: 'setChild', path: parentPath, child: commentChild, value: commentData }]
         });
       }
       setNewComment('');
@@ -447,15 +415,16 @@ export function useCardOperations({
         return;
       }
 
-      const commentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`;
+      const parentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
+      const commentChild = `comments/${commentId}`;
       const updatedComment = { ...existingComment, content: newContent.trim() };
 
-      await set(ref(database, commentPath), updatedComment);
+      await setChildOfExistingNode(parentPath, commentChild, updatedComment);
       if (recordAction) {
         recordAction({
           description: 'Comment edited',
-          undo: [{ type: 'set', path: commentPath, value: existingComment }],
-          redo: [{ type: 'set', path: commentPath, value: updatedComment }]
+          undo: [{ type: 'setChild', path: parentPath, child: commentChild, value: existingComment }],
+          redo: [{ type: 'setChild', path: parentPath, child: commentChild, value: updatedComment }]
         });
       }
     } catch (error) {
@@ -488,13 +457,15 @@ export function useCardOperations({
         return;
       }
 
-      const commentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}/comments/${commentId}`;
+      const parentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;
+      const commentChild = `comments/${commentId}`;
+      const commentPath = `${parentPath}/${commentChild}`;
 
       await remove(ref(database, commentPath));
       if (recordAction) {
         recordAction({
           description: 'Comment deleted',
-          undo: [{ type: 'set', path: commentPath, value: existingComment }],
+          undo: [{ type: 'setChild', path: parentPath, child: commentChild, value: existingComment }],
           redo: [{ type: 'remove', path: commentPath }]
         });
       }
