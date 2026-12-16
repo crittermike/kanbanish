@@ -1,6 +1,7 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { groupExistingCards, patchExistingNode, setChildOfExistingNode } from '../utils/cardEdit';
+import { moveCardInColumns } from '../utils/cardMove';
 import { database } from '../utils/firebase';
 import { isMacPlatform } from '../utils/platform';
 
@@ -19,7 +20,11 @@ const MAX_HISTORY = 50;
  * or { type: 'setChild', path: string, child: string, value: any }, which writes value at the
  * child path (e.g. `comments/{id}`) inside the node only if it still exists, and fails otherwise,
  * or { type: 'group', path: string, groupId: string, value: Object }, which writes the group into
- * the column at path and sets groupId on only its cards that still exist, and fails if none do.
+ * the column at path and sets groupId on only its cards that still exist, and fails if none do,
+ * or { type: 'move', path: string, cardId, fromColumnId, toColumnId, groupId }, which moves the card
+ * between the columns at path (into groupId, or out of any group when null) against their current
+ * state, adding or removing only this card in groups' cardIds, and fails if the card is no longer in
+ * fromColumnId or the group is gone.
  */
 
 /**
@@ -60,7 +65,7 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
 
   /**
    * Execute an array of Firebase operations.
-   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'group', path: string, value?: any, values?: Object, child?: string, groupId?: string}>} operations
+   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'group'|'move', path: string, value?: any, values?: Object, child?: string, groupId?: string}>} operations
    */
   const executeOperations = useCallback(async (operations) => {
     const promises = operations.map(op => {
@@ -72,6 +77,9 @@ export const useUndoRedo = ({ boardId, showNotification }) => {
       }
       if (op.type === 'group') {
         return groupExistingCards(op.path, op.groupId, op.value);
+      }
+      if (op.type === 'move') {
+        return moveCardInColumns(op.path, op);
       }
       const dbRef = ref(database, op.path);
       if (op.type === 'set') {
