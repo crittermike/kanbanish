@@ -15,7 +15,8 @@ vi.mock('../utils/cardEdit', () => ({
 }));
 
 vi.mock('../utils/exclusiveTimer', () => ({
-  startExclusiveTimer: vi.fn(() => Promise.resolve())
+  startExclusiveTimer: vi.fn(() => Promise.resolve()),
+  supersedeTimerStarts: vi.fn()
 }));
 
 vi.mock('firebase/database', () => ({

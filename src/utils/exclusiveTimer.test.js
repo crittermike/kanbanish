@@ -1,6 +1,6 @@
 import { runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { startExclusiveTimer, TIMER_TARGET_MISSING_MESSAGE } from './exclusiveTimer';
+import { startExclusiveTimer, supersedeTimerStarts, TIMER_TARGET_MISSING_MESSAGE } from './exclusiveTimer';
 
 vi.mock('./firebase', () => ({
   database: {}
@@ -97,6 +97,36 @@ describe('startExclusiveTimer', () => {
     vi.mocked(runTransaction).mockRejectedValueOnce(new Error('set'));
 
     await startExclusiveTimer('board-1', null, globalTimer);
+
+    expect(runTransaction).toHaveBeenCalledTimes(2);
+    expect(server.timer).toEqual(globalTimer);
+  });
+
+  it('does not replay a start cancelled by a later timer action on this client', async () => {
+    let cancel;
+    vi.mocked(runTransaction).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      cancel = reject;
+    }));
+
+    const start = startExclusiveTimer('board-1', null, globalTimer);
+    supersedeTimerStarts('board-1'); // e.g. a pause or reset, whose write cancels the pending start
+    cancel(new Error('set'));
+    await start;
+
+    expect(runTransaction).toHaveBeenCalledTimes(1);
+    expect(server.timer).toEqual({ duration: 10, isRunning: true });
+  });
+
+  it('still retries when a timer action on another board happened meanwhile', async () => {
+    let cancel;
+    vi.mocked(runTransaction).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      cancel = reject;
+    }));
+
+    const start = startExclusiveTimer('board-1', null, globalTimer);
+    supersedeTimerStarts('board-2');
+    cancel(new Error('set'));
+    await start;
 
     expect(runTransaction).toHaveBeenCalledTimes(2);
     expect(server.timer).toEqual(globalTimer);

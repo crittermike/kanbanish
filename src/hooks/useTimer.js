@@ -1,6 +1,6 @@
 import { ref, set, remove } from 'firebase/database';
 import { useCallback } from 'react';
-import { startExclusiveTimer } from '../utils/exclusiveTimer';
+import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { database } from '../utils/firebase';
 
 /**
@@ -11,7 +11,9 @@ import { database } from '../utils/firebase';
  * read by the main onValue listener in BoardContext.
  *
  * Start, resume and restart go through startExclusiveTimer, which sets the
- * global timer and clears every column timer in one board transaction.
+ * global timer and clears every column timer in one board transaction. Their
+ * result reaches timerData through the board listener, not a completion
+ * handler, which could restore a timer another start already cleared.
  *
  * @param {Object} params
  * @param {string|null} params.boardId - Current board ID
@@ -33,17 +35,15 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
       phase: workflowPhase
     };
     startExclusiveTimer(boardId, null, timerObj)
-      .then(() => {
-        setTimerData(timerObj);
-      })
       .catch(error => {
         console.error('Error starting timer:', error);
         showNotification?.("Couldn't start the timer");
       });
-  }, [boardId, user, setTimerData, workflowPhase, showNotification]);
+  }, [boardId, user, workflowPhase, showNotification]);
 
   const pauseTimer = useCallback(() => {
     if (!boardId || !user || !timerData) return;
+    supersedeTimerStarts(boardId);
     const timerRef = ref(database, `boards/${boardId}/timer`);
     const elapsed = (Date.now() - timerData.startedAt) / 1000;
     const remaining = Math.max(0, timerData.duration - elapsed);
@@ -73,17 +73,15 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
       pausedRemaining: null
     };
     startExclusiveTimer(boardId, null, updatedTimer)
-      .then(() => {
-        setTimerData(updatedTimer);
-      })
       .catch(error => {
         console.error('Error resuming timer:', error);
         showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, timerData, setTimerData, showNotification]);
+  }, [boardId, user, timerData, showNotification]);
 
   const resetTimer = useCallback(() => {
     if (!boardId || !user) return;
+    supersedeTimerStarts(boardId);
     const timerRef = ref(database, `boards/${boardId}/timer`);
     remove(timerRef)
       .then(() => {
@@ -105,14 +103,11 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
       phase: workflowPhase
     };
     startExclusiveTimer(boardId, null, timerObj)
-      .then(() => {
-        setTimerData(timerObj);
-      })
       .catch(error => {
         console.error('Error restarting timer:', error);
         showNotification?.("Couldn't update the timer");
       });
-  }, [boardId, user, timerData, setTimerData, workflowPhase, showNotification]);
+  }, [boardId, user, timerData, workflowPhase, showNotification]);
 
   return { startTimer, pauseTimer, resumeTimer, resetTimer, restartTimer };
 };
