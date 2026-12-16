@@ -357,13 +357,6 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   } = useBoardSettings({
     boardId,
     user,
-    settingsState: {
-      votingEnabled, downvotingEnabled, multipleVotesAllowed,
-      votesPerUser, sortByVotes, retrospectiveMode,
-      workflowPhase, resultsViewIndex, showDisplayNames, detailNavigationHintsDismissed,
-      backgroundId, customBackgroundCss, customBackgroundSize: customBackgroundSizeState,
-      flowStartedAt
-    },
     setters: {
       setVotingEnabled, setDownvotingEnabled, setMultipleVotesAllowed,
       setVotesPerUser, setSortByVotesState, setRetrospectiveMode,

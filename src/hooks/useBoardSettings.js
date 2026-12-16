@@ -5,37 +5,17 @@ import { database } from '../utils/firebase';
 /**
  * Hook for board settings management.
  *
- * Handles reading/writing all board settings to Firebase, plus convenience
+ * Writes board settings to Firebase (one child path per changed key), plus convenience
  * wrappers for individual setting toggles.
  *
  * @param {Object} params
  * @param {string|null} params.boardId - Current board ID
  * @param {Object|null} params.user - Current Firebase user
- * @param {Object} params.settingsState - Current settings values
- * @param {boolean} params.settingsState.votingEnabled
- * @param {boolean} params.settingsState.downvotingEnabled
- * @param {boolean} params.settingsState.multipleVotesAllowed
- * @param {number} params.settingsState.votesPerUser
- * @param {boolean} params.settingsState.sortByVotes
- * @param {boolean} params.settingsState.retrospectiveMode
- * @param {string} params.settingsState.workflowPhase
- * @param {number} params.settingsState.resultsViewIndex
- * @param {boolean} params.settingsState.showDisplayNames
- * @param {boolean} params.settingsState.detailNavigationHintsDismissed
- * @param {number|null} params.settingsState.flowStartedAt - When the current run started
  * @param {Object} params.setters - State setter functions
  * @param {Function} [params.showNotification] - Shows a toast when settings fail to save
  * @returns {Object} Settings operations
  */
-export const useBoardSettings = ({ boardId, user, settingsState, setters, showNotification }) => {
-  const {
-    votingEnabled, downvotingEnabled, multipleVotesAllowed,
-    votesPerUser, sortByVotes, retrospectiveMode,
-    workflowPhase, resultsViewIndex, showDisplayNames, detailNavigationHintsDismissed,
-    backgroundId, customBackgroundCss, customBackgroundSize,
-    flowStartedAt
-  } = settingsState;
-
+export const useBoardSettings = ({ boardId, user, setters, showNotification }) => {
   const {
     setVotingEnabled, setDownvotingEnabled, setMultipleVotesAllowed,
     setVotesPerUser, setSortByVotesState, setRetrospectiveMode,
@@ -97,27 +77,13 @@ export const useBoardSettings = ({ boardId, user, settingsState, setters, showNo
 
   const updateBoardSettings = useCallback((newSettings) => {
     if (boardId && user) {
-      const settingsRef = ref(database, `boards/${boardId}/settings`);
-      // Merge new settings with existing state
-      const updatedSettings = {
-        votingEnabled,
-        downvotingEnabled,
-        multipleVotesAllowed,
-        votesPerUser,
-        sortByVotes,
-        retrospectiveMode,
-        workflowPhase,
-        resultsViewIndex,
-        showDisplayNames,
-        detailNavigationHintsDismissed,
-        backgroundId,
-        customBackgroundCss,
-        customBackgroundSize,
-        flowStartedAt: flowStartedAt ?? null,
-        ...newSettings
-      };
+      // Write each changed key to its own child path so concurrent changes to
+      // other settings aren't reverted by this browser's stale local copy.
+      const writes = Object.entries(newSettings)
+        .filter(([, value]) => value !== undefined)
+        .map(([key, value]) => set(ref(database, `boards/${boardId}/settings/${key}`), value));
 
-      return set(settingsRef, updatedSettings)
+      return Promise.all(writes)
         .then(() => {
           applySettingsLocally(newSettings);
         })
@@ -130,13 +96,7 @@ export const useBoardSettings = ({ boardId, user, settingsState, setters, showNo
       applySettingsLocally(newSettings);
       return Promise.resolve();
     }
-  }, [
-    boardId, user, votingEnabled, downvotingEnabled, multipleVotesAllowed,
-    votesPerUser, sortByVotes, retrospectiveMode, workflowPhase,
-    resultsViewIndex, showDisplayNames, detailNavigationHintsDismissed,
-    backgroundId, customBackgroundCss, customBackgroundSize,
-    flowStartedAt, applySettingsLocally, showNotification
-  ]);
+  }, [boardId, user, applySettingsLocally, showNotification]);
 
   // Convenience wrappers
   const updateVotingEnabled = useCallback((enabled) => {
