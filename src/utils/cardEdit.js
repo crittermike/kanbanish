@@ -89,7 +89,8 @@ export async function groupExistingCards(columnPath, groupId, group) {
     const cards = column.cards || {};
     groupedCardIds = (group.cardIds || []).filter(cardId => cards[cardId]);
     if (groupedCardIds.length === 0) {
-      return undefined;
+      // Commit unchanged rather than abort, so a stale cache missing the cards is checked on the server
+      return column;
     }
     const nextCards = { ...cards };
     groupedCardIds.forEach(cardId => {
