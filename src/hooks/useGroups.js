@@ -43,7 +43,8 @@ const ungroupInColumn = async (columnPath, selectGroupIds) => {
       }
     });
     if (!changed) {
-      return undefined; // Nothing to ungroup; abort instead of rewriting the column
+      // Nothing to ungroup in this view; commit it unchanged so a stale cache is checked on the server
+      return column;
     }
     return { ...column, cards: nextCards, groups: nextGroups };
   };
@@ -108,9 +109,15 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
     // The transaction runs inside the attempt so each retry rereads the current state. Undo/redo
     // replay the move against the state current then, so they only move this card
     return withRetry(() => moveCardInColumns(base, redoOp), { operationName: 'Move card' })
-      .then(({ changed, previousGroupId }) => {
+      .then(({ changed, previousGroupId, previousBeforeCardId }) => {
         if (recordAction && changed) {
-          const undoOp = { ...redoOp, fromColumnId: targetColumnId, toColumnId: sourceColumnId, groupId: previousGroupId };
+          const undoOp = {
+            ...redoOp,
+            fromColumnId: targetColumnId,
+            toColumnId: sourceColumnId,
+            groupId: previousGroupId,
+            beforeCardId: previousBeforeCardId
+          };
           recordAction({ description: 'Card moved', undo: [undoOp], redo: [redoOp] });
         }
       })

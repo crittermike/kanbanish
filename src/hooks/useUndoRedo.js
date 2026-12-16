@@ -21,10 +21,11 @@ const MAX_HISTORY = 50;
  * child path (e.g. `comments/{id}`) inside the node only if it still exists, and fails otherwise,
  * or { type: 'group', path: string, groupId: string, value: Object }, which writes the group into
  * the column at path and sets groupId on only its cards that still exist, and fails if none do,
- * or { type: 'move', path: string, cardId, fromColumnId, toColumnId, groupId }, which moves the card
- * between the columns at path (into groupId, or out of any group when null) against their current
- * state, adding or removing only this card in groups' cardIds, and fails if the card is no longer in
- * fromColumnId or the group is gone.
+ * or { type: 'move', path: string, cardId, fromColumnId, toColumnId, groupId, beforeCardId? }, which
+ * moves the card between the columns at path (into groupId, or out of any group when null) against
+ * their current state, adding or removing only this card in groups' cardIds (inserted before
+ * beforeCardId when that card is still in the group, else appended), and fails if the card is no
+ * longer in fromColumnId or the group is gone.
  */
 
 /**
