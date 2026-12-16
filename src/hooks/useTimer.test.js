@@ -1,7 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
-import { set, remove } from 'firebase/database';
+import { set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
-import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
+import { pendingTimerStart, startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { useTimer } from './useTimer';
 
 // Mock Firebase
@@ -9,16 +9,39 @@ vi.mock('../utils/firebase', () => ({
   database: {}
 }));
 
+const timerGeneration = vi.hoisted(() => ({ value: 0 }));
 vi.mock('../utils/exclusiveTimer', () => ({
   startExclusiveTimer: vi.fn(() => Promise.resolve()),
-  supersedeTimerStarts: vi.fn()
+  supersedeTimerStarts: vi.fn(() => { timerGeneration.value += 1; }),
+  currentTimerGeneration: vi.fn(() => timerGeneration.value),
+  pendingTimerStart: vi.fn(() => undefined)
 }));
 
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
   set: vi.fn(() => Promise.resolve()),
-  remove: vi.fn(() => Promise.resolve())
+  remove: vi.fn(() => Promise.resolve()),
+  runTransaction: vi.fn()
 }));
+
+// The timer node as the server holds it; runTransaction applies updates to it
+let serverTimer = null;
+const runTimerTransaction = async (_ref, update) => {
+  const next = update(serverTimer === null ? null : { ...serverTimer });
+  if (next !== undefined) {
+    serverTimer = next;
+  }
+  return { committed: next !== undefined, snapshot: { exists: () => serverTimer !== null } };
+};
+
+// Like the SDK: the update first runs on this client's cached timer; aborting there never reaches
+// the server, otherwise the server rejects the stale value and the update reruns on the server timer
+const cacheThenServerTransaction = cachedTimer => async (ref, update) => {
+  if (update(cachedTimer === null ? null : { ...cachedTimer }) === undefined) {
+    return { committed: false, snapshot: { exists: () => cachedTimer !== null } };
+  }
+  return runTimerTransaction(ref, update);
+};
 
 const createMockProps = (overrides = {}) => ({
   boardId: 'board-123',
@@ -34,6 +57,8 @@ describe('useTimer', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    serverTimer = null;
+    vi.mocked(runTransaction).mockImplementation(runTimerTransaction);
     mockProps = createMockProps();
   });
 
@@ -138,144 +163,239 @@ describe('useTimer', () => {
   });
 
   describe('pauseTimer', () => {
-    it('should pause timer and calculate remaining time correctly', async () => {
-      const now = Date.now();
-      const timerData = {
-        duration: 300,
-        startedAt: now - 100 * 1000, // 100 seconds ago
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
-      const props = createMockProps({ timerData });
-      const { result } = renderHook(() => useTimer(props));
+    const runningTimer = (secondsAgo, duration = 300) => ({
+      duration,
+      startedAt: Date.now() - secondsAgo * 1000,
+      isRunning: true,
+      pausedRemaining: null,
+      phase: 'CREATION'
+    });
 
+    const pause = async (timerData, overrides = {}) => {
+      const props = createMockProps({ timerData, ...overrides });
+      const { result } = renderHook(() => useTimer(props));
       await act(async () => {
         result.current.pauseTimer();
       });
+      return props;
+    };
 
-      const callArgs = set.mock.calls[0][1];
-      expect(callArgs.isRunning).toBe(false);
-      expect(callArgs.startedAt).toBe(null);
-      expect(callArgs.pausedRemaining).toBeGreaterThan(0);
-      expect(callArgs.pausedRemaining).toBeLessThanOrEqual(200); // 300 - 100
+    it('should pause timer and calculate remaining time correctly', async () => {
+      const timer = runningTimer(100);
+      serverTimer = timer;
+      await pause(timer);
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(set).not.toHaveBeenCalled();
+      expect(serverTimer.isRunning).toBe(false);
+      expect(serverTimer.startedAt).toBe(null);
+      expect(serverTimer.phase).toBe('CREATION');
+      expect(serverTimer.pausedRemaining).toBeGreaterThan(199);
+      expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(200); // 300 - 100
     });
 
     it('should set pausedRemaining to 0 if timer expired', async () => {
-      const now = Date.now();
-      const timerData = {
-        duration: 100,
-        startedAt: now - 200 * 1000, // 200 seconds ago
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
-      const props = createMockProps({ timerData });
-      const { result } = renderHook(() => useTimer(props));
+      const timer = runningTimer(200, 100);
+      serverTimer = timer;
+      await pause(timer);
 
-      await act(async () => {
-        result.current.pauseTimer();
-      });
-
-      const callArgs = set.mock.calls[0][1];
-      expect(callArgs.pausedRemaining).toBe(0);
+      expect(serverTimer.pausedRemaining).toBe(0);
     });
 
     it('should leave timerData to the board listener', async () => {
-      const now = Date.now();
-      const timerData = {
-        duration: 300,
-        startedAt: now - 50 * 1000,
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
+      const timer = runningTimer(50);
+      serverTimer = timer;
       const setTimerDataMock = vi.fn();
-      const props = createMockProps({ timerData, setTimerData: setTimerDataMock });
+      await pause(timer, { setTimerData: setTimerDataMock });
+
+      expect(serverTimer.isRunning).toBe(false);
+      expect(setTimerDataMock).not.toHaveBeenCalled();
+    });
+
+    it('does not recreate a timer someone else reset', async () => {
+      const showNotification = vi.fn();
+      await pause(runningTimer(50), { showNotification });
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer).toBe(null);
+      expect(set).not.toHaveBeenCalled();
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+
+    it('pauses the timer someone else restarted, not the stale cached one', async () => {
+      const stale = runningTimer(250);
+      serverTimer = runningTimer(10, 600);
+      await pause(stale);
+
+      expect(serverTimer.duration).toBe(600);
+      expect(serverTimer.isRunning).toBe(false);
+      expect(serverTimer.pausedRemaining).toBeGreaterThan(589);
+      expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(590);
+    });
+
+    it('leaves the timer unchanged when it is already paused', async () => {
+      const paused = { duration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
+      serverTimer = { ...paused };
+      await pause(runningTimer(50));
+
+      expect(serverTimer).toEqual(paused);
+    });
+
+    describe('when the cached timer differs from the server', () => {
+      const cachedInputs = {
+        'missing': null,
+        'stale and running': { duration: 300, startedAt: Date.now() - 250 * 1000, isRunning: true, pausedRemaining: null },
+        'already paused': { duration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 }
+      };
+
+      Object.entries(cachedInputs).forEach(([label, cached]) => {
+        it(`pauses the timer someone else restarted when the cache is ${label}`, async () => {
+          serverTimer = runningTimer(10, 600);
+          vi.mocked(runTransaction).mockImplementation(cacheThenServerTransaction(cached));
+          await pause(runningTimer(50));
+
+          expect(serverTimer.duration).toBe(600);
+          expect(serverTimer.isRunning).toBe(false);
+          expect(serverTimer.pausedRemaining).toBeGreaterThan(589);
+          expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(590);
+        });
+
+        it(`does not recreate a timer someone else reset when the cache is ${label}`, async () => {
+          serverTimer = null;
+          vi.mocked(runTransaction).mockImplementation(cacheThenServerTransaction(cached));
+          await pause(runningTimer(50));
+
+          expect(serverTimer).toBe(null);
+        });
+      });
+    });
+
+    it('does not retry a pause cancelled by a later local stop and start', async () => {
+      const props = createMockProps({ timerData: runningTimer(50) });
       const { result } = renderHook(() => useTimer(props));
+      // The stop and a new start happen before the cancellation of the pending pause arrives
+      vi.mocked(runTransaction).mockImplementationOnce(async () => {
+        result.current.resetTimer();
+        result.current.startTimer(300);
+        serverTimer = runningTimer(0, 300);
+        throw new Error('set');
+      });
 
       await act(async () => {
         result.current.pauseTimer();
       });
 
-      expect(setTimerDataMock).toHaveBeenCalledTimes(1);
-      const callArgs = setTimerDataMock.mock.calls[0][0];
-      expect(callArgs.isRunning).toBe(false);
-      expect(callArgs.startedAt).toBe(null);
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer.isRunning).toBe(true);
+    });
+
+    it('waits for a pending local start and saves the new timer paused', async () => {
+      const oldTimer = runningTimer(250);
+      serverTimer = oldTimer;
+      let commitStart;
+      vi.mocked(pendingTimerStart).mockReturnValueOnce(new Promise(resolve => {
+        commitStart = resolve;
+      }));
+      const props = createMockProps({ timerData: runningTimer(0, 600) });
+      const { result } = renderHook(() => useTimer(props));
+
+      await act(async () => {
+        result.current.pauseTimer();
+      });
+      expect(runTransaction).not.toHaveBeenCalled();
+
+      await act(async () => {
+        serverTimer = runningTimer(0, 600);
+        commitStart();
+      });
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer.duration).toBe(600);
+      expect(serverTimer.isRunning).toBe(false);
+      expect(serverTimer.pausedRemaining).toBeGreaterThan(599);
+    });
+
+    it('counts the remaining time from the pause request, not a delayed start acknowledgement', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(1_000_000);
+        const startedAt = Date.now() - 10_000;
+        let commitStart;
+        vi.mocked(pendingTimerStart).mockReturnValueOnce(new Promise(resolve => {
+          commitStart = resolve;
+        }));
+        const props = createMockProps({ timerData: { ...runningTimer(0, 300), startedAt } });
+        const { result } = renderHook(() => useTimer(props));
+
+        await act(async () => {
+          result.current.pauseTimer();
+        });
+        vi.setSystemTime(1_000_000 + 360_000);
+        await act(async () => {
+          serverTimer = { ...runningTimer(0, 300), startedAt };
+          commitStart();
+        });
+
+        expect(serverTimer.isRunning).toBe(false);
+        expect(serverTimer.duration).toBe(300);
+        expect(serverTimer.pausedRemaining).toBe(290);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('drops a pause waiting on a pending start once a later local reset supersedes it', async () => {
+      let commitStart;
+      vi.mocked(pendingTimerStart).mockReturnValueOnce(new Promise(resolve => {
+        commitStart = resolve;
+      }));
+      const props = createMockProps({ timerData: runningTimer(0, 600) });
+      const { result } = renderHook(() => useTimer(props));
+
+      await act(async () => {
+        result.current.pauseTimer();
+        result.current.resetTimer();
+      });
+      await act(async () => {
+        serverTimer = runningTimer(0, 300);
+        commitStart();
+      });
+
+      expect(runTransaction).not.toHaveBeenCalled();
+      expect(serverTimer.isRunning).toBe(true);
+    });
+
+    it('retries a transaction the SDK cancelled for a local write', async () => {
+      const timer = runningTimer(100);
+      serverTimer = timer;
+      vi.mocked(runTransaction).mockRejectedValueOnce(new Error('set'));
+      const showNotification = vi.fn();
+      await pause(timer, { showNotification });
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverTimer.isRunning).toBe(false);
+      expect(showNotification).not.toHaveBeenCalled();
     });
 
     it('should return early if timerData is null', async () => {
-      const props = createMockProps({ timerData: null });
-      const setTimerDataMock = vi.fn();
-      props.setTimerData = setTimerDataMock;
-      const { result } = renderHook(() => useTimer(props));
-
-      await act(async () => {
-        result.current.pauseTimer();
-      });
-
-      expect(set).not.toHaveBeenCalled();
-      expect(setTimerDataMock).not.toHaveBeenCalled();
+      await pause(null);
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should return early if boardId is null', async () => {
-      const timerData = {
-        duration: 300,
-        startedAt: Date.now() - 50 * 1000,
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
-      const props = createMockProps({ boardId: null, timerData });
-      const setTimerDataMock = vi.fn();
-      props.setTimerData = setTimerDataMock;
-      const { result } = renderHook(() => useTimer(props));
-
-      await act(async () => {
-        result.current.pauseTimer();
-      });
-
-      expect(set).not.toHaveBeenCalled();
-      expect(setTimerDataMock).not.toHaveBeenCalled();
+      await pause(runningTimer(50), { boardId: null });
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should return early if user is null', async () => {
-      const timerData = {
-        duration: 300,
-        startedAt: Date.now() - 50 * 1000,
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
-      const props = createMockProps({ user: null, timerData });
-      const setTimerDataMock = vi.fn();
-      props.setTimerData = setTimerDataMock;
-      const { result } = renderHook(() => useTimer(props));
-
-      await act(async () => {
-        result.current.pauseTimer();
-      });
-
-      expect(set).not.toHaveBeenCalled();
-      expect(setTimerDataMock).not.toHaveBeenCalled();
+      await pause(runningTimer(50), { user: null });
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
-    it('should handle Firebase set() errors', async () => {
-      const timerData = {
-        duration: 300,
-        startedAt: Date.now() - 50 * 1000,
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
-      vi.mocked(set).mockRejectedValueOnce(new Error('Firebase error'));
+    it('should handle Firebase transaction errors', async () => {
+      vi.mocked(runTransaction).mockRejectedValueOnce(new Error('Firebase error'));
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const props = createMockProps({ timerData });
-      const { result } = renderHook(() => useTimer(props));
-
-      await act(async () => {
-        result.current.pauseTimer();
-      });
+      await pause(runningTimer(50));
 
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error pausing timer:', expect.any(Error));
       consoleErrorSpy.mockRestore();
@@ -697,7 +817,7 @@ describe('useTimer', () => {
         result.current.pauseTimer();
       });
       expect(supersedeTimerStarts).toHaveBeenCalledWith('board-123');
-      expect(supersedeTimerStarts.mock.invocationCallOrder[0]).toBeLessThan(set.mock.invocationCallOrder[0]);
+      expect(supersedeTimerStarts.mock.invocationCallOrder[0]).toBeLessThan(runTransaction.mock.invocationCallOrder[0]);
 
       await act(async () => {
         result.current.resetTimer();
@@ -764,10 +884,12 @@ describe('useTimer', () => {
       rerender();
 
       vi.clearAllMocks();
+      serverTimer = timerData;
       await act(async () => {
         result.current.pauseTimer();
       });
-      expect(set).toHaveBeenCalledTimes(1);
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer.isRunning).toBe(false);
 
       // Resume timer
       const pausedTimerData = {
@@ -807,7 +929,7 @@ describe('useTimer', () => {
     const paused = { duration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
     const cases = [
       ['startTimer', startExclusiveTimer, null, (r) => r.startTimer(300), "Couldn't start the timer"],
-      ['pauseTimer', set, running, (r) => r.pauseTimer(), "Couldn't update the timer"],
+      ['pauseTimer', runTransaction, running, (r) => r.pauseTimer(), "Couldn't update the timer"],
       ['resumeTimer', startExclusiveTimer, paused, (r) => r.resumeTimer(), "Couldn't update the timer"],
       ['resetTimer', remove, running, (r) => r.resetTimer(), "Couldn't update the timer"],
       ['restartTimer', startExclusiveTimer, running, (r) => r.restartTimer(), "Couldn't update the timer"]
