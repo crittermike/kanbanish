@@ -1,7 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { ref, set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { groupExistingCards } from '../utils/cardEdit';
+import { groupExistingCards, NODE_MISSING_MESSAGE } from '../utils/cardEdit';
 import { useGroups } from './useGroups';
 
 // Mock Firebase
@@ -92,7 +92,7 @@ describe('useGroups', () => {
       expect(remove).not.toHaveBeenCalled();
     });
 
-    it('should do nothing when card is not found', async () => {
+    it('should write nothing and reject when card is not found', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       const props = createMockProps({
         columns: {
@@ -102,7 +102,7 @@ describe('useGroups', () => {
       const { result } = renderHook(() => useGroups(props));
 
       await act(async () => {
-        result.current.moveCard('nonexistent', 'col1', 'col1');
+        await expect(result.current.moveCard('nonexistent', 'col1', 'col1')).rejects.toThrow(NODE_MISSING_MESSAGE);
       });
 
       expect(set).not.toHaveBeenCalled();

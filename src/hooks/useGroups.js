@@ -224,7 +224,8 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
     const cardData = columns[sourceColumnId]?.cards?.[cardId];
     if (!cardData) {
       console.error('Card not found');
-      return;
+      // Reject so drop handlers show the move error, as when the transaction finds it gone
+      return Promise.reject(new Error(NODE_MISSING_MESSAGE));
     }
 
     // Moving within the same column (grouping/ungrouping) to the group it is already in is a no-op
