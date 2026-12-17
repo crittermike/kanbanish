@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { useBoardContext } from '../context/BoardContext';
 import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
 import { getInitials } from '../utils/avatarColors';
+import { sortCommentsByTime } from '../utils/commentOrder';
 import { shouldHideFeature, getCommentDisabledMessage } from '../utils/retrospectiveModeUtils';
 import EmojiAutocomplete from './EmojiAutocomplete';
 import MarkdownContent from './MarkdownContent';
@@ -53,23 +54,6 @@ const CommentEditor = ({
     </div>
   </div>
 );
-
-const commentTime = comment => {
-  const time = comment?.createdAt ?? comment?.timestamp;
-  return typeof time === 'number' ? time : null;
-};
-
-// Firebase returns children by key, and group comment keys are random, so sort
-// by creation time. Comments without a time keep key order, after timed ones.
-const sortCommentsByTime = comments =>
-  Object.entries(comments).sort(([, a], [, b]) => {
-    const timeA = commentTime(a);
-    const timeB = commentTime(b);
-    if (timeA === null || timeB === null) {
-      return (timeA === null) - (timeB === null);
-    }
-    return timeA - timeB;
-  });
 
 const Comments = React.memo(({
   comments,

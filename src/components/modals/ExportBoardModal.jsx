@@ -4,6 +4,7 @@ import { useBoardContext, DEFAULT_BOARD_TITLE } from '../../context/BoardContext
 import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { copyText } from '../../utils/clipboard';
+import { sortCommentsByTime } from '../../utils/commentOrder';
 import { filterVisibleInteractionData } from '../../utils/retrospectiveModeUtils';
 import { shouldObfuscateCards, WORKFLOW_PHASES } from '../../utils/workflowUtils';
 
@@ -24,7 +25,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
   const [format, setFormat] = useState('markdown');
   const [exportedContent, setExportedContent] = useState('');
   const {
-    boardTitle, columns, user, workflowPhase, retrospectiveMode, getHealthCheckStats, getPollStats
+    boardTitle, columns, user, workflowPhase, retrospectiveMode, sortByVotes, getHealthCheckStats, getPollStats
   } = useBoardContext();
   const { showNotification } = useNotification();
   const modalRef = useRef(null);
@@ -64,6 +65,13 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       return { ...visible, votes: (user?.uid && item.voters?.[user.uid]) || 0 };
     };
 
+    // Order items like the board: by visible votes when sorting by votes, otherwise by creation time
+    const byVotes = (a, b) => (b.votes || 0) - (a.votes || 0);
+    const newestFirst = (a, b) => (b.created || 0) - (a.created || 0);
+    const oldestFirst = (a, b) => (a.created || 0) - (b.created || 0);
+    const columnOrder = sortByVotes ? byVotes : newestFirst;
+    const groupCardOrder = sortByVotes ? byVotes : oldestFirst;
+
     // Process each column
     sortedColumns.forEach(([_columnId, column]) => {
       if (!column) {
@@ -81,12 +89,11 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
       // Process groups
       if (column.groups) {
-        Object.entries(column.groups).forEach(([_groupId, rawGroup]) => {
-          if (!rawGroup || !rawGroup.cardIds) {
-            return;
-          }
-          const group = withVisibleInteractions(rawGroup);
-
+        const sortedGroups = Object.values(column.groups)
+          .filter(rawGroup => rawGroup && rawGroup.cardIds)
+          .map(withVisibleInteractions)
+          .sort(columnOrder);
+        sortedGroups.forEach(group => {
           if (hideOthersCards && !group.cardIds.some(cardId => {
             const card = column.cards?.[cardId];
             return card && !isCardHidden(card);
@@ -108,7 +115,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
           // Process group comments
           if (!redactGroup && group.comments && Object.keys(group.comments).length > 0) {
-            Object.entries(group.comments).forEach(([_commentId, comment]) => {
+            sortCommentsByTime(group.comments).forEach(([_commentId, comment]) => {
               if (comment && comment.content) {
                 processedGroup.comments.push(comment.content);
               }
@@ -129,9 +136,12 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           }
 
           // Process cards in this group
-          group.cardIds.forEach(cardId => {
-            const card = withVisibleInteractions(column.cards?.[cardId]);
-            if (card && !isCardHidden(card)) {
+          const groupCards = group.cardIds
+            .map(cardId => withVisibleInteractions(column.cards?.[cardId]))
+            .filter(Boolean)
+            .sort(groupCardOrder);
+          groupCards.forEach(card => {
+            if (!isCardHidden(card)) {
               const processedCard = {
                 content: card.content,
                 votes: card.votes || 0,
@@ -143,7 +153,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
               // Process comments
               if (card.comments && Object.keys(card.comments).length > 0) {
-                Object.entries(card.comments).forEach(([_commentId, comment]) => {
+                sortCommentsByTime(card.comments).forEach(([_commentId, comment]) => {
                   if (comment && comment.content) {
                     processedCard.comments.push(comment.content);
                   }
@@ -173,8 +183,11 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
       // Process ungrouped cards
       if (column.cards) {
-        Object.entries(column.cards).forEach(([_cardId, rawCard]) => {
-          const card = withVisibleInteractions(rawCard);
+        const sortedCards = Object.values(column.cards)
+          .filter(Boolean)
+          .map(withVisibleInteractions)
+          .sort(columnOrder);
+        sortedCards.forEach(card => {
           // Only include cards that are not in any group
           if (!card.groupId && !isCardHidden(card)) {
             const processedCard = {
@@ -188,7 +201,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
             // Process comments
             if (card.comments && Object.keys(card.comments).length > 0) {
-              Object.entries(card.comments).forEach(([_commentId, comment]) => {
+              sortCommentsByTime(card.comments).forEach(([_commentId, comment]) => {
                 if (comment && comment.content) {
                   processedCard.comments.push(comment.content);
                 }
@@ -221,7 +234,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     });
 
     return boardData;
-  }, [columns, boardTitle, user, workflowPhase, retrospectiveMode]);
+  }, [columns, boardTitle, user, workflowPhase, retrospectiveMode, sortByVotes]);
 
   /**
    * Aggregate health check and poll results (never individual ratings)
@@ -579,6 +592,11 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
    * We rely on the natural ordering of column IDs to determine export order.
    * When columns are created via templates or manually, they receive IDs with
    * alphabetical prefixes (a_, b_, c_, etc.) to ensure consistent ordering.
+   *
+   * Within a column, groups and ungrouped cards follow the board's sort: by the
+   * votes the exporting user can see when sorting by votes, otherwise newest
+   * first. Cards in a group follow the group's sort (votes, otherwise oldest
+   * first), and comments are exported oldest first.
    *
    * For card grouping, the export respects the grouping structure by:
    * 1. Exporting all card groups first within each column

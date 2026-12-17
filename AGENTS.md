@@ -95,6 +95,7 @@ src/
 │   ├── exclusiveTimer.js        # startExclusiveTimer() — sets one timer and clears the others in one board transaction
 │   ├── timerPause.js            # pauseRunningTimer() — pauses the global or a column timer from current server state
 │   ├── reactionToggle.js        # toggleReaction() — card/group reaction toggle in one transaction
+│   ├── commentOrder.js          # sortCommentsByTime() — oldest-first comment order shared by Comments and the export
 │   ├── cardMove.js              # moveCardInColumns() — card move transactions shared by moveCard and undo/redo `move` ops
 │   ├── cardColors.js            # CARD_COLORS — named card color palette shared by CardColorPicker/SearchFilterBar
 │   ├── groupCollapse.js         # Per-board localStorage of which groups each person collapsed (CardGroup toggle)
