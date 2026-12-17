@@ -1,67 +1,9 @@
-import { ref, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
-import { groupExistingCards, NODE_MISSING_MESSAGE, patchExistingNode } from '../utils/cardEdit';
+import { groupExistingCards, NODE_MISSING_MESSAGE, patchExistingNode, ungroupInColumn } from '../utils/cardEdit';
 import { moveCardInColumns } from '../utils/cardMove';
-import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
 import { hasCardAddedSince } from '../utils/workflowUtils';
-
-const MAX_CANCELLED_UNGROUP_RETRIES = 3;
-
-// Removes the groups `selectGroupIds` picks from the current column and clears `groupId` on every
-// card that points at one of them, in one transaction on the column. Built from the current column,
-// not the cached snapshot, so a card someone just dragged into a group (not yet in this client's
-// cardIds) is ungrouped too instead of being left pointing at a missing group, where it shows
-// nowhere. Resolves to the removed groups by ID (empty when there was nothing to remove).
-const ungroupInColumn = async (columnPath, selectGroupIds) => {
-  let removed = {};
-  const buildUngroup = column => {
-    removed = {};
-    if (column === null) {
-      // Committing null on a missing column is a no-op; if the server has it, it reruns with it
-      return null;
-    }
-    const groups = column.groups || {};
-    const cards = column.cards || {};
-    const groupIds = new Set(selectGroupIds(column));
-    const nextCards = { ...cards };
-    let changed = false;
-    Object.entries(cards).forEach(([cardId, card]) => {
-      if (card && groupIds.has(card.groupId)) {
-        const { groupId: _groupId, ...ungrouped } = card;
-        nextCards[cardId] = ungrouped;
-        changed = true;
-      }
-    });
-    const nextGroups = { ...groups };
-    groupIds.forEach(groupId => {
-      if (groups[groupId]) {
-        removed[groupId] = groups[groupId];
-        delete nextGroups[groupId];
-        changed = true;
-      }
-    });
-    if (!changed) {
-      // Nothing to ungroup in this view; commit it unchanged so a stale cache is checked on the server
-      return column;
-    }
-    return { ...column, cards: nextCards, groups: nextGroups };
-  };
-
-  // The SDK cancels a pending transaction with Error('set') when this client writes an
-  // overlapping path; retry those instead of failing
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const result = await runTransaction(ref(database, columnPath), buildUngroup);
-      return result.committed ? removed : {};
-    } catch (error) {
-      if (error?.message !== 'set' || attempt >= MAX_CANCELLED_UNGROUP_RETRIES) {
-        throw error;
-      }
-    }
-  }
-};
 
 // Card IDs in a group: its cardIds plus any card in the column that points at it
 const groupMemberIds = (column, groupId, group) => {
@@ -154,14 +96,8 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
       .then(() => {
         // Record undo after successful creation
         if (recordAction) {
-          const undoOps = [
-            // Remove the group
-            { type: 'remove', path: `${columnPath}/groups/${groupId}` },
-            // Remove groupId from each card
-            ...cardIds.map(cId => ({
-              type: 'remove', path: `${columnPath}/cards/${cId}/groupId`
-            }))
-          ];
+          // Ungroup every card that points at the group then, not the cards grouped now
+          const undoOps = [{ type: 'ungroup', path: columnPath, groupId }];
           // Re-create the group on the cards that still exist when redoing
           const redoOps = [{ type: 'group', path: columnPath, groupId, value: groupData }];
           recordAction({ description: 'Cards grouped', undo: undoOps, redo: redoOps });
@@ -199,14 +135,7 @@ export const useGroups = ({ boardId, user, columns, recordAction = null, showNot
           const undoOps = [
             { type: 'group', path: `boards/${boardId}/columns/${columnId}`, groupId, value: groupData }
           ];
-          const redoOps = [
-            // Remove groupId from cards
-            ...groupData.cardIds.map(cId => ({
-              type: 'remove', path: `boards/${boardId}/columns/${columnId}/cards/${cId}/groupId`
-            })),
-            // Remove the group
-            { type: 'remove', path: `boards/${boardId}/columns/${columnId}/groups/${groupId}` }
-          ];
+          const redoOps = [{ type: 'ungroup', path: columnPath, groupId }];
           recordAction({ description: 'Cards ungrouped', undo: undoOps, redo: redoOps });
         }
       })
