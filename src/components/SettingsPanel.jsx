@@ -6,6 +6,7 @@ import BoardActionsMenu from './BoardActionsMenu';
 import Timer from './Timer';
 
 const VOTE_PRESETS = [3, 5, 10];
+const MAX_VOTES_PER_USER = 99;
 
 const ToggleRow = ({ label, checked, onChange, ariaLabel, hint }) => (
   <div className="settings-row">
@@ -69,6 +70,39 @@ const SettingsPanel = ({
   // Voting is always on while the steps are running
   const votingActive = votingEnabled || retrospectiveMode;
   const isCustomVoteLimit = votesPerUser > 0 && !VOTE_PRESETS.includes(votesPerUser);
+  // Text typed into the custom vote limit; saved once on Enter or blur, not per keystroke
+  const [voteLimitDraft, setVoteLimitDraft] = useState(null);
+  const savedVoteLimitRef = useRef(null);
+
+  useEffect(() => {
+    setVoteLimitDraft(null);
+    savedVoteLimitRef.current = null;
+  }, [votesPerUser]);
+
+  const commitVoteLimitDraft = () => {
+    if (voteLimitDraft === null) {
+      return;
+    }
+    const val = parseInt(voteLimitDraft, 10);
+    if (isNaN(val) || val <= 0) {
+      setVoteLimitDraft(null);
+      if (isCustomVoteLimit) {
+        updateVotesPerUser(0);
+      }
+      return;
+    }
+    const limit = Math.min(val, MAX_VOTES_PER_USER);
+    if (limit === votesPerUser) {
+      setVoteLimitDraft(null);
+      return;
+    }
+    // Keep showing the new value until the saved limit comes back
+    setVoteLimitDraft(String(limit));
+    if (savedVoteLimitRef.current !== limit) {
+      savedVoteLimitRef.current = limit;
+      updateVotesPerUser(limit);
+    }
+  };
   const hasBackground = !!backgroundId && backgroundId !== 'none';
   const [backgroundOpen, setBackgroundOpen] = useState(hasBackground);
 
@@ -176,21 +210,20 @@ const SettingsPanel = ({
                             type="number"
                             className="vote-limit-input"
                             min="1"
-                            max="99"
+                            max={MAX_VOTES_PER_USER}
                             aria-label="Custom votes per person"
-                            value={isCustomVoteLimit ? votesPerUser : ''}
-                            onChange={e => {
-                              const val = parseInt(e.target.value, 10);
-                              if (!isNaN(val) && val > 0) {
-                                updateVotesPerUser(val);
+                            value={voteLimitDraft ?? (isCustomVoteLimit ? votesPerUser : '')}
+                            onChange={e => setVoteLimitDraft(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                commitVoteLimitDraft();
+                              } else if (e.key === 'Escape') {
+                                // Escape closes Settings, which unmounts the input without a blur
+                                commitVoteLimitDraft();
                               }
                             }}
-                            onBlur={e => {
-                              const val = parseInt(e.target.value, 10);
-                              if ((isNaN(val) || val <= 0) && isCustomVoteLimit) {
-                                updateVotesPerUser(0);
-                              }
-                            }}
+                            onBlur={commitVoteLimitDraft}
                             placeholder="#"
                           />
                         </div>

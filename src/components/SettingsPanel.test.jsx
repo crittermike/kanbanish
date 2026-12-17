@@ -112,6 +112,94 @@ describe('SettingsPanel', () => {
       fireEvent.click(anonymous);
       expect(defaultProps.updateShowDisplayNames).toHaveBeenCalledWith(false);
     });
+
+    describe('Custom votes per person', () => {
+      const typeDigits = (input, digits) => {
+        let text = '';
+        for (const digit of digits) {
+          text += digit;
+          fireEvent.change(input, { target: { value: text } });
+        }
+      };
+
+      test('typing 30 saves 30 once, on Enter, and keeps showing it', () => {
+        render(<SettingsPanel {...defaultProps} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '30');
+        expect(defaultProps.updateVotesPerUser).not.toHaveBeenCalled();
+        expect(input).toHaveValue(30);
+
+        fireEvent.keyDown(input, { key: 'Enter' });
+        fireEvent.blur(input);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(1);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(30);
+        expect(input).toHaveValue(30);
+      });
+
+      test('saves 55 on blur', () => {
+        render(<SettingsPanel {...defaultProps} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '55');
+        fireEvent.blur(input);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(1);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(55);
+      });
+
+      test('clamps values above 99 to 99', () => {
+        render(<SettingsPanel {...defaultProps} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '150');
+        fireEvent.blur(input);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(1);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(99);
+      });
+
+      test('clearing a custom limit and leaving resets it to Unlimited', () => {
+        render(<SettingsPanel {...defaultProps} votesPerUser={7} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+        expect(input).toHaveValue(7);
+
+        fireEvent.change(input, { target: { value: '' } });
+        fireEvent.blur(input);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(1);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(0);
+      });
+
+      test('leaving without changes saves nothing', () => {
+        render(<SettingsPanel {...defaultProps} votesPerUser={7} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        fireEvent.focus(input);
+        fireEvent.blur(input);
+        typeDigits(input, '7');
+        fireEvent.blur(input);
+        expect(defaultProps.updateVotesPerUser).not.toHaveBeenCalled();
+      });
+
+      test('saves the typed limit when Escape closes Settings', () => {
+        const StatefulPanel = () => {
+          const [open, setOpen] = useState(true);
+          return <SettingsPanel {...defaultProps} sortDropdownOpen={open} setSortDropdownOpen={setOpen} />;
+        };
+        render(<StatefulPanel />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '30');
+        fireEvent.keyDown(input, { key: 'Escape' });
+        expect(screen.queryByRole('spinbutton', { name: 'Custom votes per person' })).not.toBeInTheDocument();
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(1);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(30);
+      });
+
+      test('preset buttons still save right away', () => {
+        render(<SettingsPanel {...defaultProps} />);
+        fireEvent.click(screen.getByRole('button', { name: '5' }));
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(5);
+      });
+    });
   });
 
   describe('While the steps are running', () => {
