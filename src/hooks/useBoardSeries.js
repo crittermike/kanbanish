@@ -1,5 +1,6 @@
 import { ref, get, set, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
+import { isValidBoardId } from '../utils/boardLink';
 import { refreshBoardTitleDate } from '../utils/boardTitle';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
@@ -200,7 +201,7 @@ export const useBoardSeries = ({ boardId, user }) => {
     async (previousBoardId) => {
       if (!boardId || !user) return false;
       const trimmed = (previousBoardId || '').trim();
-      if (!trimmed || trimmed === boardId) return false;
+      if (!isValidBoardId(trimmed) || trimmed === boardId) return false;
 
       // Make sure the target board actually exists before linking.
       const targetSnapshot = await get(ref(database, `boards/${trimmed}`));

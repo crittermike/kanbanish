@@ -10,6 +10,7 @@ import { BoardProvider, useBoardContext } from './context/BoardContext';
 import { NotificationProvider, useNotification } from './context/NotificationContext';
 import BOARD_TEMPLATES from './data/boardTemplates';
 import { useRecentBoards } from './hooks/useRecentBoards';
+import { isValidBoardId } from './utils/boardLink';
 import { createBoardFromTemplate } from './utils/boardUtils';
 import { auth, signInAnonymously } from './utils/firebase';
 import { getTemplateBoardOptions } from './utils/templateUtils';
@@ -144,7 +145,10 @@ function AppContent() {
           Skip to board content
         </a>
       )}
-      {activeBoardId ? (
+      {activeBoardId && !isValidBoardId(activeBoardId) ? (
+        // Never build a Firebase ref from an ID that isn't a single path segment.
+        <BoardUnavailable reason="notFound" onGoToDashboard={handleGoToDashboard} />
+      ) : activeBoardId ? (
         <BoardGate
           key={activeBoardId}
           boardId={activeBoardId}

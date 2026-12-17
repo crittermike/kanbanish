@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extractBoardId } from './boardLink';
+import { extractBoardId, isValidBoardId } from './boardLink';
 
 describe('extractBoardId', () => {
   it('extracts the id from a full board URL', () => {
@@ -45,4 +45,30 @@ describe('extractBoardId', () => {
     expect(extractBoardId(undefined)).toBeNull();
     expect(extractBoardId(42)).toBeNull();
   });
+
+  it('rejects a URL whose board param is not a single path segment', () => {
+    expect(extractBoardId('https://www.kanbanish.com/?board=abc/columns')).toBeNull();
+    expect(extractBoardId('https://www.kanbanish.com/?board=a.b')).toBeNull();
+    expect(extractBoardId('www.kanbanish.com/?board=abc%2Fcolumns%2Fx')).toBeNull();
+  });
+
+  it('rejects a bare id with Firebase-reserved characters', () => {
+    expect(extractBoardId('a.b')).toBeNull();
+    expect(extractBoardId('a$b')).toBeNull();
+    expect(extractBoardId('a[b]')).toBeNull();
+  });
+});
+
+describe('isValidBoardId', () => {
+  it('accepts generated and push-style ids', () => {
+    expect(isValidBoardId('abc123XYZ')).toBe(true);
+    expect(isValidBoardId('-NabC_d-12')).toBe(true);
+  });
+
+  it.each(['', 'a/b', 'a.b', 'a#b', 'a$b', 'a[b', 'a]b', 'a b', 'a\u0001b', null, undefined, 42])(
+    'rejects %j',
+    (id) => {
+      expect(isValidBoardId(id)).toBe(false);
+    }
+  );
 });
