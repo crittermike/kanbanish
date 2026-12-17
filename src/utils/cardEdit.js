@@ -216,7 +216,18 @@ export const COLUMN_NOT_EMPTY_MESSAGE = 'This column has cards now';
 // so undoing "Column added" never deletes cards other participants added to it meanwhile. Rejects
 // without writing anything when the column has cards or groups; a column that is already gone is
 // left gone.
-export async function removeEmptyColumn(columnPath) {
+export function removeEmptyColumn(columnPath) {
+  return removeUnchangedColumn(columnPath);
+}
+
+// Removes the column at `columnPath` in one transaction only while every card and group in it is
+// one of `cardIds`/`groupIds` (e.g. the ones it had when it was deleted, for redo of "Column
+// deleted"), so it never deletes cards or groups other participants added meanwhile. Those listed
+// may have been edited or removed since. Rejects without writing anything otherwise; a column that
+// is already gone is left gone.
+export async function removeUnchangedColumn(columnPath, cardIds = [], groupIds = []) {
+  const knownCards = new Set(cardIds);
+  const knownGroups = new Set(groupIds);
   let kept = false;
   await runCancellableTransaction(ref(database, columnPath), column => {
     kept = false;
@@ -224,7 +235,10 @@ export async function removeEmptyColumn(columnPath) {
       // Committing null on a missing column is a no-op; if the server has it, it reruns with it
       return null;
     }
-    if (Object.keys(column.cards || {}).length > 0 || Object.keys(column.groups || {}).length > 0) {
+    if (
+      Object.keys(column.cards || {}).some(cardId => !knownCards.has(cardId)) ||
+      Object.keys(column.groups || {}).some(groupId => !knownGroups.has(groupId))
+    ) {
       kept = true;
       // Commit unchanged rather than abort, so a stale cache is checked on the server
       return column;
