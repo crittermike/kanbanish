@@ -103,7 +103,7 @@ describe('BackgroundPicker', () => {
 
       fireEvent.click(apply);
 
-      expect(onSetCustomBackground).toHaveBeenCalledWith('url(https://x/y.png)');
+      expect(onSetCustomBackground).toHaveBeenCalledWith('url("https://x/y.png")');
       expect(input).toHaveValue('');
     });
 
@@ -116,8 +116,37 @@ describe('BackgroundPicker', () => {
       fireEvent.change(input, { target: { value: '  https://x/y.png  ' } });
       fireEvent.keyDown(input, { key: 'Enter' });
 
-      expect(onSetCustomBackground).toHaveBeenCalledWith('url(https://x/y.png)');
+      expect(onSetCustomBackground).toHaveBeenCalledWith('url("https://x/y.png")');
       expect(input).toHaveValue('');
+    });
+
+    test('quotes a URL with spaces and parentheses so it stays one url() image', () => {
+      const { onSetCustomBackground } = renderPicker();
+      openCustomTab();
+
+      const input = screen.getByPlaceholderText('Paste image URL...');
+      input.setAttribute('type', 'text');
+      fireEvent.change(input, { target: { value: 'https://example.com/a b (1).png' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+      const value = onSetCustomBackground.mock.calls[0][0];
+      expect(value).toBe('url("https://example.com/a b (1).png")');
+      // One quoted CSS string: no unescaped quote or newline inside it
+      expect(value).toMatch(/^url\("(?:[^"\\\n\r\f]|\\.)*"\)$/);
+    });
+
+    test('escapes quotes and backslashes so the URL cannot close the string early', () => {
+      const { onSetCustomBackground } = renderPicker();
+      openCustomTab();
+
+      const input = screen.getByPlaceholderText('Paste image URL...');
+      input.setAttribute('type', 'text');
+      fireEvent.change(input, { target: { value: 'https://x/a"), url(https://evil/b\\c.png' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+      expect(onSetCustomBackground).toHaveBeenCalledWith(
+        'url("https://x/a\\"), url(https://evil/b\\\\c.png")'
+      );
     });
 
     test('pressing Enter in a blank input does nothing', () => {
