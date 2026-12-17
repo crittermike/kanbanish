@@ -199,6 +199,50 @@ describe('SettingsPanel', () => {
         fireEvent.click(screen.getByRole('button', { name: '5' }));
         expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(5);
       });
+
+      test('keeps a typed value when someone else changes the limit mid-edit', () => {
+        const { rerender } = render(<SettingsPanel {...defaultProps} votesPerUser={0} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '30');
+        rerender(<SettingsPanel {...defaultProps} votesPerUser={5} />);
+        expect(input).toHaveValue(30);
+
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(1);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(30);
+        expect(input).toHaveValue(30);
+
+        rerender(<SettingsPanel {...defaultProps} votesPerUser={30} />);
+        expect(input).toHaveValue(30);
+      });
+
+      test('saves a value again after someone else overrode an earlier save', () => {
+        const { rerender } = render(<SettingsPanel {...defaultProps} votesPerUser={0} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '30');
+        fireEvent.blur(input);
+        rerender(<SettingsPanel {...defaultProps} votesPerUser={30} />);
+        rerender(<SettingsPanel {...defaultProps} votesPerUser={5} />);
+        expect(input).toHaveValue(null);
+
+        typeDigits(input, '30');
+        rerender(<SettingsPanel {...defaultProps} votesPerUser={10} />);
+        fireEvent.blur(input);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(2);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenLastCalledWith(30);
+      });
+
+      test('a preset clears a typed draft', () => {
+        render(<SettingsPanel {...defaultProps} votesPerUser={0} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '30');
+        fireEvent.click(screen.getByRole('button', { name: '5' }));
+        expect(defaultProps.updateVotesPerUser).toHaveBeenLastCalledWith(5);
+        expect(input).toHaveValue(null);
+      });
     });
   });
 

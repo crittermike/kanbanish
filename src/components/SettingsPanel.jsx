@@ -73,13 +73,37 @@ const SettingsPanel = ({
   // Text typed into the custom vote limit; saved once on Enter or blur, not per keystroke
   const [voteLimitDraft, setVoteLimitDraft] = useState(null);
   const savedVoteLimitRef = useRef(null);
+  // True while the draft has edits that haven't been committed yet
+  const voteLimitDirtyRef = useRef(false);
 
   useEffect(() => {
+    if (voteLimitDirtyRef.current) {
+      // Someone else changed the limit mid-edit: keep the typed value, and save it on commit
+      savedVoteLimitRef.current = null;
+      return;
+    }
+    if (savedVoteLimitRef.current !== null && savedVoteLimitRef.current !== votesPerUser) {
+      // Still waiting for this person's saved limit to come back
+      return;
+    }
     setVoteLimitDraft(null);
     savedVoteLimitRef.current = null;
   }, [votesPerUser]);
 
+  const changeVoteLimitDraft = (value) => {
+    voteLimitDirtyRef.current = true;
+    setVoteLimitDraft(value);
+  };
+
+  const selectVoteLimitPreset = (limit) => {
+    voteLimitDirtyRef.current = false;
+    savedVoteLimitRef.current = null;
+    setVoteLimitDraft(null);
+    updateVotesPerUser(limit);
+  };
+
   const commitVoteLimitDraft = () => {
+    voteLimitDirtyRef.current = false;
     if (voteLimitDraft === null) {
       return;
     }
@@ -191,7 +215,7 @@ const SettingsPanel = ({
                         <button
                           className={`vote-limit-preset ${votesPerUser === 0 ? 'active' : ''}`}
                           aria-pressed={votesPerUser === 0}
-                          onClick={() => updateVotesPerUser(0)}
+                          onClick={() => selectVoteLimitPreset(0)}
                         >
                           Unlimited
                         </button>
@@ -200,7 +224,7 @@ const SettingsPanel = ({
                             key={val}
                             className={`vote-limit-preset ${votesPerUser === val ? 'active' : ''}`}
                             aria-pressed={votesPerUser === val}
-                            onClick={() => updateVotesPerUser(val)}
+                            onClick={() => selectVoteLimitPreset(val)}
                           >
                             {val}
                           </button>
@@ -213,7 +237,7 @@ const SettingsPanel = ({
                             max={MAX_VOTES_PER_USER}
                             aria-label="Custom votes per person"
                             value={voteLimitDraft ?? (isCustomVoteLimit ? votesPerUser : '')}
-                            onChange={e => setVoteLimitDraft(e.target.value)}
+                            onChange={e => changeVoteLimitDraft(e.target.value)}
                             onKeyDown={e => {
                               if (e.key === 'Enter') {
                                 e.preventDefault();
