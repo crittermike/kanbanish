@@ -247,6 +247,21 @@ describe('SettingsPanel', () => {
         expect(defaultProps.updateVotesPerUser).toHaveBeenLastCalledWith(30);
       });
 
+      test('saves a retyped value when someone else overrode it before the save came back', () => {
+        const { rerender } = render(<SettingsPanel {...defaultProps} votesPerUser={0} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '30');
+        fireEvent.blur(input);
+        rerender(<SettingsPanel {...defaultProps} votesPerUser={5} />);
+
+        fireEvent.change(input, { target: { value: '' } });
+        typeDigits(input, '30');
+        fireEvent.blur(input);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(2);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenLastCalledWith(30);
+      });
+
       test('a preset clears a typed draft', () => {
         render(<SettingsPanel {...defaultProps} votesPerUser={0} />);
         const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });

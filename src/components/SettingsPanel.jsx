@@ -95,6 +95,8 @@ const SettingsPanel = ({
   const changeVoteLimitDraft = (value) => {
     if (!voteLimitDirtyRef.current) {
       voteLimitEditFromCustomRef.current = isCustomVoteLimit;
+      // A fresh edit always saves on commit, even a value an earlier edit already saved
+      savedVoteLimitRef.current = null;
     }
     voteLimitDirtyRef.current = true;
     setVoteLimitDraft(value);
