@@ -16,8 +16,15 @@ const StartNextBoardModal = ({ isOpen, onClose, columns, onStart }) => {
   const modalRef = useRef(null);
   const [selected, setSelected] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
-  useFocusTrap(modalRef, isOpen, { onClose });
+  // While Start is pending the board may still be created, so the dialog
+  // can't be dismissed until it settles.
+  const dismiss = () => {
+    if (!submittingRef.current) onClose();
+  };
+
+  useFocusTrap(modalRef, isOpen, { onClose: dismiss });
 
   useEffect(() => {
     if (isOpen) setSelected([]);
@@ -37,16 +44,19 @@ const StartNextBoardModal = ({ isOpen, onClose, columns, onStart }) => {
   };
 
   const handleStart = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       if (await onStart(selected)) onClose();
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose} role="presentation">
+    <div className="modal-overlay" onClick={dismiss} role="presentation">
       <div
         className="modal-container start-next-modal"
         ref={modalRef}
@@ -57,7 +67,7 @@ const StartNextBoardModal = ({ isOpen, onClose, columns, onStart }) => {
       >
         <div className="modal-header">
           <h2 id="start-next-title">Start next board</h2>
-          <button className="close-button" onClick={onClose} aria-label="Close">
+          <button className="close-button" onClick={dismiss} aria-label="Close" disabled={submitting}>
             &times;
           </button>
         </div>
@@ -86,7 +96,7 @@ const StartNextBoardModal = ({ isOpen, onClose, columns, onStart }) => {
         </div>
 
         <div className="modal-footer">
-          <button className="btn secondary-btn" onClick={onClose} disabled={submitting}>
+          <button className="btn secondary-btn" onClick={dismiss} disabled={submitting}>
             Cancel
           </button>
           <button className="btn primary-btn" onClick={handleStart} disabled={submitting}>

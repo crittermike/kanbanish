@@ -192,7 +192,7 @@ describe('useBoardSeries', () => {
 
         expect(wentWell.cards).toEqual({});
         expect(actions.groups).toBeUndefined();
-        expect(Object.values(actions.cards)).toEqual([
+        expect(Object.values(actions.cards).sort((a, b) => a.created - b.created)).toEqual([
           {
             content: 'First',
             color: 'blue',
@@ -200,12 +200,59 @@ describe('useBoardSeries', () => {
             description: 'Details',
             votes: 0,
             created: 1000,
-            createdBy: 'user-1'
+            createdBy: 'user-1',
+            carriedOver: true
           },
-          { content: 'Second', votes: 0, created: 1001, createdBy: 'user-1' }
+          { content: 'Second', votes: 0, created: 1001, createdBy: 'user-1', carriedOver: true }
         ]);
         // Copies get new IDs
         expect(Object.keys(actions.cards)).not.toContain('first');
+      });
+
+      const copiedContents = async (board) => {
+        get.mockResolvedValueOnce(snapshot(board));
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        await act(async () => {
+          await result.current.startNextBoard({ copyColumnIds: ['a_col'] });
+        });
+        const [column] = Object.values(set.mock.calls[0][1].columns);
+        // The new column shows its (ungrouped) cards newest first
+        return Object.values(column.cards).sort((a, b) => b.created - a.created).map(c => c.content);
+      };
+
+      it('keeps the order the source column shows, including cards inside groups', async () => {
+        const contents = await copiedContents({
+          columns: {
+            a_col: {
+              title: 'Actions',
+              cards: {
+                top: { content: 'Newest loose', created: 50 },
+                g1: { content: 'Group first', created: 10, groupId: 'grp' },
+                g2: { content: 'Group second', created: 20, groupId: 'grp' },
+                bottom: { content: 'Oldest loose', created: 5 }
+              },
+              groups: { grp: { name: 'G', created: 30, cardIds: ['g1', 'g2'] } }
+            }
+          }
+        });
+        expect(contents).toEqual(['Newest loose', 'Group first', 'Group second', 'Oldest loose']);
+      });
+
+      it("leaves out teammates' hidden cards when the board is in the Add step", async () => {
+        const contents = await copiedContents({
+          settings: { retrospectiveMode: true, workflowPhase: 'CREATION' },
+          columns: {
+            a_col: {
+              title: 'Actions',
+              cards: {
+                mine: { content: 'Mine', created: 3, createdBy: 'user-1' },
+                theirs: { content: 'Theirs', created: 2, createdBy: 'other' },
+                carried: { content: 'Carried', created: 1, createdBy: 'other', carriedOver: true }
+              }
+            }
+          }
+        });
+        expect(contents).toEqual(['Mine', 'Carried']);
       });
     });
 

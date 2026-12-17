@@ -80,6 +80,23 @@ describe('StartNextBoardModal', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
+  test('cannot be dismissed while Start is pending', async () => {
+    let finish;
+    const onStart = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    render(<Harness onStart={onStart} />);
+    openFromMenu();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('dialog').parentElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(onStart).toHaveBeenCalledTimes(1);
+    await act(async () => finish(false));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   test('Cancel starts nothing and returns focus to the menu button', () => {
     const onStart = vi.fn();
     render(<Harness onStart={onStart} />);
