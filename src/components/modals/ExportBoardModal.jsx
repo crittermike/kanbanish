@@ -66,7 +66,9 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     };
 
     // Order items like the board: by visible votes when sorting by votes, otherwise by creation time
-    const byVotes = (a, b) => (b.votes || 0) - (a.votes || 0);
+    // While others' votes are hidden the board ranks by the size of the user's own vote (see getVisibleVotes)
+    const sortVotes = item => (hideOthersInteractions ? Math.abs(item.votes || 0) : item.votes || 0);
+    const byVotes = (a, b) => sortVotes(b) - sortVotes(a);
     const newestFirst = (a, b) => (b.created || 0) - (a.created || 0);
     const oldestFirst = (a, b) => (a.created || 0) - (b.created || 0);
     const columnOrder = sortByVotes ? byVotes : newestFirst;

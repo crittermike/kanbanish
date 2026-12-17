@@ -1263,4 +1263,22 @@ describe('ExportBoardModal - board order', () => {
 
     expect(exportedOrder().cards).toEqual(['Old card', 'New card', 'Mid card']);
   });
+
+  test('ranks the current user\'s downvotes by size before Discuss, like the board', () => {
+    const context = orderContext(true);
+    context.user = { uid: 'me' };
+    context.retrospectiveMode = true;
+    context.workflowPhase = 'INTERACTIONS';
+    const { cards } = context.columns.column1;
+    cards.a_card.voters = { other: 1 };
+    cards.b_card.voters = { other: 5 };
+    cards.c_card.voters = { me: -1 };
+    boardContext = context;
+    render(<ExportBoardModal {...mockProps} />);
+
+    const json = JSON.parse(exportIn(/json/i));
+    expect(json.columns[0].cards.map(card => [card.content, card.votes])).toEqual([
+      ['Mid card', -1], ['Old card', 0], ['New card', 0]
+    ]);
+  });
 });
