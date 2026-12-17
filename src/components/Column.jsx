@@ -218,7 +218,13 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
             recordAction({
               description: 'Column deleted',
               undo: [{ type: 'set', path: columnPath, value: restoredColumn }],
-              redo: [{ type: 'remove', path: columnPath }]
+              // Redo deletes it again only while it has no cards or groups added after the undo
+              redo: [{
+                type: 'removeUnchangedColumn',
+                path: columnPath,
+                cardIds: Object.keys(columnData.cards || {}),
+                groupIds: Object.keys(columnData.groups || {})
+              }]
             });
           }
           showNotification('Column deleted', undo ? {

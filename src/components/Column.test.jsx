@@ -649,7 +649,7 @@ const mockProps = {
       await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
         description: 'Column deleted',
         undo: [{ type: 'set', path: columnPath, value: mockProps.columnData }],
-        redo: [{ type: 'remove', path: columnPath }]
+        redo: [{ type: 'removeUnchangedColumn', path: columnPath, cardIds: ['card1', 'card2'], groupIds: [] }]
       }));
       await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Column deleted', {
         actionLabel: 'Undo',
@@ -680,7 +680,7 @@ const mockProps = {
             timer: { duration: 300, originalDuration: 300, startedAt: null, isRunning: false, pausedRemaining: 240 }
           }
         }],
-        redo: [{ type: 'remove', path: columnPath }]
+        redo: [{ type: 'removeUnchangedColumn', path: columnPath, cardIds: ['card1', 'card2'], groupIds: [] }]
       }));
     });
 
