@@ -217,6 +217,19 @@ describe('SettingsPanel', () => {
         expect(input).toHaveValue(30);
       });
 
+      test('keeps a cleared custom limit when someone else changes the limit mid-edit', () => {
+        const { rerender } = render(<SettingsPanel {...defaultProps} votesPerUser={30} />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        fireEvent.change(input, { target: { value: '' } });
+        rerender(<SettingsPanel {...defaultProps} votesPerUser={5} />);
+        expect(input).toHaveValue(null);
+
+        fireEvent.blur(input);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(1);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(0);
+      });
+
       test('saves a value again after someone else overrode an earlier save', () => {
         const { rerender } = render(<SettingsPanel {...defaultProps} votesPerUser={0} />);
         const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });

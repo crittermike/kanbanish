@@ -75,6 +75,8 @@ const SettingsPanel = ({
   const savedVoteLimitRef = useRef(null);
   // True while the draft has edits that haven't been committed yet
   const voteLimitDirtyRef = useRef(false);
+  // Whether the edit started from a custom limit, so clearing it means Unlimited
+  const voteLimitEditFromCustomRef = useRef(false);
 
   useEffect(() => {
     if (voteLimitDirtyRef.current) {
@@ -91,6 +93,9 @@ const SettingsPanel = ({
   }, [votesPerUser]);
 
   const changeVoteLimitDraft = (value) => {
+    if (!voteLimitDirtyRef.current) {
+      voteLimitEditFromCustomRef.current = isCustomVoteLimit;
+    }
     voteLimitDirtyRef.current = true;
     setVoteLimitDraft(value);
   };
@@ -103,14 +108,16 @@ const SettingsPanel = ({
   };
 
   const commitVoteLimitDraft = () => {
+    const clearsCustomLimit = voteLimitDirtyRef.current && voteLimitEditFromCustomRef.current;
     voteLimitDirtyRef.current = false;
+    voteLimitEditFromCustomRef.current = false;
     if (voteLimitDraft === null) {
       return;
     }
     const val = parseInt(voteLimitDraft, 10);
     if (isNaN(val) || val <= 0) {
       setVoteLimitDraft(null);
-      if (isCustomVoteLimit) {
+      if ((isCustomVoteLimit || clearsCustomLimit) && votesPerUser !== 0) {
         updateVotesPerUser(0);
       }
       return;
