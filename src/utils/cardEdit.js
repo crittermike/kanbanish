@@ -210,6 +210,32 @@ export async function restoreCardToColumn(columnPath, cardId, card) {
   }
 }
 
+export const COLUMN_NOT_EMPTY_MESSAGE = 'This column has cards now';
+
+// Removes the column at `columnPath` in one transaction only while it has no cards and no groups,
+// so undoing "Column added" never deletes cards other participants added to it meanwhile. Rejects
+// without writing anything when the column has cards or groups; a column that is already gone is
+// left gone.
+export async function removeEmptyColumn(columnPath) {
+  let kept = false;
+  await runCancellableTransaction(ref(database, columnPath), column => {
+    kept = false;
+    if (column === null) {
+      // Committing null on a missing column is a no-op; if the server has it, it reruns with it
+      return null;
+    }
+    if (Object.keys(column.cards || {}).length > 0 || Object.keys(column.groups || {}).length > 0) {
+      kept = true;
+      // Commit unchanged rather than abort, so a stale cache is checked on the server
+      return column;
+    }
+    return null;
+  });
+  if (kept) {
+    throw new Error(COLUMN_NOT_EMPTY_MESSAGE);
+  }
+}
+
 export const NO_CARDS_TO_GROUP_MESSAGE = 'None of these cards exist anymore';
 
 const MAX_CANCELLED_GROUP_RETRIES = 3;

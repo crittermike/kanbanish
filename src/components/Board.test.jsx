@@ -750,7 +750,7 @@ describe('Board Component', () => {
       expect(path).toMatch(/^boards\/test-board-123\/columns\/.+/);
       expect(action).toEqual({
         description: 'Column added',
-        undo: [{ type: 'remove', path }],
+        undo: [{ type: 'removeEmptyColumn', path }],
         redo: [{ type: 'set', path, value: { title: 'New Column', cards: {}, order: expect.any(Number) } }]
       });
       // Redo rewrites exactly what was added, including its position

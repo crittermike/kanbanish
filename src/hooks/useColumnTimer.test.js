@@ -1,5 +1,5 @@
 import { renderHook, act } from '@testing-library/react';
-import { remove } from 'firebase/database';
+import { ref, remove, runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { patchExistingNode } from '../utils/cardEdit';
 import { startExclusiveTimer } from '../utils/exclusiveTimer';
@@ -14,15 +14,29 @@ vi.mock('../utils/cardEdit', () => ({
   patchExistingNode: vi.fn(() => Promise.resolve())
 }));
 
+const timerGeneration = vi.hoisted(() => ({ value: 0 }));
 vi.mock('../utils/exclusiveTimer', () => ({
   startExclusiveTimer: vi.fn(() => Promise.resolve()),
-  supersedeTimerStarts: vi.fn()
+  supersedeTimerStarts: vi.fn(() => { timerGeneration.value += 1; }),
+  currentTimerGeneration: vi.fn(() => timerGeneration.value),
+  pendingTimerStart: vi.fn(() => undefined)
 }));
 
 vi.mock('firebase/database', () => ({
   ref: vi.fn(() => 'mock-ref'),
-  remove: vi.fn(() => Promise.resolve())
+  remove: vi.fn(() => Promise.resolve()),
+  runTransaction: vi.fn()
 }));
+
+// The column's timer node as the server holds it; runTransaction applies updates to it
+let serverTimer = null;
+const runTimerTransaction = async (_ref, update) => {
+  const next = update(serverTimer === null ? null : { ...serverTimer });
+  if (next !== undefined) {
+    serverTimer = next;
+  }
+  return { committed: next !== undefined, snapshot: { exists: () => serverTimer !== null } };
+};
 
 const createMockProps = (overrides = {}) => ({
   boardId: 'board-123',
@@ -36,6 +50,8 @@ describe('useColumnTimer', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    serverTimer = null;
+    vi.mocked(runTransaction).mockImplementation(runTimerTransaction);
     mockProps = createMockProps();
   });
 
@@ -131,90 +147,151 @@ describe('useColumnTimer', () => {
   });
 
   describe('pauseColumnTimer', () => {
-    it('should pause timer and calculate remaining time correctly', async () => {
-      const now = Date.now();
-      const timerData = {
-        duration: 300,
-        startedAt: now - 100 * 1000, // 100 seconds ago
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
-      const { result } = renderHook(() => useColumnTimer(mockProps));
+    const runningTimer = (secondsAgo, duration = 300) => ({
+      duration,
+      originalDuration: duration,
+      startedAt: Date.now() - secondsAgo * 1000,
+      isRunning: true,
+      pausedRemaining: null,
+      phase: 'CREATION'
+    });
 
+    const pause = async (timerData, props = mockProps) => {
+      const { result } = renderHook(() => useColumnTimer(props));
       await act(async () => {
         result.current.pauseColumnTimer('col-1', timerData);
       });
+    };
 
-      const callArgs = patchExistingNode.mock.calls[0][1].timer;
-      expect(callArgs.isRunning).toBe(false);
-      expect(callArgs.startedAt).toBe(null);
-      expect(callArgs.pausedRemaining).toBeGreaterThan(0);
-      expect(callArgs.pausedRemaining).toBeLessThanOrEqual(200); // 300 - 100
+    it('pauses the column timer in one transaction on its timer node', async () => {
+      const timer = runningTimer(100);
+      serverTimer = timer;
+      await pause(timer);
+
+      expect(ref).toHaveBeenCalledWith({}, 'boards/board-123/columns/col-1/timer');
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(serverTimer.isRunning).toBe(false);
+      expect(serverTimer.startedAt).toBe(null);
+      expect(serverTimer.originalDuration).toBe(300);
+      expect(serverTimer.phase).toBe('CREATION');
+      expect(serverTimer.pausedRemaining).toBeGreaterThan(199);
+      expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(200); // 300 - 100
     });
 
     it('should set pausedRemaining to 0 if timer expired', async () => {
-      const now = Date.now();
-      const timerData = {
-        duration: 100,
-        startedAt: now - 200 * 1000, // 200 seconds ago
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
+      const timer = runningTimer(200, 100);
+      serverTimer = timer;
+      await pause(timer);
+
+      expect(serverTimer.pausedRemaining).toBe(0);
+    });
+
+    it('does not bring back a timer someone else reset', async () => {
+      const showNotification = vi.fn();
+      await pause(runningTimer(50), createMockProps({ showNotification }));
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer).toBe(null);
+      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(showNotification).not.toHaveBeenCalled();
+    });
+
+    it('does not bring back a timer cleared by starting another timer', async () => {
+      const stale = runningTimer(50);
+      serverTimer = stale;
+      const { result } = renderHook(() => useColumnTimer(mockProps));
+      // Someone starts the header timer, whose board transaction clears this column's timer
+      serverTimer = null;
+
+      await act(async () => {
+        result.current.pauseColumnTimer('col-1', stale);
+      });
+
+      expect(serverTimer).toBe(null);
+      expect(patchExistingNode).not.toHaveBeenCalled();
+    });
+
+    it('pauses the timer someone else restarted, keeping its new duration', async () => {
+      const stale = runningTimer(250);
+      serverTimer = runningTimer(10, 600);
+      await pause(stale);
+
+      expect(serverTimer.duration).toBe(600);
+      expect(serverTimer.originalDuration).toBe(600);
+      expect(serverTimer.isRunning).toBe(false);
+      expect(serverTimer.pausedRemaining).toBeGreaterThan(589);
+      expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(590);
+    });
+
+    it('leaves the timer unchanged when it is already paused', async () => {
+      const paused = { duration: 300, originalDuration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
+      serverTimer = { ...paused };
+      await pause(runningTimer(50));
+
+      expect(serverTimer).toEqual(paused);
+    });
+
+    it('can be resumed after pausing', async () => {
+      const timer = runningTimer(100);
+      serverTimer = timer;
+      await pause(timer);
+      const paused = serverTimer;
       const { result } = renderHook(() => useColumnTimer(mockProps));
 
       await act(async () => {
-        result.current.pauseColumnTimer('col-1', timerData);
+        result.current.resumeColumnTimer('col-1', paused);
       });
 
-      const callArgs = patchExistingNode.mock.calls[0][1].timer;
-      expect(callArgs.pausedRemaining).toBe(0);
+      const resumed = startExclusiveTimer.mock.calls[0][2];
+      expect(resumed.isRunning).toBe(true);
+      expect(resumed.duration).toBe(paused.pausedRemaining);
+      expect(resumed.originalDuration).toBe(300);
+    });
+
+    it('retries a transaction the SDK cancelled for a local write', async () => {
+      const timer = runningTimer(50);
+      serverTimer = timer;
+      vi.mocked(runTransaction).mockRejectedValueOnce(new Error('set'));
+      await pause(timer);
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverTimer.isRunning).toBe(false);
+    });
+
+    it('does not retry a pause cancelled by a later local reset and start', async () => {
+      const { result } = renderHook(() => useColumnTimer(mockProps));
+      vi.mocked(runTransaction).mockImplementationOnce(async () => {
+        result.current.resetColumnTimer('col-1');
+        result.current.startColumnTimer('col-1', 300);
+        serverTimer = runningTimer(0, 300);
+        throw new Error('set');
+      });
+
+      await act(async () => {
+        result.current.pauseColumnTimer('col-1', runningTimer(50));
+      });
+
+      expect(runTransaction).toHaveBeenCalledTimes(1);
+      expect(serverTimer.isRunning).toBe(true);
     });
 
     it('should return early if timerData is null', async () => {
-      const { result } = renderHook(() => useColumnTimer(mockProps));
+      await pause(null);
 
-      await act(async () => {
-        result.current.pauseColumnTimer('col-1', null);
-      });
-
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should return early if boardId is null', async () => {
-      const props = createMockProps({ boardId: null });
-      const { result } = renderHook(() => useColumnTimer(props));
-      const timerData = {
-        duration: 300,
-        startedAt: Date.now() - 50 * 1000,
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
+      await pause(runningTimer(50), createMockProps({ boardId: null }));
 
-      await act(async () => {
-        result.current.pauseColumnTimer('col-1', timerData);
-      });
-
-      expect(patchExistingNode).not.toHaveBeenCalled();
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     it('should handle Firebase write errors', async () => {
-      vi.mocked(patchExistingNode).mockRejectedValueOnce(new Error('Firebase error'));
+      vi.mocked(runTransaction).mockRejectedValueOnce(new Error('Firebase error'));
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const timerData = {
-        duration: 300,
-        startedAt: Date.now() - 50 * 1000,
-        isRunning: true,
-        pausedRemaining: null,
-        phase: 'CREATION'
-      };
-      const { result } = renderHook(() => useColumnTimer(mockProps));
-
-      await act(async () => {
-        result.current.pauseColumnTimer('col-1', timerData);
-      });
+      await pause(runningTimer(50));
 
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error pausing column timer:', expect.any(Error));
       consoleErrorSpy.mockRestore();
@@ -497,7 +574,7 @@ describe('useColumnTimer', () => {
       await act(async () => {
         result.current.pauseColumnTimer(colId, timerData);
       });
-      expect(patchExistingNode).toHaveBeenCalledTimes(1);
+      expect(runTransaction).toHaveBeenCalledTimes(1);
 
       // Resume timer
       const pausedTimerData = {
@@ -616,7 +693,7 @@ describe('useColumnTimer', () => {
     const paused = { duration: 300, originalDuration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 };
     const cases = [
       ['startColumnTimer', startExclusiveTimer, (r) => r.startColumnTimer('col-1', 300), "Couldn't start the timer"],
-      ['pauseColumnTimer', patchExistingNode, (r) => r.pauseColumnTimer('col-1', running), "Couldn't update the timer"],
+      ['pauseColumnTimer', runTransaction, (r) => r.pauseColumnTimer('col-1', running), "Couldn't update the timer"],
       ['resumeColumnTimer', startExclusiveTimer, (r) => r.resumeColumnTimer('col-1', paused), "Couldn't update the timer"],
       ['resetColumnTimer', remove, (r) => r.resetColumnTimer('col-1'), "Couldn't update the timer"],
       ['restartColumnTimer', startExclusiveTimer, (r) => r.restartColumnTimer('col-1', running), "Couldn't update the timer"],

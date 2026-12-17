@@ -790,6 +790,83 @@ describe('useUndoRedo', () => {
     });
   });
 
+  describe('undoing "Column added"', () => {
+    const columnPath = 'boards/board-1/columns/col-1';
+    let serverColumn;
+    const undoColumnAdd = async (showNotification = vi.fn()) => {
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+      act(() => {
+        result.current.recordAction({
+          description: 'Column added',
+          undo: [{ type: 'removeEmptyColumn', path: columnPath }],
+          redo: [{ type: 'set', path: columnPath, value: { title: 'New Column', cards: {} } }]
+        });
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      return result;
+    };
+
+    beforeEach(() => {
+      runTransaction.mockImplementation(async (_ref, update) => {
+        serverColumn = update(serverColumn);
+        return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+      });
+    });
+
+    test('removes the column while it is still empty, even if renamed', async () => {
+      serverColumn = { title: 'Renamed' };
+
+      const result = await undoColumnAdd();
+
+      expect(serverColumn).toBeNull();
+      expect(remove).not.toHaveBeenCalled();
+      expect(result.current.pastCount).toBe(0);
+      expect(result.current.futureCount).toBe(1);
+    });
+
+    test('keeps the column and its cards when someone added a card, and the undo fails', async () => {
+      const column = { title: 'New Column', cards: { 'card-1': { content: 'Idea', createdBy: 'user-2' } } };
+      serverColumn = column;
+      const showNotification = vi.fn();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await undoColumnAdd(showNotification);
+
+      expect(serverColumn).toEqual(column);
+      expect(remove).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(showNotification).toHaveBeenCalledWith('Undo failed');
+      expect(result.current.pastCount).toBe(1);
+      expect(result.current.futureCount).toBe(0);
+    });
+
+    test('keeps a column that has a group', async () => {
+      const column = { title: 'New Column', groups: { 'group-1': { name: 'Theme' } } };
+      serverColumn = column;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await undoColumnAdd();
+
+      expect(serverColumn).toEqual(column);
+      expect(result.current.pastCount).toBe(1);
+    });
+
+    test('retries a transaction the SDK cancelled', async () => {
+      serverColumn = { title: 'New Column' };
+      runTransaction.mockImplementationOnce(async () => {
+        throw new Error('set');
+      });
+
+      const result = await undoColumnAdd();
+
+      expect(runTransaction).toHaveBeenCalledTimes(2);
+      expect(serverColumn).toBeNull();
+      expect(result.current.futureCount).toBe(1);
+    });
+  });
+
   test('redo of "Card added" does not recreate a column someone else deleted', async () => {
     let serverColumn = null;
     runTransaction.mockImplementation(async (_ref, update) => {
