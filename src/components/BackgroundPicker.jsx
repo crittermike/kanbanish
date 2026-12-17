@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Image as ImageIcon } from 'react-feather';
 import BOARD_BACKGROUNDS, { BACKGROUND_CATEGORIES } from '../data/boardBackgrounds';
+import { toCssUrl } from '../utils/cssUrl';
 
 /**
  * Background picker shown in Settings when "Custom background" is on.
@@ -27,7 +28,7 @@ const BackgroundPicker = ({
   const applyCustomUrl = () => {
     const url = customUrl.trim();
     if (url) {
-      onSetCustomBackground(`url(${url})`);
+      onSetCustomBackground(toCssUrl(url));
       setCustomUrl('');
     }
   };

@@ -90,6 +90,7 @@ src/
 │   ├── urlSettings.js           # parseBool(), parseUrlSettings()
 │   ├── linkify.js               # linkifyText() — URL detection in text
 │   ├── platform.js              # isMacPlatform() — shared Mac detection for shortcut handling/labels
+│   ├── cssUrl.js                # toCssUrl() — quoted, escaped CSS url("...") for custom background URLs
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── exclusiveTimer.js        # startExclusiveTimer() — sets one timer and clears the others in one board transaction
