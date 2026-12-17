@@ -657,7 +657,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
           <button className="close-button" onClick={onClose} aria-label="Close">&times;</button>
         </div>
         <div className="modal-body">
-          <div className="format-selector">
+          <div className="format-selector" role="radiogroup" aria-label="Format">
             {FORMAT_OPTIONS.map(opt => {
               const Icon = opt.icon;
               return (
@@ -665,6 +665,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
                   <label className={`format-label ${format === opt.value ? 'selected' : ''}`}>
                     <input
                       type="radio"
+                      name="export-format"
                       value={opt.value}
                       checked={format === opt.value}
                       onChange={() => setFormat(opt.value)}
@@ -682,6 +683,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
               readOnly
               value={exportedContent}
               className="export-content"
+              aria-label="Export preview"
             />
           </div>
         </div>
