@@ -31,8 +31,8 @@ export function extractBoardId(input) {
 
   const boardIdFromUrl = (candidate) => {
     try {
-      const boardParam = new URL(candidate).searchParams.get('board');
-      return boardParam ? boardParam.trim() : null;
+      // Not trimmed: opening `?board=%20abc%20` directly is rejected, so pasting it must be too.
+      return new URL(candidate).searchParams.get('board') || null;
     } catch {
       return null;
     }

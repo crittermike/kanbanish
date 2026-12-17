@@ -17,11 +17,12 @@ import { getTemplateBoardOptions } from './utils/templateUtils';
 
 /**
  * Reads the ?board= parameter from the current URL.
- * @returns {string|null} Board ID or null
+ * An empty `?board=` returns '' (an invalid ID), not null, so it isn't treated as absent.
+ * @returns {string|null} Board ID, or null when there is no board param
  */
 function getBoardIdFromUrl() {
   const params = new URLSearchParams(window.location.search);
-  return params.get('board') || null;
+  return params.get('board');
 }
 
 /**
@@ -46,7 +47,7 @@ function findTemplateBySlug(slug) {
 
 /**
  * Inner content component that gates between Dashboard and Board views.
- * Renders Dashboard when no ?board= param, Board otherwise.
+ * Renders Dashboard when there is no ?board= param, Board otherwise.
  */
 function AppContent() {
   const { notification, handleAction } = useNotification();
@@ -84,7 +85,7 @@ function AppContent() {
   const [templateLinkFailed, setTemplateLinkFailed] = useState(false);
   const clearTemplateLinkError = useCallback(() => setTemplateLinkFailed(false), []);
   useEffect(() => {
-    if (activeBoardId || templateProcessed.current) return;
+    if (activeBoardId !== null || templateProcessed.current) return;
 
     const templateSlug = getTemplateFromUrl();
     if (!templateSlug) return;
@@ -140,12 +141,12 @@ function AppContent() {
 
   return (
     <div className="App" data-testid="app-container">
-      {activeBoardId && (
+      {activeBoardId !== null && (
         <a href="#board-content" className="skip-to-content">
           Skip to board content
         </a>
       )}
-      {activeBoardId && !isValidBoardId(activeBoardId) ? (
+      {activeBoardId !== null && !isValidBoardId(activeBoardId) ? (
         // Never build a Firebase ref from an ID that isn't a single path segment.
         <BoardUnavailable reason="notFound" onGoToDashboard={handleGoToDashboard} />
       ) : activeBoardId ? (
