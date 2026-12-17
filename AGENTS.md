@@ -214,7 +214,7 @@ boards/{boardId}/
   owner: string (uid)
   previousBoardId?: string (board series: link to the predecessor board)
   nextBoardId?: string     (board series: link to the successor board)
-  columnOrder?/{columnId}: number (display rank; Move left/right writes the whole map in one set())
+  columnOrder?/{columnId}: number (display rank; Move left/right writes the whole map into the existing board in one runTransaction)
   columns/{columnId}/
     title: string
     order?: number   (fallback position for columns not in columnOrder; set on new columns)
