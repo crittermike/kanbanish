@@ -218,6 +218,9 @@ const SettingsPanel = ({
                               if (e.key === 'Enter') {
                                 e.preventDefault();
                                 commitVoteLimitDraft();
+                              } else if (e.key === 'Escape') {
+                                // Escape closes Settings, which unmounts the input without a blur
+                                commitVoteLimitDraft();
                               }
                             }}
                             onBlur={commitVoteLimitDraft}

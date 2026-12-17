@@ -179,6 +179,21 @@ describe('SettingsPanel', () => {
         expect(defaultProps.updateVotesPerUser).not.toHaveBeenCalled();
       });
 
+      test('saves the typed limit when Escape closes Settings', () => {
+        const StatefulPanel = () => {
+          const [open, setOpen] = useState(true);
+          return <SettingsPanel {...defaultProps} sortDropdownOpen={open} setSortDropdownOpen={setOpen} />;
+        };
+        render(<StatefulPanel />);
+        const input = screen.getByRole('spinbutton', { name: 'Custom votes per person' });
+
+        typeDigits(input, '30');
+        fireEvent.keyDown(input, { key: 'Escape' });
+        expect(screen.queryByRole('spinbutton', { name: 'Custom votes per person' })).not.toBeInTheDocument();
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledTimes(1);
+        expect(defaultProps.updateVotesPerUser).toHaveBeenCalledWith(30);
+      });
+
       test('preset buttons still save right away', () => {
         render(<SettingsPanel {...defaultProps} />);
         fireEvent.click(screen.getByRole('button', { name: '5' }));
