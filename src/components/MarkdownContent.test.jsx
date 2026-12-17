@@ -101,6 +101,19 @@ describe('MarkdownContent', () => {
     expect(container.querySelector('img')).not.toBeInTheDocument();
   });
 
+  test.each([
+    ['<form action="https://evil.example"><input type=password placeholder="Re-enter password"><button>Go</button></form>', 'form, input, button'],
+    ['<link rel="stylesheet" href="https://e.example/x.css">', 'link'],
+    ['<div style="position:fixed;inset:0;background:red">overlay</div>', '[style]'],
+    ['<audio src="https://e.example/a.mp3" autoplay></audio>', 'audio'],
+    ['<object data="https://e.example/x"></object>', 'object'],
+    ['<embed src="https://e.example/x">', 'embed'],
+  ])('shows raw HTML %j as text instead of rendering it', (content, selector) => {
+    const { container } = render(<MarkdownContent content={content} />);
+    expect(container.querySelector(selector)).not.toBeInTheDocument();
+    expect(container.querySelector('.markdown-content')).toHaveTextContent(content);
+  });
+
   test('returns null for empty content', () => {
     const { container } = render(<MarkdownContent content="" />);
     expect(container.querySelector('.markdown-content')).not.toBeInTheDocument();
