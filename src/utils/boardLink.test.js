@@ -52,6 +52,11 @@ describe('extractBoardId', () => {
     expect(extractBoardId('www.kanbanish.com/?board=abc%2Fcolumns%2Fx')).toBeNull();
   });
 
+  it('rejects a URL whose board param has surrounding whitespace', () => {
+    expect(extractBoardId('https://www.kanbanish.com/?board=%20abc%20')).toBeNull();
+    expect(extractBoardId('www.kanbanish.com/?board=abc+')).toBeNull();
+  });
+
   it('rejects a bare id with Firebase-reserved characters', () => {
     expect(extractBoardId('a.b')).toBeNull();
     expect(extractBoardId('a$b')).toBeNull();
