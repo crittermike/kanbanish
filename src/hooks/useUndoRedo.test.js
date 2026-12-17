@@ -1307,4 +1307,73 @@ describe('useUndoRedo', () => {
       expect(result.current.futureCount).toBe(1);
     });
   });
+
+  describe('with a modal dialog open', () => {
+    let dialog;
+    let button;
+
+    beforeEach(() => {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('');
+      dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      button = document.createElement('button');
+      dialog.appendChild(button);
+      document.body.appendChild(dialog);
+    });
+
+    afterEach(() => {
+      dialog.remove();
+    });
+
+    const setup = async ({ undoFirst }) => {
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));
+      act(() => {
+        result.current.recordAction({
+          description: 'test action',
+          undo: [{ type: 'set', path: 'boards/board-1/test', value: 'old' }],
+          redo: [{ type: 'set', path: 'boards/board-1/test', value: 'new' }]
+        });
+      });
+      if (undoFirst) {
+        await act(async () => {
+          await result.current.undo();
+        });
+      }
+      return result;
+    };
+
+    test.each([
+      ['Ctrl+Z', { key: 'z', ctrlKey: true }],
+      ['Cmd+Z', { key: 'z', metaKey: true }],
+    ])('%s does not undo', async (_name, init) => {
+      const result = await setup({ undoFirst: false });
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+
+      await act(async () => {
+        button.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(result.current.pastCount).toBe(1);
+      expect(result.current.futureCount).toBe(0);
+    });
+
+    test.each([
+      ['Ctrl+Shift+Z', { key: 'Z', ctrlKey: true, shiftKey: true }],
+      ['Cmd+Shift+Z', { key: 'Z', metaKey: true, shiftKey: true }],
+      ['Ctrl+Y', { key: 'y', ctrlKey: true }],
+    ])('%s does not redo', async (_name, init) => {
+      const result = await setup({ undoFirst: true });
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+
+      await act(async () => {
+        button.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(result.current.pastCount).toBe(0);
+      expect(result.current.futureCount).toBe(1);
+    });
+  });
 });
