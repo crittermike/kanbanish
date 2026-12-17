@@ -16,22 +16,33 @@ import { extractBoardId } from '../../utils/boardLink';
  * @param {string} props.currentBoardId - The current board's ID (excluded from picker)
  * @param {Function} props.onLink - async (previousBoardId) => boolean; resolves true on success
  */
-const LinkPreviousBoardModal = ({ isOpen, onClose, currentBoardId, onLink }) => {
+const LinkPreviousBoardModal = ({ isOpen, ...props }) => {
+  // Mounting the dialog only while open starts every opening with an empty form.
+  if (!isOpen) return null;
+  return <LinkPreviousBoardDialog {...props} />;
+};
+
+const LinkPreviousBoardDialog = ({ onClose, currentBoardId, onLink }) => {
   const { recentBoards } = useRecentBoards();
   const { showNotification } = useNotification();
   const modalRef = useRef(null);
+  const submittingRef = useRef(false);
   const [inputValue, setInputValue] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  useFocusTrap(modalRef, isOpen, { onClose });
+  // While a link is saving the dialog stays open, so a failure toast shows with it.
+  const handleClose = () => {
+    if (submittingRef.current) return;
+    onClose();
+  };
+
+  useFocusTrap(modalRef, true, { onClose: handleClose });
 
   const candidates = useMemo(
     () => (recentBoards || []).filter(b => b.id !== currentBoardId),
     [recentBoards, currentBoardId]
   );
-
-  if (!isOpen) return null;
 
   const handleSelectRecent = (id) => {
     setSelectedId(id);
@@ -54,19 +65,21 @@ const LinkPreviousBoardModal = ({ isOpen, onClose, currentBoardId, onLink }) => 
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
+    let ok = false;
     try {
-      const ok = await onLink(targetId);
-      if (ok) {
-        onClose();
-      } else {
+      ok = await onLink(targetId);
+      if (!ok) {
         showNotification("Couldn't link that board — it may not exist, or linking it would create a loop in the series");
       }
     } catch {
       showNotification('Something went wrong linking the board');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
+    if (ok) onClose();
   };
 
   const handleInputKeyDown = (e) => {
@@ -78,7 +91,7 @@ const LinkPreviousBoardModal = ({ isOpen, onClose, currentBoardId, onLink }) => 
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose} role="presentation">
+    <div className="modal-overlay" onClick={handleClose} role="presentation">
       <div
         className="modal-container link-previous-modal"
         ref={modalRef}
@@ -89,7 +102,7 @@ const LinkPreviousBoardModal = ({ isOpen, onClose, currentBoardId, onLink }) => 
       >
         <div className="modal-header">
           <h2 id="link-previous-title">Link to previous board</h2>
-          <button className="close-button" onClick={onClose} aria-label="Close">
+          <button className="close-button" onClick={handleClose} aria-label="Close" disabled={submitting}>
             &times;
           </button>
         </div>
