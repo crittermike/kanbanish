@@ -79,7 +79,8 @@ const BoardActionsMenu = ({
         <MenuItem icon={Share2} label="Copy board link" onSelect={onShare} close={close} />
         <MenuItem icon={FileText} label="Export board" onSelect={onExportBoard} close={close} />
         <Separator />
-        <MenuItem icon={Layers} label="Start next board" onSelect={onStartNextBoard} close={close} />
+        {/* Focus the trigger first so the dialog returns focus there on close */}
+        <MenuItem icon={Layers} label="Start next board" onSelect={onStartNextBoard} close={close} restoreFocus />
         <MenuItem icon={Link2} label="Link to previous board" onSelect={onOpenLinkPrevious} close={close} />
         {inSeries && (
           <MenuItem icon={Scissors} label="Remove from series" onSelect={onUnlinkSeries} close={close} />

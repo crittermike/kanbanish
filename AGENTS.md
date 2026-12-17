@@ -61,6 +61,7 @@ src/
 │   └── modals/
 │       ├── ExportBoardModal.jsx
 │       ├── KeyboardShortcutsModal.jsx # Keyboard shortcuts help (press ? or Board actions menu)
+│       ├── StartNextBoardModal.jsx    # Start next board: choose columns whose cards to copy
 │       └── NewBoardTemplateModal.jsx  # "All templates" picker (one click creates)
 │
 ├── hooks/
@@ -313,11 +314,11 @@ Defined in `workflowUtils.js` as the `WORKFLOW_PHASES` enum. Each phase restrict
 Boards can be linked into an ordered chain so users can page back to earlier boards (e.g. to review a previous retro's commitments). Works whether or not the steps are used — it links *boards*, independent of workflow phases.
 
 - Pointers live on the board node in Firebase (shared, not localStorage): `boards/{boardId}/previousBoardId` and `nextBoardId`. Linking A→B sets `B.previousBoardId = A` and `A.nextBoardId = B` (doubly-linked, adjacent paging only).
-- Operations live in `src/hooks/useBoardSeries.js`: `startNextBoard` (clones the current board's column structure + settings with empty cards, links pointers, returns the new ID), `linkToPreviousBoard`, `unlinkFromSeries`. Wired through `BoardContext`.
+- Operations live in `src/hooks/useBoardSeries.js`: `startNextBoard` (clones the current board's column structure + settings with empty cards, except columns passed in `copyColumnIds`, whose cards are copied with only text, color, labels and description; links pointers, returns the new ID), `linkToPreviousBoard`, `unlinkFromSeries`. Wired through `BoardContext`.
 - **Chain integrity**: replacing an existing link detaches the displaced neighbour's reciprocal pointer (no dangling back-references); `linkToPreviousBoard` walks the target's predecessor chain (bounded) and refuses links that would create a cycle; `unlinkFromSeries` splices the two neighbours together when removing a middle board.
 - `BoardSeriesPager` (in the header via `BoardHeader`) renders `← Previous / Next →`, shown only when a pointer exists. Navigation reuses App's `?board=` mechanism (`handleOpenBoard`).
 - **Gotcha**: `BoardGate` in `App.jsx` is keyed on `key={activeBoardId}` so navigating board→board remounts `BoardProvider` and re-subscribes (the provider does not resync `initialBoardId` on its own).
-- Entry points: "Start next board" and "Link to previous board" in the header's Board actions menu (`BoardActionsMenu`); the latter opens `LinkPreviousBoardModal` (recent-boards picker or paste a URL/ID, parsed by `utils/boardLink.js`).
+- Entry points: "Start next board" (opens `StartNextBoardModal`, one unchecked "Copy cards from <column>" box per column) and "Link to previous board" in the header's Board actions menu (`BoardActionsMenu`); the latter opens `LinkPreviousBoardModal` (recent-boards picker or paste a URL/ID, parsed by `utils/boardLink.js`).
 
 ## Styling
 

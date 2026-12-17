@@ -14,23 +14,51 @@ const ALPHABET = 'abcdefghijklmnopqrstuvwxyz';
 // corrupt chain in the database can never make us loop forever.
 const MAX_CHAIN_WALK = 500;
 
+// Card fields kept when copying cards to the next board; votes, reactions,
+// comments, grouping and authorship start fresh.
+const COPIED_CARD_FIELDS = ['content', 'color', 'tags', 'description'];
+
+function copyCards(sourceCards, { uid, now }) {
+  const cards = {};
+  Object.values(sourceCards || {})
+    .filter(card => card && typeof card === 'object')
+    .sort((a, b) => (a.created || 0) - (b.created || 0))
+    .forEach((card, index) => {
+      const copy = { votes: 0, created: now + index, createdBy: uid };
+      COPIED_CARD_FIELDS.forEach(field => {
+        if (card[field] !== undefined && card[field] !== null) copy[field] = card[field];
+      });
+      cards[generateId()] = copy;
+    });
+  return cards;
+}
+
 /**
  * Build a fresh columns object from an existing board's columns, preserving
- * order and titles but starting with no cards. Used to clone the "shape" of a
- * board when starting the next board in a series.
+ * order and titles. Cards start empty, except in the columns listed in
+ * `copyColumnIds`, whose cards are copied (text, color, labels and description
+ * only). Used to clone the "shape" of a board when starting the next board in
+ * a series.
  *
  * @param {Object} sourceColumns - The source board's columns map
- * @returns {Object} A new columns map (empty cards, re-prefixed keys)
+ * @param {Object} [options]
+ * @param {string[]} [options.copyColumnIds] - Source column IDs whose cards to copy
+ * @param {string} [options.uid] - Author of copied cards
+ * @param {number} [options.now] - Creation time of copied cards
+ * @returns {Object} A new columns map (re-prefixed keys)
  */
-function cloneColumnStructure(sourceColumns) {
+function cloneColumnStructure(sourceColumns, { copyColumnIds = [], uid = null, now = Date.now() } = {}) {
   const columnsObj = {};
   const ordered = Object.entries(sourceColumns || {}).sort(([a], [b]) =>
     a.localeCompare(b)
   );
 
-  ordered.forEach(([, column], index) => {
+  ordered.forEach(([columnId, column], index) => {
     const prefix = index < 26 ? ALPHABET[index] : `col${index}`;
-    const newColumn = { title: column?.title || '', cards: {} };
+    const cards = copyColumnIds.includes(columnId)
+      ? copyCards(column?.cards, { uid, now })
+      : {};
+    const newColumn = { title: column?.title || '', cards };
     if (column?.defaultTimerSeconds) {
       newColumn.defaultTimerSeconds = column.defaultTimerSeconds;
     }
@@ -82,12 +110,15 @@ function isSameData(stored, written) {
 export const useBoardSeries = ({ boardId, user }) => {
   /**
    * Create the next board in the series: clones the current board's column
-   * structure and settings (with empty cards), links the two boards together,
-   * and returns the new board ID so the caller can navigate to it.
+   * structure and settings (with empty cards, or copies of the cards in the
+   * chosen columns), links the two boards together, and returns the new board
+   * ID so the caller can navigate to it.
    *
+   * @param {Object} [options]
+   * @param {string[]} [options.copyColumnIds] - Current board's column IDs whose cards to copy
    * @returns {Promise<string|null>} The new board ID, or null if unavailable
    */
-  const startNextBoard = useCallback(async () => {
+  const startNextBoard = useCallback(async ({ copyColumnIds = [] } = {}) => {
     if (!boardId || !user) return null;
 
     const currentSnapshot = await get(ref(database, `boards/${boardId}`));
@@ -101,11 +132,12 @@ export const useBoardSeries = ({ boardId, user }) => {
     settings.workflowPhase = WORKFLOW_PHASES.CREATION;
     settings.resultsViewIndex = 0;
 
+    const now = Date.now();
     const initialData = {
       title: refreshBoardTitleDate(currentData.title) || DEFAULT_BOARD_TITLE,
-      created: Date.now(),
+      created: now,
       owner: user.uid,
-      columns: cloneColumnStructure(currentData.columns),
+      columns: cloneColumnStructure(currentData.columns, { copyColumnIds, uid: user.uid, now }),
       settings,
       previousBoardId: boardId
     };

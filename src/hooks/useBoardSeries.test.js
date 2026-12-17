@@ -136,6 +136,79 @@ describe('useBoardSeries', () => {
       expect(remove).toHaveBeenCalledWith('boards/should-be-overwritten/previousBoardId');
     });
 
+    describe('copying cards', () => {
+      const sourceBoard = () => ({
+        title: 'Sprint Retro',
+        columns: {
+          a_went: { title: 'Went well', cards: { w1: { content: 'Nice', votes: 2, created: 1 } } },
+          b_actions: {
+            title: 'Action Items',
+            cards: {
+              second: { content: 'Second', created: 20, createdBy: 'other', votes: 0 },
+              first: {
+                content: 'First',
+                color: 'blue',
+                tags: ['ops'],
+                description: 'Details',
+                votes: 3,
+                voters: { u1: 1, u2: 1, u3: 1 },
+                reactions: { '👍': { count: 1, users: { u1: true } } },
+                comments: { m1: { content: 'hi', timestamp: 5, createdBy: 'u1' } },
+                groupId: 'g1',
+                created: 10,
+                createdBy: 'other',
+                displayName: 'Other',
+                userColor: '#fff'
+              }
+            },
+            groups: { g1: { name: 'Group', cardIds: ['first'] } }
+          }
+        }
+      });
+
+      const startWith = async (options) => {
+        get.mockResolvedValueOnce(snapshot(sourceBoard()));
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        await act(async () => {
+          await result.current.startNextBoard(options);
+        });
+        return Object.values(set.mock.calls[0][1].columns);
+      };
+
+      it('starts every column empty when no columns are chosen', async () => {
+        const columns = await startWith();
+        expect(columns.map(c => c.cards)).toEqual([{}, {}]);
+        expect(columns.some(c => c.groups)).toBe(false);
+      });
+
+      it("copies the chosen column's cards with only text, color, labels and description kept", async () => {
+        const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1000);
+        let wentWell, actions;
+        try {
+          [wentWell, actions] = await startWith({ copyColumnIds: ['b_actions'] });
+        } finally {
+          nowSpy.mockRestore();
+        }
+
+        expect(wentWell.cards).toEqual({});
+        expect(actions.groups).toBeUndefined();
+        expect(Object.values(actions.cards)).toEqual([
+          {
+            content: 'First',
+            color: 'blue',
+            tags: ['ops'],
+            description: 'Details',
+            votes: 0,
+            created: 1000,
+            createdBy: 'user-1'
+          },
+          { content: 'Second', votes: 0, created: 1001, createdBy: 'user-1' }
+        ]);
+        // Copies get new IDs
+        expect(Object.keys(actions.cards)).not.toContain('first');
+      });
+    });
+
     describe('rollback when linking fails', () => {
       const linkError = new Error('link failed');
 

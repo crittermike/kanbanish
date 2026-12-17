@@ -20,6 +20,7 @@ import CardDetailModal from './modals/CardDetailModal';
 import ExportBoardModal from './modals/ExportBoardModal';
 import KeyboardShortcutsModal from './modals/KeyboardShortcutsModal';
 import LinkPreviousBoardModal from './modals/LinkPreviousBoardModal';
+import StartNextBoardModal from './modals/StartNextBoardModal';
 import PollResults from './PollResults';
 import PollVoting from './PollVoting';
 import ProfileButton from './ProfileButton';
@@ -37,6 +38,7 @@ function Board({ onNavigateToBoard }) {
   // State for modals
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isLinkPreviousModalOpen, setIsLinkPreviousModalOpen] = useState(false);
+  const [isStartNextModalOpen, setIsStartNextModalOpen] = useState(false);
   const shortcutsHelp = useKeyboardShortcutsHelp();
 
   // State for card detail modal
@@ -215,21 +217,24 @@ function Board({ onNavigateToBoard }) {
     setIsExportModalOpen(true);
   };
 
-  // Create the next board in the series and navigate to it
-  const handleStartNextBoard = useCallback(async () => {
+  // Create the next board in the series, copying the chosen columns' cards,
+  // and navigate to it. Resolves to whether it was started.
+  const handleStartNextBoard = useCallback(async (copyColumnIds = []) => {
     if (nextBoardId) {
       const proceed = window.confirm(
         'This board already links to a next board. Starting a new one will replace that link. Continue?'
       );
-      if (!proceed) return;
+      if (!proceed) return false;
     }
     try {
-      const newBoardId = await startNextBoard();
+      const newBoardId = await startNextBoard({ copyColumnIds });
       if (newBoardId && onNavigateToBoard) {
         onNavigateToBoard(newBoardId);
       }
+      return !!newBoardId;
     } catch {
       showNotification('Could not start the next board');
+      return false;
     }
   }, [nextBoardId, startNextBoard, onNavigateToBoard, showNotification]);
 
@@ -329,7 +334,7 @@ function Board({ onNavigateToBoard }) {
             setCustomBackgroundSize={setCustomBackgroundSize}
             previousBoardId={previousBoardId}
             nextBoardId={nextBoardId}
-            onStartNextBoard={handleStartNextBoard}
+            onStartNextBoard={() => setIsStartNextModalOpen(true)}
             onOpenLinkPrevious={() => setIsLinkPreviousModalOpen(true)}
             onUnlinkSeries={handleUnlinkSeries}
             onOpenShortcuts={shortcutsHelp.open}
@@ -404,6 +409,13 @@ function Board({ onNavigateToBoard }) {
         onClose={() => {
           setIsExportModalOpen(false);
         }}
+      />
+
+      <StartNextBoardModal
+        isOpen={isStartNextModalOpen}
+        onClose={() => setIsStartNextModalOpen(false)}
+        columns={columns}
+        onStart={handleStartNextBoard}
       />
 
       <LinkPreviousBoardModal
