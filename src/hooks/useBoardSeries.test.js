@@ -390,6 +390,17 @@ describe('useBoardSeries', () => {
       expect(set).not.toHaveBeenCalled();
     });
 
+    it.each(['board-x/columns', 'a.b'])('returns false without reading or writing for invalid id %s', async (id) => {
+      const { result } = renderHook(() => useBoardSeries(createProps()));
+      let ok;
+      await act(async () => {
+        ok = await result.current.linkToPreviousBoard(id);
+      });
+      expect(ok).toBe(false);
+      expect(get).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+    });
+
     it('returns false when trying to link a board to itself', async () => {
       const { result } = renderHook(() => useBoardSeries(createProps()));
       let ok;
