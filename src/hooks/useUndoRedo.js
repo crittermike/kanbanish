@@ -1,6 +1,6 @@
 import { ref, set, remove } from 'firebase/database';
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { groupExistingCards, patchExistingNode, removeEmptyColumn, restoreCardToColumn, setChildOfExistingNode, setChildrenOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
+import { groupExistingCards, patchExistingNode, removeEmptyColumn, removeUnchangedColumn, restoreCardToColumn, setChildOfExistingNode, setChildrenOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
 import { moveCardInColumns } from '../utils/cardMove';
 import { database } from '../utils/firebase';
 import { isMacPlatform } from '../utils/platform';
@@ -32,7 +32,10 @@ const MAX_HISTORY = 50;
  * card back into the column at path only if the column still exists (failing otherwise), ungrouped
  * when its group is gone and re-added to the group's cardIds when the group no longer lists it,
  * or { type: 'removeEmptyColumn', path: string }, which removes the column at path only while it has
- * no cards and no groups, and fails without writing otherwise.
+ * no cards and no groups, and fails without writing otherwise,
+ * or { type: 'removeUnchangedColumn', path: string, cardIds: string[], groupIds: string[] }, which
+ * removes the column at path only while all its cards and groups are among cardIds/groupIds, and
+ * fails without writing otherwise.
  */
 
 /**
@@ -79,7 +82,7 @@ export const useUndoRedo = ({ boardId, showNotification, enabled = true }) => {
 
   /**
    * Execute an array of Firebase operations.
-   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'setChildren'|'group'|'move'|'restoreCard'|'removeEmptyColumn', path: string, value?: any, values?: Object, child?: string, children?: Object, groupId?: string, cardId?: string}>} operations
+   * @param {Array<{type: 'set'|'remove'|'patch'|'setChild'|'setChildren'|'group'|'move'|'restoreCard'|'removeEmptyColumn'|'removeUnchangedColumn', path: string, value?: any, values?: Object, child?: string, children?: Object, groupId?: string, cardId?: string, cardIds?: string[], groupIds?: string[]}>} operations
    */
   const executeOperations = useCallback(async (operations) => {
     const promises = operations.map(op => {
@@ -103,6 +106,9 @@ export const useUndoRedo = ({ boardId, showNotification, enabled = true }) => {
       }
       if (op.type === 'removeEmptyColumn') {
         return removeEmptyColumn(op.path);
+      }
+      if (op.type === 'removeUnchangedColumn') {
+        return supersedeChildWrites(op.path, removeUnchangedColumn(op.path, op.cardIds, op.groupIds));
       }
       const dbRef = ref(database, op.path);
       if (op.type === 'set') {
@@ -225,6 +231,10 @@ export const useUndoRedo = ({ boardId, showNotification, enabled = true }) => {
       // Don't intercept when user is typing in an input/textarea
       const tag = e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) {
+        return;
+      }
+      // Leave the keys to the browser while a dialog covers the board
+      if (document.querySelector('[aria-modal="true"]')) {
         return;
       }
 

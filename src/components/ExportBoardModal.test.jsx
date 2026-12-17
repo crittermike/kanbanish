@@ -1165,3 +1165,136 @@ describe('ExportBoardModal - health check and poll results', () => {
     });
   });
 });
+
+describe('ExportBoardModal - board order', () => {
+  const mockProps = { isOpen: true, onClose: vi.fn() };
+  // IDs sort the opposite way to creation order, like random generateId() keys can
+  const orderContext = sortByVotes => ({
+    boardTitle: 'Test Board',
+    sortByVotes,
+    columns: {
+      column1: {
+        title: 'To Do',
+        cards: {
+          a_card: { content: 'Old card', votes: 1, created: 100 },
+          b_card: { content: 'New card', votes: 5, created: 300 },
+          c_card: {
+            content: 'Mid card',
+            votes: 3,
+            created: 200,
+            comments: {
+              a_reply: { content: 'Reply', timestamp: 20 },
+              b_untimed: { content: 'Untimed' },
+              c_first: { content: 'First', timestamp: 10 }
+            }
+          },
+          d_in: { content: 'Late grouped', votes: 1, created: 500, groupId: 'b_group' },
+          e_in: { content: 'Early grouped', votes: 4, created: 400, groupId: 'b_group' },
+          f_in: { content: 'Other grouped', votes: 2, created: 600, groupId: 'a_group' }
+        },
+        groups: {
+          a_group: { name: 'Old group', votes: 9, created: 50, cardIds: ['f_in'] },
+          b_group: {
+            name: 'New group',
+            votes: 2,
+            created: 150,
+            cardIds: ['d_in', 'e_in'],
+            comments: {
+              a_later: { content: 'Later', timestamp: 2 },
+              b_earlier: { content: 'Earlier', timestamp: 1 }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  const exportIn = formatName => {
+    fireEvent.click(screen.getByRole('radio', { name: formatName }));
+    return screen.getByRole('textbox').value;
+  };
+
+  const exportedOrder = () => {
+    const json = JSON.parse(exportIn(/json/i));
+    const column = json.columns[0];
+    return {
+      groups: column.groups.map(group => group.name),
+      groupCards: column.groups.map(group => group.cards.map(card => card.content)),
+      cards: column.cards.map(card => card.content),
+      comments: column.cards.find(card => card.content === 'Mid card').comments,
+      groupComments: column.groups.find(group => group.name === 'New group').comments
+    };
+  };
+
+  afterEach(() => {
+    boardContext = mockBoardContext;
+  });
+
+  test('exports newest groups and cards first, grouped cards oldest first and comments by time', () => {
+    boardContext = orderContext(false);
+    render(<ExportBoardModal {...mockProps} />);
+
+    expect(exportedOrder()).toEqual({
+      groups: ['New group', 'Old group'],
+      groupCards: [['Early grouped', 'Late grouped'], ['Other grouped']],
+      cards: ['New card', 'Mid card', 'Old card'],
+      comments: ['First', 'Reply', 'Untimed'],
+      groupComments: ['Earlier', 'Later']
+    });
+
+    const csvCards = exportIn(/csv/i).split('\n').slice(1).map(row => row.split(',')[2]).filter(Boolean);
+    expect(csvCards).toEqual([
+      'Early grouped', 'Late grouped', 'Other grouped', 'New card', 'Mid card', 'Old card'
+    ]);
+    const markdown = exportIn(/markdown/i);
+    expect(markdown.indexOf('New group')).toBeLessThan(markdown.indexOf('Old group'));
+    expect(markdown.indexOf('First')).toBeLessThan(markdown.indexOf('Reply'));
+  });
+
+  test('exports groups and cards by votes when sorting by votes', () => {
+    boardContext = orderContext(true);
+    render(<ExportBoardModal {...mockProps} />);
+
+    const order = exportedOrder();
+    expect(order.groups).toEqual(['Old group', 'New group']);
+    expect(order.groupCards).toEqual([['Other grouped'], ['Early grouped', 'Late grouped']]);
+    expect(order.cards).toEqual(['New card', 'Mid card', 'Old card']);
+    expect(order.comments).toEqual(['First', 'Reply', 'Untimed']);
+
+    const plainText = exportIn(/plain text/i);
+    expect(plainText.indexOf('Old group')).toBeLessThan(plainText.indexOf('New group'));
+  });
+
+  test('sorts by the votes the current user can see before Discuss', () => {
+    const context = orderContext(true);
+    context.user = { uid: 'me' };
+    context.retrospectiveMode = true;
+    context.workflowPhase = 'INTERACTIONS';
+    const { cards } = context.columns.column1;
+    cards.a_card.voters = { me: 1 };
+    cards.b_card.voters = { other: 5 };
+    cards.c_card.voters = { other: 3 };
+    boardContext = context;
+    render(<ExportBoardModal {...mockProps} />);
+
+    expect(exportedOrder().cards).toEqual(['Old card', 'New card', 'Mid card']);
+  });
+
+  test('ranks the current user\'s downvotes by size before Discuss, like the board', () => {
+    const context = orderContext(true);
+    context.user = { uid: 'me' };
+    context.retrospectiveMode = true;
+    context.workflowPhase = 'INTERACTIONS';
+    const { cards } = context.columns.column1;
+    cards.a_card.voters = { other: 1 };
+    cards.b_card.voters = { other: 5 };
+    cards.c_card.voters = { me: -1 };
+    boardContext = context;
+    render(<ExportBoardModal {...mockProps} />);
+
+    const json = JSON.parse(exportIn(/json/i));
+    expect(json.columns[0].cards.map(card => [card.content, card.votes])).toEqual([
+      ['Mid card', -1], ['Old card', 0], ['New card', 0]
+    ]);
+  });
+});

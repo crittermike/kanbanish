@@ -867,6 +867,79 @@ describe('useUndoRedo', () => {
     });
   });
 
+  describe('redoing "Column deleted"', () => {
+    const columnPath = 'boards/board-1/columns/col-1';
+    let serverColumn;
+    const redoColumnDelete = async (showNotification = vi.fn()) => {
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification }));
+      act(() => {
+        result.current.recordAction({
+          description: 'Column deleted',
+          undo: [{ type: 'set', path: columnPath, value: { title: 'Went well' } }],
+          redo: [{ type: 'removeUnchangedColumn', path: columnPath, cardIds: ['card-1', 'card-2'], groupIds: ['group-1'] }]
+        });
+      });
+      await act(async () => {
+        await result.current.undo();
+      });
+      await act(async () => {
+        await result.current.redo();
+      });
+      return result;
+    };
+
+    beforeEach(() => {
+      runTransaction.mockImplementation(async (_ref, update) => {
+        serverColumn = update(serverColumn);
+        return { committed: true, snapshot: { exists: () => serverColumn !== null } };
+      });
+    });
+
+    test('deletes the column again when its cards were only edited or removed', async () => {
+      serverColumn = {
+        title: 'Went well',
+        cards: { 'card-1': { content: 'Edited', votes: 2, groupId: 'group-1' } },
+        groups: { 'group-1': { name: 'Theme', cardIds: ['card-1'] } }
+      };
+
+      const result = await redoColumnDelete();
+
+      expect(serverColumn).toBeNull();
+      expect(remove).not.toHaveBeenCalled();
+      expect(result.current.pastCount).toBe(1);
+      expect(result.current.futureCount).toBe(0);
+    });
+
+    test('keeps the column when someone added a card after the undo, and the redo fails', async () => {
+      const column = {
+        title: 'Went well',
+        cards: { 'card-1': { content: 'Idea' }, 'card-3': { content: 'New', createdBy: 'user-2' } }
+      };
+      serverColumn = column;
+      const showNotification = vi.fn();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await redoColumnDelete(showNotification);
+
+      expect(serverColumn).toEqual(column);
+      expect(remove).not.toHaveBeenCalled();
+      expect(showNotification).toHaveBeenCalledWith('Redo failed');
+      expect(result.current.pastCount).toBe(0);
+      expect(result.current.futureCount).toBe(1);
+    });
+
+    test('keeps the column when someone added a group after the undo', async () => {
+      const column = { title: 'Went well', groups: { 'group-2': { name: 'New theme' } } };
+      serverColumn = column;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await redoColumnDelete();
+
+      expect(serverColumn).toEqual(column);
+      expect(result.current.futureCount).toBe(1);
+    });
+  });
+
   test('redo of "Card added" does not recreate a column someone else deleted', async () => {
     let serverColumn = null;
     runTransaction.mockImplementation(async (_ref, update) => {
@@ -1231,6 +1304,75 @@ describe('useUndoRedo', () => {
       });
 
       expect(event.defaultPrevented).toBe(false);
+      expect(result.current.futureCount).toBe(1);
+    });
+  });
+
+  describe('with a modal dialog open', () => {
+    let dialog;
+    let button;
+
+    beforeEach(() => {
+      vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('');
+      dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      button = document.createElement('button');
+      dialog.appendChild(button);
+      document.body.appendChild(dialog);
+    });
+
+    afterEach(() => {
+      dialog.remove();
+    });
+
+    const setup = async ({ undoFirst }) => {
+      const { result } = renderHook(() => useUndoRedo({ boardId: 'board-1', showNotification: vi.fn() }));
+      act(() => {
+        result.current.recordAction({
+          description: 'test action',
+          undo: [{ type: 'set', path: 'boards/board-1/test', value: 'old' }],
+          redo: [{ type: 'set', path: 'boards/board-1/test', value: 'new' }]
+        });
+      });
+      if (undoFirst) {
+        await act(async () => {
+          await result.current.undo();
+        });
+      }
+      return result;
+    };
+
+    test.each([
+      ['Ctrl+Z', { key: 'z', ctrlKey: true }],
+      ['Cmd+Z', { key: 'z', metaKey: true }],
+    ])('%s does not undo', async (_name, init) => {
+      const result = await setup({ undoFirst: false });
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+
+      await act(async () => {
+        button.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(result.current.pastCount).toBe(1);
+      expect(result.current.futureCount).toBe(0);
+    });
+
+    test.each([
+      ['Ctrl+Shift+Z', { key: 'Z', ctrlKey: true, shiftKey: true }],
+      ['Cmd+Shift+Z', { key: 'Z', metaKey: true, shiftKey: true }],
+      ['Ctrl+Y', { key: 'y', ctrlKey: true }],
+    ])('%s does not redo', async (_name, init) => {
+      const result = await setup({ undoFirst: true });
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+
+      await act(async () => {
+        button.dispatchEvent(event);
+      });
+
+      expect(event.defaultPrevented).toBe(false);
+      expect(result.current.pastCount).toBe(0);
       expect(result.current.futureCount).toBe(1);
     });
   });
