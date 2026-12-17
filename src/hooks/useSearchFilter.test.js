@@ -577,6 +577,28 @@ describe('useSearchFilter', () => {
 
       expect(mockFocus).toHaveBeenCalled();
     });
+
+    it.each([
+      ['Ctrl+F', { key: 'f', ctrlKey: true }],
+      ['Cmd+F', { key: 'f', metaKey: true }],
+      ['Ctrl+Shift+F', { key: 'F', ctrlKey: true, shiftKey: true }],
+      ['Cmd+Shift+F', { key: 'F', metaKey: true, shiftKey: true }]
+    ])('%s does nothing while a modal dialog is open', (_label, init) => {
+      const { result } = renderHook(() => useSearchFilter(mockProps));
+      const dialog = document.createElement('div');
+      dialog.setAttribute('aria-modal', 'true');
+      document.body.appendChild(dialog);
+
+      try {
+        const event = press(init);
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(result.current.isOpen).toBe(false);
+        expect(result.current.isFilterPanelOpen).toBe(false);
+      } finally {
+        dialog.remove();
+      }
+    });
   });
 
   describe('/ shortcut', () => {

@@ -344,7 +344,9 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
       }
 
       // Shift (or Caps Lock) reports an uppercase key, so compare case-insensitively
-      const isFKey = (e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'f';
+      // With a dialog open, leave Ctrl/Cmd+F to the browser's own find
+      const isFKey = (e.metaKey || e.ctrlKey) && e.key?.toLowerCase() === 'f' &&
+        !document.querySelector('[aria-modal="true"]');
       if (isFKey && e.shiftKey) {
         // Ctrl/Cmd+Shift+F for filter panel
         e.preventDefault();
