@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { patchExistingNode } from '../utils/cardEdit';
 import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { database } from '../utils/firebase';
+import { pauseRunningTimer } from '../utils/timerPause';
 
 /**
  * Hook for per-column timer functionality (countdown timer synced via Firebase).
@@ -13,7 +14,9 @@ import { database } from '../utils/firebase';
  * in columns[columnId].timer). Timer and default writes patch the existing column node, so a
  * stale write on a column someone else deleted fails instead of recreating it as a ghost column.
  * Start, resume and restart go through startExclusiveTimer, which sets this timer and clears the
- * global and other column timers in one board transaction.
+ * global and other column timers in one board transaction. Pause computes the remaining time from
+ * the current server timer in one transaction on the column's timer node, so a stale pause never
+ * brings back a timer someone else reset, restarted or cleared by starting another timer.
  *
  * @param {Object} params
  * @param {string|null} params.boardId - Current board ID
@@ -42,16 +45,7 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, showNotification 
 
   const pauseColumnTimer = useCallback((columnId, timerData) => {
     if (!boardId || !user || !columnId || !timerData) return;
-    supersedeTimerStarts(boardId);
-    const elapsed = (Date.now() - timerData.startedAt) / 1000;
-    const remaining = Math.max(0, timerData.duration - elapsed);
-    const updatedTimer = {
-      ...timerData,
-      isRunning: false,
-      pausedRemaining: remaining,
-      startedAt: null
-    };
-    patchExistingNode(`boards/${boardId}/columns/${columnId}`, { timer: updatedTimer })
+    pauseRunningTimer(boardId, columnId)
       .catch(error => {
         console.error('Error pausing column timer:', error);
         showNotification?.("Couldn't update the timer");
