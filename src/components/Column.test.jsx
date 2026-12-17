@@ -658,6 +658,32 @@ const mockProps = {
       }));
     });
 
+    test('undo restores a running column timer paused with its remaining time', async () => {
+      vi.spyOn(window, 'confirm').mockReturnValue(true);
+      vi.spyOn(Date, 'now').mockReturnValue(100000);
+      const columnData = {
+        ...mockProps.columnData,
+        defaultTimerSeconds: 300,
+        timer: { duration: 300, originalDuration: 300, startedAt: 40000, isRunning: true, pausedRemaining: null }
+      };
+      render(<Column {...mockProps} columnData={columnData} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
+        description: 'Column deleted',
+        undo: [{
+          type: 'set',
+          path: columnPath,
+          value: {
+            ...columnData,
+            timer: { duration: 300, originalDuration: 300, startedAt: null, isRunning: false, pausedRemaining: 240 }
+          }
+        }],
+        redo: [{ type: 'remove', path: columnPath }]
+      }));
+    });
+
     test('shows an error when the delete fails', async () => {
       vi.spyOn(window, 'confirm').mockReturnValue(true);
       vi.spyOn(console, 'error').mockImplementation(() => {});

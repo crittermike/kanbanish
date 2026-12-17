@@ -201,12 +201,23 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   const deleteColumn = () => {
     if (boardId && window.confirm('Are you sure you want to delete this column and all its cards?')) {
       const columnPath = `boards/${boardId}/columns/${columnId}`;
+      // Undo restores a running timer paused, so it can't run alongside another timer
+      const { timer } = columnData;
+      const restoredColumn = timer?.isRunning ? {
+        ...columnData,
+        timer: {
+          ...timer,
+          isRunning: false,
+          pausedRemaining: Math.max(0, (timer.duration || 0) - (timer.startedAt ? (Date.now() - timer.startedAt) / 1000 : 0)),
+          startedAt: null
+        }
+      } : columnData;
       remove(ref(database, columnPath))
         .then(() => {
           if (recordAction) {
             recordAction({
               description: 'Column deleted',
-              undo: [{ type: 'set', path: columnPath, value: columnData }],
+              undo: [{ type: 'set', path: columnPath, value: restoredColumn }],
               redo: [{ type: 'remove', path: columnPath }]
             });
           }
