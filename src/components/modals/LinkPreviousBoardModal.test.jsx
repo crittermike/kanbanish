@@ -145,4 +145,56 @@ describe('LinkPreviousBoardModal', () => {
     resolveLink(true);
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
+
+  test.each([
+    ['Cancel', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['×', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+    ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
+    ['an outside click', () => fireEvent.click(screen.getByRole('presentation'))]
+  ])('reopens empty after closing with %s', (_name, close) => {
+    const closeModal = vi.fn();
+    const { rerender } = renderModal({ onClose: closeModal });
+    fireEvent.change(input(), { target: { value: 'abc' } });
+    close();
+    expect(closeModal).toHaveBeenCalledTimes(1);
+
+    rerender(<LinkPreviousBoardModal isOpen={false} onClose={closeModal} currentBoardId="current" onLink={onLink} />);
+    rerender(<LinkPreviousBoardModal isOpen={true} onClose={closeModal} currentBoardId="current" onLink={onLink} />);
+    expect(input()).toHaveValue('');
+  });
+
+  test('reopens with no recent board selected after a successful link', async () => {
+    onLink.mockResolvedValue(true);
+    const { rerender } = renderModal();
+    fireEvent.click(screen.getByRole('button', { name: /Older Board/ }));
+    clickLink();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+
+    rerender(<LinkPreviousBoardModal isOpen={false} onClose={onClose} currentBoardId="current" onLink={onLink} />);
+    rerender(<LinkPreviousBoardModal isOpen={true} onClose={onClose} currentBoardId="current" onLink={onLink} />);
+    expect(screen.getByRole('button', { name: /Older Board/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(input()).toHaveValue('');
+  });
+
+  test('×, Escape and outside clicks do not close the dialog while a link is saving', async () => {
+    let resolveLink;
+    onLink.mockReturnValue(new Promise(resolve => { resolveLink = resolve; }));
+    renderModal();
+    fireEvent.change(input(), { target: { value: 'abc' } });
+    clickLink();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Link board/ })).toBeDisabled());
+
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('presentation'));
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolveLink(false);
+    await waitFor(() =>
+      expect(showNotification).toHaveBeenCalledWith(expect.stringContaining("Couldn't link that board"))
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
 });
