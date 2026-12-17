@@ -180,7 +180,7 @@ function Board({ onNavigateToBoard }) {
           const columnPath = `boards/${boardId}/columns/${columnId}`;
           recordAction({
             description: 'Column added',
-            undo: [{ type: 'remove', path: columnPath }],
+            undo: [{ type: 'removeEmptyColumn', path: columnPath }],
             redo: [{ type: 'set', path: columnPath, value: { title: 'New Column', cards: {} } }]
           });
         }
