@@ -233,6 +233,10 @@ export const useUndoRedo = ({ boardId, showNotification, enabled = true }) => {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target.isContentEditable) {
         return;
       }
+      // Leave the keys to the browser while a dialog covers the board
+      if (document.querySelector('[aria-modal="true"]')) {
+        return;
+      }
 
       const key = e.key.toLowerCase();
       // Cmd+Y opens History on Mac browsers, so Ctrl+Y redo is Windows/Linux only.
