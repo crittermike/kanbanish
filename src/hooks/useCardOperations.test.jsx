@@ -1062,10 +1062,12 @@ describe('useCardOperations', () => {
       });
       const { result } = renderHook(() => useCardOperations(props));
 
+      let saved;
       await act(async () => {
-        await result.current.editComment('comment1', 'Updated comment');
+        saved = await result.current.editComment('comment1', 'Updated comment');
       });
 
+      expect(saved).toBe(true);
       expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
@@ -1482,10 +1484,12 @@ describe('useCardOperations', () => {
         runTransaction.mockRejectedValueOnce(new Error('denied'));
         const { result } = renderHook(() => useCardOperations(commentProps(recordAction)));
 
+        let saved;
         await act(async () => {
-          await result.current.editComment('c1', 'New comment');
+          saved = await result.current.editComment('c1', 'New comment');
         });
 
+        expect(saved).toBe(false);
         expect(mockShowNotification).toHaveBeenCalledWith('Error updating comment');
         expect(recordAction).not.toHaveBeenCalled();
       });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import Comments from './Comments';
@@ -66,6 +66,76 @@ describe('Comments', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(props.onEditComment).toHaveBeenCalledWith('c1', 'Saved');
+    });
+
+    it.each([
+      ['resolves false', () => Promise.resolve(false)],
+      ['rejects', () => Promise.reject(new Error('denied'))]
+    ])('keeps the editor open with the typed text when the save %s', async (_label, outcome) => {
+      props.onEditComment.mockImplementation(outcome);
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'Unsaved edit' } });
+      pressEnter(input);
+      await act(async () => {});
+
+      expect(props.onEditComment).toHaveBeenCalledWith('c1', 'Unsaved edit');
+      expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('Unsaved edit');
+    });
+
+    it('closes the editor once an async save succeeds', async () => {
+      props.onEditComment.mockResolvedValue(true);
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'Saved later' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole('textbox', { name: 'Edit comment' })).not.toBeInTheDocument()
+      );
+    });
+
+    it('keeps a newer draft typed while an earlier save was pending', async () => {
+      let resolveFirst;
+      props.onEditComment
+        .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve; }))
+        .mockImplementationOnce(() => Promise.resolve(false));
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'First draft' } });
+      pressEnter(input);
+      fireEvent.change(input, { target: { value: 'Second draft' } });
+      pressEnter(input);
+      await act(async () => {
+        resolveFirst(true);
+      });
+
+      expect(props.onEditComment).toHaveBeenLastCalledWith('c1', 'Second draft');
+      expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('Second draft');
+    });
+
+    it('keeps the editor open when an earlier save succeeds while a newer one is pending', async () => {
+      let resolveFirst;
+      let resolveSecond;
+      props.onEditComment
+        .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve; }))
+        .mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve; }));
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'A' } });
+      pressEnter(input);
+      fireEvent.change(input, { target: { value: 'B' } });
+      pressEnter(input);
+      fireEvent.change(input, { target: { value: 'A' } });
+      await act(async () => {
+        resolveFirst(true);
+      });
+      expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('A');
+
+      await act(async () => {
+        resolveSecond(true);
+      });
+      expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('A');
     });
 
     it('ignores whitespace-only text', () => {

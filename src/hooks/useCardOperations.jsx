@@ -430,9 +430,11 @@ export function useCardOperations({
           redo: [{ type: 'setChild', path: parentPath, child: commentChild, value: updatedComment }]
         });
       }
+      return true;
     } catch (error) {
       console.error('Error updating comment:', error);
       showNotification('Error updating comment');
+      return false;
     }
   }, [boardId, columnId, cardId, cardData.comments, showNotification, isCommentAuthor, isCommentingAllowed, recordAction]);
 

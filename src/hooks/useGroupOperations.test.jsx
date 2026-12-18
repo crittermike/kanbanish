@@ -416,10 +416,12 @@ describe('useGroupOperations', () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
 
+      let saved;
       await act(async () => {
-        await result.current.editComment('comment1', 'Updated');
+        saved = await result.current.editComment('comment1', 'Updated');
       });
 
+      expect(saved).toBe(false);
       expect(recordAction).not.toHaveBeenCalled();
       expect(mockShowNotification).toHaveBeenCalledWith('Error updating comment');
       consoleSpy.mockRestore();
