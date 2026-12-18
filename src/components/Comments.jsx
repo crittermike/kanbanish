@@ -75,6 +75,7 @@ const Comments = React.memo(({
   editingCommentIdRef.current = editingCommentId;
   const editedContentRef = useRef(editedContent);
   editedContentRef.current = editedContent;
+  const saveAttemptRef = useRef(0);
 
   // Wrapper setter so the hook can call onCommentChange
   const setCommentValue = (val) => onCommentChange(val);
@@ -110,16 +111,18 @@ const Comments = React.memo(({
     }
     const commentId = editingCommentId;
     const savedContent = editedContent;
+    const attempt = ++saveAttemptRef.current;
     const result = onEditComment(commentId, savedContent);
     if (typeof result?.then !== 'function') {
       cancelEdit();
       return;
     }
     // Keep the editor and typed text open when the save fails (resolves false)
-    // or when the text was changed while the save was pending
+    // or when the text was changed or saved again while the save was pending
     result.then(saved => {
       if (
         saved !== false &&
+        saveAttemptRef.current === attempt &&
         editingCommentIdRef.current === commentId &&
         editedContentRef.current === savedContent
       ) {

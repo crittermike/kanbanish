@@ -114,6 +114,30 @@ describe('Comments', () => {
       expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('Second draft');
     });
 
+    it('keeps the editor open when an earlier save succeeds while a newer one is pending', async () => {
+      let resolveFirst;
+      let resolveSecond;
+      props.onEditComment
+        .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve; }))
+        .mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve; }));
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'A' } });
+      pressEnter(input);
+      fireEvent.change(input, { target: { value: 'B' } });
+      pressEnter(input);
+      fireEvent.change(input, { target: { value: 'A' } });
+      await act(async () => {
+        resolveFirst(true);
+      });
+      expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('A');
+
+      await act(async () => {
+        resolveSecond(true);
+      });
+      expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('A');
+    });
+
     it('ignores whitespace-only text', () => {
       renderComments();
       const input = openEditor();
