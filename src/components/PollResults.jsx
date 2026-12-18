@@ -10,7 +10,7 @@ const PollResults = () => {
   // Rounded down so it never reads 100% while someone present hasn't answered.
   const answeredCount = Object.keys(pollVotes || {}).filter(uid => presenceData?.[uid]).length;
   const responseRate = activeUsers > 0
-    ? `${Math.min(100, Math.floor((answeredCount / activeUsers) * 100))}%`
+    ? `${Math.min(100, Math.floor((answeredCount * 100) / activeUsers))}%`
     : '—';
 
   const getBarWidth = count => {

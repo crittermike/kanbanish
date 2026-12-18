@@ -120,6 +120,16 @@ describe('PollResults Component', () => {
       expect(renderWith({ pollVotes: votes, presenceData: people, activeUsers: 200 })).toHaveTextContent('99%');
     });
 
+    test('shows an exact percentage without floating-point loss', () => {
+      const votes = {};
+      const people = {};
+      for (let i = 0; i < 50; i++) {
+        people[`u${i}`] = {};
+        if (i < 29) votes[`u${i}`] = 3;
+      }
+      expect(renderWith({ pollVotes: votes, presenceData: people, activeUsers: 50 })).toHaveTextContent('58%');
+    });
+
     test('ignores answers from people no longer on the board', () => {
       expect(renderWith({
         pollVotes: { a: 4, gone: 5 }, presenceData: { a: {}, b: {} }, activeUsers: 2
