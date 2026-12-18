@@ -953,6 +953,24 @@ describe('useCardOperations', () => {
       expect(result.current.newComment).toBe('');
     });
 
+    it('writes two comments added in the same millisecond to different paths', async () => {
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      for (const text of ['First comment', 'Second comment']) {
+        act(() => {
+          result.current.setNewComment(text);
+        });
+        await act(async () => {
+          await result.current.addComment();
+        });
+      }
+
+      nowSpy.mockRestore();
+      expect(Object.keys(serverCard.comments)).toHaveLength(2);
+      expect(Object.values(serverCard.comments).map(c => c.content).sort()).toEqual(['First comment', 'Second comment']);
+    });
+
     it('records an undoable add that removes the new comment', async () => {
       const recordAction = vi.fn();
       const { result } = renderHook(() => useCardOperations({ ...mockProps, recordAction }));

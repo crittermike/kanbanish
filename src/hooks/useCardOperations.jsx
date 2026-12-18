@@ -3,6 +3,7 @@ import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useNotification } from '../context/NotificationContext';
 import { patchExistingNode, saveCardEdit, setChildOfExistingNode, supersedeChildWrites } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
+import { generateId } from '../utils/ids';
 import { toggleReaction } from '../utils/reactionToggle';
 import { areInteractionsDisabled } from '../utils/retrospectiveModeUtils';
 import {
@@ -367,7 +368,7 @@ export function useCardOperations({
     }
 
     try {
-      const commentId = `comment_${Date.now()}`;
+      const commentId = generateId();
       const commentData = {
         content: newComment.trim(),
         timestamp: Date.now(),
