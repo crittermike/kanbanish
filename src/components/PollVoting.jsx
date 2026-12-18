@@ -38,9 +38,11 @@ const PollVoting = () => {
 
   // Only answers from people on the board now, so the count never exceeds activeUsers
   const votedCount = Object.keys(pollVotes || {}).filter(uid => presenceData?.[uid]).length;
-  const progressPercentage = activeUsers > 0
-    ? Math.min(100, Math.round((votedCount / activeUsers) * 100))
-    : 0;
+  const allVoted = activeUsers > 0 && votedCount >= activeUsers;
+  // Below 99 while anyone hasn't answered, so rounding (e.g. 199 of 200) never shows 100%
+  const progressPercentage = allVoted
+    ? 100
+    : activeUsers > 0 ? Math.min(99, Math.round((votedCount / activeUsers) * 100)) : 0;
 
   // Live results update as others answer
   if (showResults) {
@@ -78,7 +80,7 @@ const PollVoting = () => {
             style={{ width: `${progressPercentage}%` }}
           />
         </div>
-        {progressPercentage === 100 && activeUsers > 0 && (
+        {allVoted && (
           <div className="progress-complete">
             ✓ All participants have voted! Ready to view results.
           </div>
