@@ -250,7 +250,7 @@ boards/{boardId}/
     resultsViewIndex: number
     flowStartedAt: timestamp     (when the current run started)
   presence/{userId}/
-    lastSeen: timestamp
+    lastSeen: timestamp (server-aligned: local time + `.info/serverTimeOffset`, checked against a 30 s window in the same time base)
     uid: string
   cardCreationActivity/{userId}/
     columnId: string

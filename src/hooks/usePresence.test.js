@@ -8,7 +8,7 @@ vi.mock('../utils/firebase', () => ({
 }));
 
 vi.mock('firebase/database', () => ({
-  ref: vi.fn(() => 'mock-ref'),
+  ref: vi.fn((_db, path) => (path === '.info/serverTimeOffset' ? 'offset-ref' : 'mock-ref')),
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve()),
   onValue: vi.fn(),
@@ -177,7 +177,9 @@ describe('usePresence', () => {
 
       const callbacks = [];
       onValue.mockImplementation((refArg, callback) => {
-        callbacks.push(callback);
+        if (refArg !== 'offset-ref') {
+          callbacks.push(callback);
+        }
       });
 
       const { result } = renderHook(() => usePresence(mockProps));
@@ -369,6 +371,114 @@ describe('usePresence', () => {
       });
 
       expect(result.current.activeUsers).toBe(1);
+    });
+  });
+
+  describe('clock skew', () => {
+    const renderWithCallbacks = () => {
+      const callbacks = {};
+      onValue.mockImplementation((refArg, callback) => {
+        if (refArg === 'offset-ref') {
+          callbacks.offset = callback;
+        } else if (!callbacks.presence) {
+          callbacks.presence = callback;
+        }
+      });
+      const props = createMockProps();
+      const hook = renderHook(() => usePresence(props));
+      return { ...hook, callbacks };
+    };
+
+    const presenceSnapshot = data => ({ exists: () => true, val: () => data });
+    const offsetSnapshot = value => ({ val: () => value });
+
+    it('writes lastSeen in server-aligned time when the local clock is behind', () => {
+      vi.useFakeTimers();
+      try {
+        vi.setSystemTime(1_000_000);
+        const { callbacks } = renderWithCallbacks();
+        set.mockClear();
+
+        // Local clock is 2 minutes behind the server
+        act(() => {
+          callbacks.offset(offsetSnapshot(120000));
+        });
+        expect(set).toHaveBeenLastCalledWith('mock-ref', expect.objectContaining({ lastSeen: 1_120_000 }));
+
+        act(() => {
+          vi.advanceTimersByTime(10000);
+        });
+        expect(set).toHaveBeenLastCalledWith('mock-ref', expect.objectContaining({ lastSeen: 1_130_000 }));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('counts a skewed writer as present and drops it ~30 s after its last heartbeat on a skewed reader', () => {
+      vi.useFakeTimers();
+      try {
+        // Reader's clock is 5 minutes ahead of the server
+        const serverTime = 10_000_000;
+        vi.setSystemTime(serverTime + 300000);
+        const { result, callbacks } = renderWithCallbacks();
+
+        act(() => {
+          callbacks.offset(offsetSnapshot(-300000));
+          // Writer whose own clock was minutes off wrote server-aligned lastSeen
+          callbacks.presence(presenceSnapshot({
+            user1: { lastSeen: serverTime, uid: 'user1' },
+            slowClock: { lastSeen: serverTime - 5000, uid: 'slowClock' }
+          }));
+        });
+        expect(result.current.activeUsers).toBe(2);
+        expect(Object.keys(result.current.presenceData)).toEqual(['user1', 'slowClock']);
+
+        // 30 s after its last heartbeat the writer is gone, whatever the reader's clock says
+        vi.setSystemTime(serverTime + 300000 + 26000);
+        act(() => {
+          callbacks.presence(presenceSnapshot({
+            user1: { lastSeen: serverTime + 26000, uid: 'user1' },
+            slowClock: { lastSeen: serverTime - 5000, uid: 'slowClock' }
+          }));
+        });
+        expect(result.current.activeUsers).toBe(1);
+        expect(Object.keys(result.current.presenceData)).toEqual(['user1']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('rechecks the last presence snapshot when the offset arrives', () => {
+      vi.useFakeTimers();
+      try {
+        const serverTime = 10_000_000;
+        // Reader's clock is 2 minutes behind; the snapshot arrives before the offset
+        vi.setSystemTime(serverTime - 120000);
+        const { result, callbacks } = renderWithCallbacks();
+
+        act(() => {
+          callbacks.presence(presenceSnapshot({
+            user1: { lastSeen: serverTime, uid: 'user1' },
+            gone: { lastSeen: serverTime - 60000, uid: 'gone' }
+          }));
+        });
+        // Local-clock comparison wrongly keeps the gone user
+        expect(result.current.activeUsers).toBe(2);
+
+        act(() => {
+          callbacks.offset(offsetSnapshot(120000));
+        });
+        expect(result.current.activeUsers).toBe(1);
+        expect(Object.keys(result.current.presenceData)).toEqual(['user1']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('unsubscribes from the server time offset on unmount', () => {
+      const { unmount } = renderWithCallbacks();
+      unmount();
+      expect(off).toHaveBeenCalledWith('offset-ref', 'value', expect.any(Function));
     });
   });
 });
