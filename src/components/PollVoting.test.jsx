@@ -161,6 +161,22 @@ describe('PollVoting Component', () => {
     expect(screen.getByText('✓ All participants have voted! Ready to view results.')).toBeInTheDocument();
   });
 
+  test('does not show 100% or completion while one person has not answered', () => {
+    const uids = Array.from({ length: 200 }, (_, i) => `u${i}`);
+    useBoardContext.mockReturnValue({
+      ...defaultMockContext,
+      activeUsers: 200,
+      presenceData: presentUsers(...uids),
+      pollVotes: Object.fromEntries(uids.slice(0, 199).map(uid => [uid, 4]))
+    });
+
+    const { container } = render(<PollVoting />);
+
+    expect(screen.getByText('199 of 200 participants have voted (99%)')).toBeInTheDocument();
+    expect(container.querySelector('.progress-fill')).toHaveStyle({ width: '99%' });
+    expect(screen.queryByText('✓ All participants have voted! Ready to view results.')).not.toBeInTheDocument();
+  });
+
   test('ignores answers from people who left the board', () => {
     useBoardContext.mockReturnValue({
       ...defaultMockContext,
