@@ -268,6 +268,23 @@ describe('usePresence', () => {
       expect(off).toHaveBeenCalled();
     });
 
+    it('removes the presence and card creation value listeners on unmount', () => {
+      mockProps = createMockProps();
+      onValue.mockClear();
+      const { unmount } = renderHook(() => usePresence(mockProps));
+      const boardListeners = onValue.mock.calls
+        .filter(([refArg]) => refArg === 'mock-ref')
+        .map(([, callback]) => callback);
+      expect(boardListeners).toHaveLength(2);
+
+      off.mockClear();
+      unmount();
+
+      boardListeners.forEach(callback => {
+        expect(off).toHaveBeenCalledWith('mock-ref', 'value', callback);
+      });
+    });
+
     it('should not set up presence listeners when boardId is null', () => {
       mockProps = createMockProps({ boardId: null });
 

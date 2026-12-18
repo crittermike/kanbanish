@@ -108,7 +108,7 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
 
       // Clean up when user leaves
       return () => {
-        off(presenceCountRef, handlePresenceChange);
+        off(presenceCountRef, 'value', handlePresenceChange);
         off(serverTimeOffsetRef, 'value', handleServerTimeOffset);
         clearInterval(presenceInterval);
         // Remove user from presence when they leave
@@ -139,7 +139,7 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       onValue(cardCreationRef, handleCardCreationChange);
 
       return () => {
-        off(cardCreationRef, handleCardCreationChange);
+        off(cardCreationRef, 'value', handleCardCreationChange);
       };
     }
   }, [boardId, user]);
