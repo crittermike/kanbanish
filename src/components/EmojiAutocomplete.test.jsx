@@ -1,5 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, test, expect, vi } from 'vitest';
+import { useRef, useState } from 'react';
+import { beforeAll, describe, test, expect, vi } from 'vitest';
+import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
+import { loadEmojiSearch } from '../utils/emojiSearch';
 import EmojiAutocomplete from './EmojiAutocomplete';
 
 const makeInputRef = () => ({
@@ -85,5 +88,78 @@ describe('EmojiAutocomplete', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Emoji search unavailable');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+  });
+});
+
+describe('EmojiAutocomplete with useEmojiAutocomplete', () => {
+  beforeAll(() => loadEmojiSearch());
+
+  const Harness = () => {
+    const [value, setValue] = useState('');
+    const ref = useRef(null);
+    const emojiAC = useEmojiAutocomplete(value, setValue, ref);
+    return (
+      <>
+        <textarea
+          ref={ref}
+          {...emojiAC.inputAriaProps}
+          aria-label="Text"
+          value={value}
+          onChange={e => {
+            setValue(e.target.value);
+            emojiAC.onChange();
+          }}
+          onKeyDown={emojiAC.onKeyDown}
+        />
+        <EmojiAutocomplete
+          suggestions={emojiAC.suggestions}
+          selectedIndex={emojiAC.selectedIndex}
+          onSelect={emojiAC.onSelect}
+          inputRef={ref}
+          listboxId={emojiAC.listboxId}
+          getOptionId={emojiAC.getOptionId}
+        />
+      </>
+    );
+  };
+
+  test('links the input to the listbox and moves aria-activedescendant with the arrow keys', async () => {
+    render(<Harness />);
+    const input = screen.getByRole('textbox', { name: 'Text' });
+    expect(input).toHaveAttribute('aria-autocomplete', 'list');
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+
+    fireEvent.change(input, { target: { value: ':sm' } });
+
+    const listbox = await screen.findByRole('listbox', { name: 'Emoji suggestions' });
+    const options = screen.getAllByRole('option');
+    expect(options.length).toBeGreaterThan(1);
+    expect(listbox.id).toBeTruthy();
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveAttribute('aria-controls', listbox.id);
+    expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+    expect(new Set(options.map(o => o.id)).size).toBe(options.length);
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(input).toHaveAttribute('aria-activedescendant', options[1].id);
+    expect(options[1]).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    expect(input).not.toHaveAttribute('aria-controls');
+  });
+
+  test('gives each autocomplete its own listbox id', async () => {
+    render(<><Harness /><Harness /></>);
+    const [a, b] = screen.getAllByRole('textbox', { name: 'Text' });
+    fireEvent.change(a, { target: { value: ':sm' } });
+    fireEvent.change(b, { target: { value: ':sm' } });
+    const listboxes = await screen.findAllByRole('listbox');
+    expect(listboxes).toHaveLength(2);
+    expect(listboxes[0].id).not.toBe(listboxes[1].id);
+    expect(a.getAttribute('aria-controls')).not.toBe(b.getAttribute('aria-controls'));
   });
 });

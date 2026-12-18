@@ -203,6 +203,7 @@ const Comments = React.memo(({
         <div className="comment-form">
           <input
             ref={commentInputRef}
+            {...emojiAC.inputAriaProps}
             type="text"
             placeholder={
               interactionsDisabled && shouldShowAlert
@@ -244,6 +245,8 @@ const Comments = React.memo(({
             selectedIndex={emojiAC.selectedIndex}
             onSelect={emojiAC.onSelect}
             inputRef={commentInputRef}
+            listboxId={emojiAC.listboxId}
+            getOptionId={emojiAC.getOptionId}
           />
         </div>
       )}

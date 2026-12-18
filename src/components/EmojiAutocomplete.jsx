@@ -8,7 +8,7 @@ import ReactDOM from 'react-dom';
  * Rendered via portal so it is not clipped by parent overflow.
  */
 const EmojiAutocomplete = React.memo(
-  ({ suggestions = [], selectedIndex, onSelect, inputRef, loading, error }) => {
+  ({ suggestions = [], selectedIndex, onSelect, inputRef, loading, error, listboxId, getOptionId }) => {
     if (!suggestions?.length && !loading && !error) return null;
 
     // Position the dropdown near the input element
@@ -23,6 +23,7 @@ const EmojiAutocomplete = React.memo(
 
     return ReactDOM.createPortal(
       <div
+        id={suggestions.length ? listboxId : undefined}
         className="emoji-autocomplete"
         style={style}
         role={suggestions.length ? 'listbox' : 'status'}
@@ -38,6 +39,7 @@ const EmojiAutocomplete = React.memo(
         {suggestions.map(({ shortcode, emoji }, index) => (
           <div
             key={shortcode}
+            id={getOptionId?.(index)}
             role="option"
             aria-selected={index === selectedIndex}
             className={`emoji-autocomplete-item${

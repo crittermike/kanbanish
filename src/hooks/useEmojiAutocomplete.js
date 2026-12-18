@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useMemo } from 'react';
+import { useState, useCallback, useRef, useMemo, useId } from 'react';
 import { searchEmojiShortcodes } from '../utils/emojiShortcodes';
 import useEmojiData from './useEmojiData';
 
@@ -59,6 +59,7 @@ function getActiveToken(text, cursorPos) {
  */
 export default function useEmojiAutocomplete(value, setValue, inputRef) {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const listboxId = `emoji-suggestions-${useId()}`;
   const [dismissedValue, setDismissedValue] = useState(null);
   const tokenRef = useRef(null); // caches the active token
   const token = inputRef?.current
@@ -165,10 +166,26 @@ export default function useEmojiAutocomplete(value, setValue, inputRef) {
     setSelectedIndex(0);
   }, []);
 
+  const getOptionId = useCallback(index => `${listboxId}-option-${index}`, [listboxId]);
+
+  // ARIA props for the textarea / input so screen readers announce the
+  // suggestions and the highlighted option while focus stays in the field.
+  const inputAriaProps = isOpen
+    ? {
+      'aria-autocomplete': 'list',
+      'aria-expanded': true,
+      'aria-controls': listboxId,
+      'aria-activedescendant': getOptionId(selectedIndex),
+    }
+    : { 'aria-autocomplete': 'list', 'aria-expanded': false };
+
   return {
     suggestions,
     selectedIndex,
     isOpen,
+    listboxId,
+    getOptionId,
+    inputAriaProps,
     onChange,
     onKeyDown,
     onSelect,
