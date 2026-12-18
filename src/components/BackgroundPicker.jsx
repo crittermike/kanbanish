@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Check, Image as ImageIcon } from 'react-feather';
 import BOARD_BACKGROUNDS, { BACKGROUND_CATEGORIES } from '../data/boardBackgrounds';
 import { toCssUrl } from '../utils/cssUrl';
@@ -21,6 +21,10 @@ const BackgroundPicker = ({
 }) => {
   const [activeCategory, setActiveCategory] = useState('solid');
   const [customUrl, setCustomUrl] = useState('');
+  const idPrefix = useId();
+  const tabRefs = useRef({});
+  const tabId = (categoryId) => `${idPrefix}-tab-${categoryId}`;
+  const panelId = `${idPrefix}-panel`;
 
   // The "Custom background" toggle in Settings replaces the Default swatch
   const backgrounds = BOARD_BACKGROUNDS.filter(bg => bg.category === activeCategory && bg.id !== 'none');
@@ -41,6 +45,27 @@ const BackgroundPicker = ({
     applyCustomUrl();
   };
 
+  const handleTabKeyDown = (e) => {
+    const index = BACKGROUND_CATEGORIES.findIndex(cat => cat.id === activeCategory);
+    const last = BACKGROUND_CATEGORIES.length - 1;
+    let nextIndex;
+    if (e.key === 'ArrowRight') {
+      nextIndex = index >= last ? 0 : index + 1;
+    } else if (e.key === 'ArrowLeft') {
+      nextIndex = index <= 0 ? last : index - 1;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = last;
+    } else {
+      return;
+    }
+    e.preventDefault();
+    const nextId = BACKGROUND_CATEGORIES[nextIndex].id;
+    setActiveCategory(nextId);
+    tabRefs.current[nextId]?.focus();
+  };
+
   return (
     <div className="background-picker">
       {/* Category tabs */}
@@ -48,10 +73,15 @@ const BackgroundPicker = ({
         {BACKGROUND_CATEGORIES.map(cat => (
           <button
             key={cat.id}
+            ref={el => { tabRefs.current[cat.id] = el; }}
+            id={tabId(cat.id)}
             role="tab"
             aria-selected={activeCategory === cat.id}
+            aria-controls={panelId}
+            tabIndex={activeCategory === cat.id ? 0 : -1}
             className={`bg-picker-category-tab${activeCategory === cat.id ? ' bg-picker-category-tab-active' : ''}`}
             onClick={() => setActiveCategory(cat.id)}
+            onKeyDown={handleTabKeyDown}
           >
             {cat.label}
           </button>
@@ -60,7 +90,7 @@ const BackgroundPicker = ({
 
       {/* Custom URL Section or Background grid */}
       {activeCategory === 'custom' ? (
-        <div className="bg-picker-custom" role="tabpanel" aria-label="Custom background">
+        <div className="bg-picker-custom" id={panelId} role="tabpanel" aria-labelledby={tabId(activeCategory)}>
           <div className="bg-picker-custom-input-group">
             <input
               type="url"
@@ -134,8 +164,9 @@ const BackgroundPicker = ({
       ) : (
         <div
           className="bg-picker-grid"
+          id={panelId}
           role="tabpanel"
-          aria-label={`${BACKGROUND_CATEGORIES.find(c => c.id === activeCategory)?.label || ''} backgrounds`}
+          aria-labelledby={tabId(activeCategory)}
         >
           {backgrounds.map(bg => {
             const isSelected = currentBackgroundId === bg.id;

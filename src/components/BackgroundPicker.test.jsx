@@ -26,7 +26,7 @@ describe('BackgroundPicker', () => {
       expect(screen.getByRole('tab', { name: 'Colors' })).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('tab', { name: 'Gradients' })).toHaveAttribute('aria-selected', 'false');
 
-      const grid = screen.getByRole('tabpanel', { name: 'Colors backgrounds' });
+      const grid = screen.getByRole('tabpanel', { name: 'Colors' });
       const solids = byCategory('solid');
       expect(within(grid).getAllByRole('button')).toHaveLength(solids.length);
       expect(within(grid).getByRole('button', { name: solids[0].name })).toBeInTheDocument();
@@ -40,11 +40,84 @@ describe('BackgroundPicker', () => {
       expect(screen.getByRole('tab', { name: 'Gradients' })).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('tab', { name: 'Colors' })).toHaveAttribute('aria-selected', 'false');
 
-      const grid = screen.getByRole('tabpanel', { name: 'Gradients backgrounds' });
+      const grid = screen.getByRole('tabpanel', { name: 'Gradients' });
       const gradients = byCategory('gradient');
       expect(within(grid).getAllByRole('button')).toHaveLength(gradients.length);
       expect(within(grid).getByRole('button', { name: gradients[0].name })).toBeInTheDocument();
       expect(within(grid).queryByRole('button', { name: byCategory('solid')[0].name })).not.toBeInTheDocument();
+    });
+
+    test('only the selected tab is in the Tab order', () => {
+      renderPicker();
+
+      expect(screen.getByRole('tab', { name: 'Colors' })).toHaveAttribute('tabIndex', '0');
+      for (const name of ['Gradients', 'Mesh', 'Custom']) {
+        expect(screen.getByRole('tab', { name })).toHaveAttribute('tabIndex', '-1');
+      }
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Mesh' }));
+
+      expect(screen.getByRole('tab', { name: 'Mesh' })).toHaveAttribute('tabIndex', '0');
+      expect(screen.getByRole('tab', { name: 'Colors' })).toHaveAttribute('tabIndex', '-1');
+    });
+
+    test('ArrowRight and ArrowLeft select and focus the next/previous tab, wrapping at the ends', () => {
+      renderPicker();
+      const tab = (name) => screen.getByRole('tab', { name });
+
+      fireEvent.keyDown(tab('Colors'), { key: 'ArrowRight' });
+      expect(tab('Gradients')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('Gradients')).toHaveFocus();
+      expect(screen.getByRole('tabpanel', { name: 'Gradients' })).toBeInTheDocument();
+
+      fireEvent.keyDown(tab('Gradients'), { key: 'ArrowLeft' });
+      expect(tab('Colors')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('Colors')).toHaveFocus();
+
+      fireEvent.keyDown(tab('Colors'), { key: 'ArrowLeft' });
+      expect(tab('Custom')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('Custom')).toHaveFocus();
+      expect(screen.getByRole('tabpanel', { name: 'Custom' })).toBeInTheDocument();
+
+      fireEvent.keyDown(tab('Custom'), { key: 'ArrowRight' });
+      expect(tab('Colors')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('Colors')).toHaveFocus();
+    });
+
+    test('Home and End select and focus the first/last tab', () => {
+      renderPicker();
+      const tab = (name) => screen.getByRole('tab', { name });
+
+      fireEvent.keyDown(tab('Colors'), { key: 'End' });
+      expect(tab('Custom')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('Custom')).toHaveFocus();
+
+      fireEvent.keyDown(tab('Custom'), { key: 'Home' });
+      expect(tab('Colors')).toHaveAttribute('aria-selected', 'true');
+      expect(tab('Colors')).toHaveFocus();
+    });
+
+    test('other keys do not change the selected tab', () => {
+      renderPicker();
+
+      fireEvent.keyDown(screen.getByRole('tab', { name: 'Colors' }), { key: 'ArrowDown' });
+
+      expect(screen.getByRole('tab', { name: 'Colors' })).toHaveAttribute('aria-selected', 'true');
+    });
+
+    test('links each tab to the panel and the panel to the selected tab', () => {
+      renderPicker();
+      const panel = screen.getByRole('tabpanel');
+
+      for (const tab of screen.getAllByRole('tab')) {
+        expect(tab.id).toBeTruthy();
+        expect(tab).toHaveAttribute('aria-controls', panel.id);
+      }
+      expect(panel).toHaveAttribute('aria-labelledby', screen.getByRole('tab', { name: 'Colors' }).id);
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Custom' }));
+
+      expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', screen.getByRole('tab', { name: 'Custom' }).id);
     });
   });
 
@@ -53,7 +126,7 @@ describe('BackgroundPicker', () => {
       const none = BOARD_BACKGROUNDS.find(bg => bg.id === 'none');
       renderPicker();
 
-      const grid = screen.getByRole('tabpanel', { name: 'Colors backgrounds' });
+      const grid = screen.getByRole('tabpanel', { name: 'Colors' });
       expect(within(grid).queryByTitle(none.name)).not.toBeInTheDocument();
       expect(within(grid).queryByRole('button', { name: new RegExp(`^${none.name}`) })).not.toBeInTheDocument();
     });
