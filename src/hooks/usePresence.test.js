@@ -322,9 +322,10 @@ describe('usePresence', () => {
       }
     });
 
-    it('rewrites its own entry when another tab with the same uid removes it', () => {
+    it('rewrites its own entry when another tab with the same uid removes it', async () => {
       const props = createMockProps();
       const { unmount } = renderHook(() => usePresence(props));
+      await act(async () => {});
       const presenceCall = onValue.mock.calls.find(([refArg]) => refArg === 'mock-ref');
       const handlePresenceChange = presenceCall[1];
       const presenceSnapshot = value => ({ exists: () => value !== null, val: () => value });
@@ -340,6 +341,7 @@ describe('usePresence', () => {
       });
       expect(set).toHaveBeenCalledTimes(1);
       expect(set).toHaveBeenCalledWith('mock-ref', expect.objectContaining({ uid: 'user1' }));
+      await act(async () => {});
 
       set.mockClear();
       act(() => {
@@ -347,6 +349,40 @@ describe('usePresence', () => {
       });
       expect(set).toHaveBeenCalledTimes(1);
 
+      unmount();
+    });
+
+    it('does not rewrite its entry from the revert of a write that is still pending', async () => {
+      let rejectWrite;
+      const props = createMockProps();
+      const { unmount } = renderHook(() => usePresence(props));
+      const presenceCall = onValue.mock.calls.find(([refArg]) => refArg === 'mock-ref');
+      const handlePresenceChange = presenceCall[1];
+      const emptySnapshot = { exists: () => false, val: () => null };
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await act(async () => {});
+
+      set.mockClear();
+      set.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectWrite = reject; }));
+      act(() => {
+        handlePresenceChange(emptySnapshot);
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        handlePresenceChange(emptySnapshot);
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        rejectWrite(new Error('permission_denied'));
+      });
+      act(() => {
+        handlePresenceChange(emptySnapshot);
+      });
+      expect(set).toHaveBeenCalledTimes(2);
+
+      consoleError.mockRestore();
       unmount();
     });
 

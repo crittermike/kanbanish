@@ -40,14 +40,22 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       let serverTimeOffset = 0;
       let latestPresence = null;
       const serverNow = () => Date.now() + serverTimeOffset;
+      let pendingWrites = 0;
 
       const writePresence = () => {
-        set(presenceRef, {
+        pendingWrites++;
+        Promise.resolve(set(presenceRef, {
           lastSeen: serverNow(),
           uid: user.uid,
           displayName: displayName || '',
           color: userColor || ''
-        });
+        }))
+          .catch(error => {
+            console.error('Error writing presence:', error);
+          })
+          .finally(() => {
+            pendingWrites--;
+          });
       };
 
       const applyPresence = () => {
@@ -85,7 +93,9 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
         latestPresence = snapshot.exists() ? snapshot.val() : null;
         // Tabs share one uid, so another tab closing or leaving removes this
         // tab's entry too; put it back right away instead of at the next heartbeat.
-        if (!latestPresence?.[user.uid]) {
+        // Skip while a write is pending: a rejected write reverts with an event
+        // missing our entry before it settles, and rewriting then would loop.
+        if (!latestPresence?.[user.uid] && pendingWrites === 0) {
           writePresence();
         }
         applyPresence();
