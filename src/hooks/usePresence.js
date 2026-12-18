@@ -33,58 +33,83 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       const presenceRef = ref(database, `boards/${boardId}/presence/${user.uid}`);
       const presenceCountRef = ref(database, `boards/${boardId}/presence`);
 
-      // Set this user as active
-      set(presenceRef, {
-        lastSeen: Date.now(),
-        uid: user.uid,
-        displayName: displayName || '',
-        color: userColor || ''
-      });
+      // Firebase's estimate of (server clock - local clock). Writing and checking
+      // lastSeen in server-aligned time keeps presence working when people's
+      // computer clocks disagree.
+      const serverTimeOffsetRef = ref(database, '.info/serverTimeOffset');
+      let serverTimeOffset = 0;
+      let latestPresence = null;
+      const serverNow = () => Date.now() + serverTimeOffset;
 
-      // Listen to all active users
-      const handlePresenceChange = snapshot => {
-        if (snapshot.exists()) {
-          const data = snapshot.val();
-          const now = Date.now();
-
-          // Build presence data map for active users
-          const activePresence = {};
-          let activeUserCount = 0;
-          Object.entries(data).forEach(([uid, userData]) => {
-            if (userData.lastSeen && (now - userData.lastSeen < ACTIVE_THRESHOLD_MS)) {
-              activeUserCount++;
-              activePresence[uid] = {
-                uid,
-                displayName: userData.displayName || '',
-                color: userData.color || '',
-                lastSeen: userData.lastSeen
-              };
-            }
-          });
-
-          setActiveUsers(activeUserCount);
-          setPresenceData(activePresence);
-        } else {
-          setActiveUsers(0);
-          setPresenceData({});
-        }
-      };
-
-      onValue(presenceCountRef, handlePresenceChange);
-
-      // Update presence every 10 seconds while user is active
-      const presenceInterval = setInterval(() => {
+      const writePresence = () => {
         set(presenceRef, {
-          lastSeen: Date.now(),
+          lastSeen: serverNow(),
           uid: user.uid,
           displayName: displayName || '',
           color: userColor || ''
         });
-      }, 10000);
+      };
+
+      const applyPresence = () => {
+        if (!latestPresence) {
+          setActiveUsers(0);
+          setPresenceData({});
+          return;
+        }
+        const now = serverNow();
+
+        // Build presence data map for active users
+        const activePresence = {};
+        let activeUserCount = 0;
+        Object.entries(latestPresence).forEach(([uid, userData]) => {
+          if (userData.lastSeen && (now - userData.lastSeen < ACTIVE_THRESHOLD_MS)) {
+            activeUserCount++;
+            activePresence[uid] = {
+              uid,
+              displayName: userData.displayName || '',
+              color: userData.color || '',
+              lastSeen: userData.lastSeen
+            };
+          }
+        });
+
+        setActiveUsers(activeUserCount);
+        setPresenceData(activePresence);
+      };
+
+      // Set this user as active
+      writePresence();
+
+      // Listen to all active users
+      const handlePresenceChange = snapshot => {
+        latestPresence = snapshot.exists() ? snapshot.val() : null;
+        applyPresence();
+      };
+
+      onValue(presenceCountRef, handlePresenceChange);
+
+      // Once the offset is known (or changes), rewrite lastSeen and recheck
+      // everyone against server-aligned time
+      const handleServerTimeOffset = snapshot => {
+        const value = snapshot.val();
+        const nextOffset = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+        if (nextOffset === serverTimeOffset) {
+          return;
+        }
+        serverTimeOffset = nextOffset;
+        writePresence();
+        applyPresence();
+      };
+
+      onValue(serverTimeOffsetRef, handleServerTimeOffset);
+
+      // Update presence every 10 seconds while user is active
+      const presenceInterval = setInterval(writePresence, 10000);
 
       // Clean up when user leaves
       return () => {
         off(presenceCountRef, handlePresenceChange);
+        off(serverTimeOffsetRef, handleServerTimeOffset);
         clearInterval(presenceInterval);
         // Remove user from presence when they leave
         remove(presenceRef);
