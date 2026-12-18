@@ -7,8 +7,15 @@ vi.mock('../utils/firebase', () => ({
   database: {}
 }));
 
+const mockRefFor = path => {
+  if (path === '.info/serverTimeOffset') {
+    return 'offset-ref';
+  }
+  return path === '.info/connected' ? 'connected-ref' : 'mock-ref';
+};
+
 vi.mock('firebase/database', () => ({
-  ref: vi.fn((_db, path) => (path === '.info/serverTimeOffset' ? 'offset-ref' : 'mock-ref')),
+  ref: vi.fn((_db, path) => mockRefFor(path)),
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve()),
   onValue: vi.fn(),
@@ -50,6 +57,7 @@ describe('usePresence', () => {
     it('should register server-side removal on disconnect', () => {
       mockProps = createMockProps();
       const { result } = renderHook(() => usePresence(mockProps));
+      onDisconnect.mockClear();
 
       act(() => {
         result.current.startCardCreation('column-456');
@@ -177,7 +185,7 @@ describe('usePresence', () => {
 
       const callbacks = [];
       onValue.mockImplementation((refArg, callback) => {
-        if (refArg !== 'offset-ref') {
+        if (refArg !== 'offset-ref' && refArg !== 'connected-ref') {
           callbacks.push(callback);
         }
       });
@@ -266,6 +274,122 @@ describe('usePresence', () => {
       expect(remove).toHaveBeenCalled();
       // Should call off to unsubscribe from Firebase listeners
       expect(off).toHaveBeenCalled();
+    });
+
+    it('re-registers server-side removal of the presence entry on every (re)connect', () => {
+      const presenceRef = { path: 'presence' };
+      ref.mockImplementation((_db, path) => (
+        path === 'boards/board-123/presence/user1' ? presenceRef : mockRefFor(path)
+      ));
+
+      try {
+        const { unmount } = renderHook(() => usePresence(createMockProps()));
+        const connectedCall = onValue.mock.calls.find(([refArg]) => refArg === 'connected-ref');
+        expect(connectedCall).toBeDefined();
+        const handleConnected = connectedCall[1];
+        const presenceRegistrations = () => onDisconnect.mock.calls
+          .map(([refArg], index) => ({ refArg, index }))
+          .filter(({ refArg }) => refArg === presenceRef);
+
+        expect(presenceRegistrations()).toHaveLength(0);
+
+        act(() => {
+          handleConnected({ val: () => true });
+        });
+        expect(presenceRegistrations()).toHaveLength(1);
+
+        act(() => {
+          handleConnected({ val: () => false });
+        });
+        expect(presenceRegistrations()).toHaveLength(1);
+
+        set.mockClear();
+        act(() => {
+          handleConnected({ val: () => true });
+        });
+        const registrations = presenceRegistrations();
+        expect(registrations).toHaveLength(2);
+        registrations.forEach(({ index }) => {
+          expect(onDisconnect.mock.results[index].value.remove).toHaveBeenCalled();
+        });
+        expect(set).toHaveBeenCalledWith(presenceRef, expect.objectContaining({ uid: 'user1' }));
+
+        off.mockClear();
+        unmount();
+        expect(off).toHaveBeenCalledWith('connected-ref', 'value', handleConnected);
+      } finally {
+        ref.mockImplementation((_db, path) => mockRefFor(path));
+      }
+    });
+
+    it('rewrites its own entry when another tab with the same uid removes it', async () => {
+      const props = createMockProps();
+      const { unmount } = renderHook(() => usePresence(props));
+      await act(async () => {});
+      const presenceCall = onValue.mock.calls.find(([refArg]) => refArg === 'mock-ref');
+      const handlePresenceChange = presenceCall[1];
+      const presenceSnapshot = value => ({ exists: () => value !== null, val: () => value });
+
+      set.mockClear();
+      act(() => {
+        handlePresenceChange(presenceSnapshot({ user1: { uid: 'user1', lastSeen: Date.now() } }));
+      });
+      expect(set).not.toHaveBeenCalled();
+
+      act(() => {
+        handlePresenceChange(presenceSnapshot({ user2: { uid: 'user2', lastSeen: Date.now() } }));
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledWith('mock-ref', expect.objectContaining({ uid: 'user1' }));
+      await act(async () => {});
+
+      set.mockClear();
+      act(() => {
+        handlePresenceChange(presenceSnapshot(null));
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+
+      unmount();
+    });
+
+    it('does not rewrite its entry from the revert of a write that is still pending', async () => {
+      let rejectWrite;
+      const props = createMockProps();
+      const { unmount } = renderHook(() => usePresence(props));
+      const presenceCall = onValue.mock.calls.find(([refArg]) => refArg === 'mock-ref');
+      const handlePresenceChange = presenceCall[1];
+      const emptySnapshot = { exists: () => false, val: () => null };
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await act(async () => {});
+
+      set.mockClear();
+      set.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectWrite = reject; }));
+      act(() => {
+        handlePresenceChange(emptySnapshot);
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        handlePresenceChange(emptySnapshot);
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        rejectWrite(new Error('permission_denied'));
+      });
+      act(() => {
+        handlePresenceChange(emptySnapshot);
+      });
+      expect(set).toHaveBeenCalledTimes(2);
+
+      consoleError.mockRestore();
+      unmount();
+    });
+
+    it('does not register presence disconnect cleanup until the board is ready', () => {
+      renderHook(() => usePresence(createMockProps({ enabled: false })));
+
+      expect(onDisconnect).not.toHaveBeenCalled();
     });
 
     it('removes the presence and card creation value listeners on unmount', () => {

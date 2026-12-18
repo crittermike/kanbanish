@@ -44,5 +44,6 @@ vi.mock('firebase/database', () => ({
   remove: vi.fn(() => Promise.resolve()),
   get: vi.fn(() => Promise.resolve({ val: () => null, exists: () => false })),
   onValue: vi.fn(() => () => {}),
-  off: vi.fn()
+  off: vi.fn(),
+  onDisconnect: vi.fn(() => ({ remove: vi.fn(() => Promise.resolve()) }))
 }));
