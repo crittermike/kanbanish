@@ -8,7 +8,7 @@ import ReactDOM from 'react-dom';
  * Rendered via portal so it is not clipped by parent overflow.
  */
 const EmojiAutocomplete = React.memo(
-  ({ suggestions = [], selectedIndex, onSelect, inputRef, loading, error, listboxId, getOptionId }) => {
+  ({ suggestions = [], selectedIndex, onSelect, inputRef, loading, error, listboxId, getOptionId, announcement }) => {
     const isOpen = Boolean(suggestions?.length || loading || error);
     const [, reposition] = useReducer(n => n + 1, 0);
 
@@ -24,11 +24,17 @@ const EmojiAutocomplete = React.memo(
       };
     }, [isOpen]);
 
-    if (!isOpen) return null;
+    // Live region for inputs whose role can't expose aria-expanded. It is
+    // always rendered (when used) so screen readers pick up changes to it.
+    const liveRegion = announcement === undefined ? null : (
+      <span className="visually-hidden" role="status" aria-live="polite">{announcement}</span>
+    );
+
+    if (!isOpen) return liveRegion;
 
     // Position the dropdown near the input element
     const rect = inputRef?.current?.getBoundingClientRect();
-    if (!rect) return null;
+    if (!rect) return liveRegion;
 
     const style = {
       top: rect.bottom + 4,
@@ -36,7 +42,7 @@ const EmojiAutocomplete = React.memo(
       minWidth: Math.min(rect.width, 260),
     };
 
-    return ReactDOM.createPortal(
+    const popup = ReactDOM.createPortal(
       <div
         id={suggestions.length ? listboxId : undefined}
         className="emoji-autocomplete"
@@ -74,6 +80,8 @@ const EmojiAutocomplete = React.memo(
       </div>,
       document.body
     );
+
+    return liveRegion ? <>{liveRegion}{popup}</> : popup;
   }
 );
 
