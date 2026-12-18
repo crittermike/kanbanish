@@ -149,7 +149,13 @@ const HealthCheckResults = () => {
                   )}
                 </span>
               )}
-              <div className="health-bar-dist" aria-label={`${question.label} vote distribution`}>
+              <div
+                className="health-bar-dist"
+                role="img"
+                aria-label={`${question.label} vote distribution: ${question.distribution
+                  .map((count, index) => `${index + 1}: ${count}`)
+                  .join(', ')}`}
+              >
                 {question.distribution.map((count, index) => (
                   <span
                     key={index}
