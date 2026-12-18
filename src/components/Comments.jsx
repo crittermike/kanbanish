@@ -71,6 +71,8 @@ const Comments = React.memo(({
   const [editingCommentId, setEditingCommentId] = useState(null);
   const [editedContent, setEditedContent] = useState('');
   const commentInputRef = useRef(null);
+  const editingCommentIdRef = useRef(editingCommentId);
+  editingCommentIdRef.current = editingCommentId;
 
   // Wrapper setter so the hook can call onCommentChange
   const setCommentValue = (val) => onCommentChange(val);
@@ -101,10 +103,21 @@ const Comments = React.memo(({
   };
 
   const saveComment = () => {
-    if (editedContent.trim()) {
-      onEditComment(editingCommentId, editedContent);
-      cancelEdit();
+    if (!editedContent.trim()) {
+      return;
     }
+    const commentId = editingCommentId;
+    const result = onEditComment(commentId, editedContent);
+    if (typeof result?.then !== 'function') {
+      cancelEdit();
+      return;
+    }
+    // Keep the editor and typed text open when the save fails (resolves false)
+    result.then(saved => {
+      if (saved !== false && editingCommentIdRef.current === commentId) {
+        cancelEdit();
+      }
+    }, () => {});
   };
 
   // Get appropriate disabled message for comments

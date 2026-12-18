@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import Comments from './Comments';
@@ -66,6 +66,33 @@ describe('Comments', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(props.onEditComment).toHaveBeenCalledWith('c1', 'Saved');
+    });
+
+    it.each([
+      ['resolves false', () => Promise.resolve(false)],
+      ['rejects', () => Promise.reject(new Error('denied'))]
+    ])('keeps the editor open with the typed text when the save %s', async (_label, outcome) => {
+      props.onEditComment.mockImplementation(outcome);
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'Unsaved edit' } });
+      pressEnter(input);
+      await act(async () => {});
+
+      expect(props.onEditComment).toHaveBeenCalledWith('c1', 'Unsaved edit');
+      expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('Unsaved edit');
+    });
+
+    it('closes the editor once an async save succeeds', async () => {
+      props.onEditComment.mockResolvedValue(true);
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'Saved later' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole('textbox', { name: 'Edit comment' })).not.toBeInTheDocument()
+      );
     });
 
     it('ignores whitespace-only text', () => {
