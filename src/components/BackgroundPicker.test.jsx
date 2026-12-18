@@ -85,7 +85,7 @@ describe('BackgroundPicker', () => {
       const apply = screen.getByRole('button', { name: 'Apply' });
       expect(apply).toBeDisabled();
 
-      fireEvent.change(screen.getByPlaceholderText('Paste image URL...'), { target: { value: '   ' } });
+      fireEvent.change(screen.getByRole('textbox', { name: 'Custom background image URL' }), { target: { value: '   ' } });
       expect(apply).toBeDisabled();
     });
 
