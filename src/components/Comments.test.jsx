@@ -95,6 +95,25 @@ describe('Comments', () => {
       );
     });
 
+    it('keeps a newer draft typed while an earlier save was pending', async () => {
+      let resolveFirst;
+      props.onEditComment
+        .mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve; }))
+        .mockImplementationOnce(() => Promise.resolve(false));
+      renderComments();
+      const input = openEditor();
+      fireEvent.change(input, { target: { value: 'First draft' } });
+      pressEnter(input);
+      fireEvent.change(input, { target: { value: 'Second draft' } });
+      pressEnter(input);
+      await act(async () => {
+        resolveFirst(true);
+      });
+
+      expect(props.onEditComment).toHaveBeenLastCalledWith('c1', 'Second draft');
+      expect(screen.getByRole('textbox', { name: 'Edit comment' })).toHaveValue('Second draft');
+    });
+
     it('ignores whitespace-only text', () => {
       renderComments();
       const input = openEditor();
