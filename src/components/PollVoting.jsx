@@ -23,11 +23,11 @@ const PollVoting = () => {
 
   const getRatingDescription = rating => {
     const descriptions = {
-      1: 'Not effective at all',
-      2: 'Slightly effective',
-      3: 'Moderately effective',
-      4: 'Very effective',
-      5: 'Extremely effective'
+      1: 'Not useful at all',
+      2: 'Slightly useful',
+      3: 'Moderately useful',
+      4: 'Very useful',
+      5: 'Extremely useful'
     };
     return descriptions[rating] || '';
   };
