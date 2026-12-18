@@ -132,16 +132,14 @@ describe('PollVoting Component', () => {
     expect(mockSubmitPollVote).toHaveBeenCalledWith(5);
   });
 
-  test('displays voting progress indicator', () => {
-    mockGetPollStats.mockReturnValue({
-      average: 3.5,
-      distribution: [1, 0, 2, 1, 1],
-      totalVotes: 5
-    });
+  const presentUsers = (...uids) => Object.fromEntries(uids.map(uid => [uid, { uid }]));
 
+  test('displays voting progress indicator', () => {
     useBoardContext.mockReturnValue({
       ...defaultMockContext,
-      activeUsers: 8
+      activeUsers: 8,
+      presenceData: presentUsers('u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8'),
+      pollVotes: { u1: 4, u2: 3, u3: 5, u4: 1, u5: 5 }
     });
 
     render(<PollVoting />);
@@ -151,19 +149,30 @@ describe('PollVoting Component', () => {
   });
 
   test('shows completion message when all participants have voted', () => {
-    mockGetPollStats.mockReturnValue({
-      average: 4.0,
-      distribution: [0, 1, 2, 2, 0],
-      totalVotes: 5
-    });
-
     useBoardContext.mockReturnValue({
       ...defaultMockContext,
-      activeUsers: 5
+      activeUsers: 5,
+      presenceData: presentUsers('u1', 'u2', 'u3', 'u4', 'u5'),
+      pollVotes: { u1: 4, u2: 3, u3: 5, u4: 2, u5: 4 }
     });
 
     render(<PollVoting />);
 
+    expect(screen.getByText('✓ All participants have voted! Ready to view results.')).toBeInTheDocument();
+  });
+
+  test('ignores answers from people who left the board', () => {
+    useBoardContext.mockReturnValue({
+      ...defaultMockContext,
+      activeUsers: 3,
+      presenceData: presentUsers('u1', 'u2', 'u3'),
+      pollVotes: { u1: 4, u2: 3, u3: 5, gone: 2 }
+    });
+
+    const { container } = render(<PollVoting />);
+
+    expect(screen.getByText('3 of 3 participants have voted (100%)')).toBeInTheDocument();
+    expect(container.querySelector('.progress-fill')).toHaveStyle({ width: '100%' });
     expect(screen.getByText('✓ All participants have voted! Ready to view results.')).toBeInTheDocument();
   });
 });

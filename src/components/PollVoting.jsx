@@ -4,7 +4,7 @@ import { useBoardContext } from '../context/BoardContext';
 import PollResults from './PollResults';
 
 const PollVoting = () => {
-  const { userPollVote, submitPollVote, getPollStats, activeUsers } = useBoardContext();
+  const { userPollVote, submitPollVote, activeUsers, pollVotes, presenceData } = useBoardContext();
   const [hoveredRating, setHoveredRating] = useState(0);
   const [showResults, setShowResults] = useState(false);
   const questionId = useId();
@@ -36,9 +36,11 @@ const PollVoting = () => {
     return hoveredRating || userPollVote || 0;
   };
 
-  const pollStats = getPollStats();
-  const votedCount = pollStats.totalVotes;
-  const progressPercentage = activeUsers > 0 ? Math.round((votedCount / activeUsers) * 100) : 0;
+  // Only answers from people on the board now, so the count never exceeds activeUsers
+  const votedCount = Object.keys(pollVotes || {}).filter(uid => presenceData?.[uid]).length;
+  const progressPercentage = activeUsers > 0
+    ? Math.min(100, Math.round((votedCount / activeUsers) * 100))
+    : 0;
 
   // Live results update as others answer
   if (showResults) {
