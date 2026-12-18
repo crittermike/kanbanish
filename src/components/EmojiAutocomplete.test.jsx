@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { beforeAll, describe, test, expect, vi } from 'vitest';
 import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
@@ -88,6 +88,68 @@ describe('EmojiAutocomplete', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Emoji search unavailable');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+  });
+
+  describe('repositioning', () => {
+    const makeMovableRef = () => {
+      let rect = { top: 10, bottom: 30, left: 20, width: 200 };
+      return {
+        ref: { current: { getBoundingClientRect: () => rect } },
+        move: next => { rect = next; }
+      };
+    };
+
+    test('follows the input when an ancestor scrolls or the window resizes', () => {
+      const { ref, move } = makeMovableRef();
+      render(
+        <EmojiAutocomplete suggestions={suggestions} selectedIndex={0} onSelect={vi.fn()} inputRef={ref} />
+      );
+      const popup = screen.getByTestId('emoji-autocomplete');
+      expect(popup).toHaveStyle({ top: '34px', left: '20px' });
+
+      move({ top: 100, bottom: 120, left: 50, width: 200 });
+      const column = document.createElement('div');
+      document.body.appendChild(column);
+      act(() => { fireEvent.scroll(column); });
+      expect(popup).toHaveStyle({ top: '124px', left: '50px' });
+      column.remove();
+
+      move({ top: 200, bottom: 220, left: 80, width: 200 });
+      act(() => { window.dispatchEvent(new Event('resize')); });
+      expect(popup).toHaveStyle({ top: '224px', left: '80px' });
+    });
+
+    test('adds listeners only while open and removes them on close and unmount', () => {
+      const addSpy = vi.spyOn(window, 'addEventListener');
+      const removeSpy = vi.spyOn(window, 'removeEventListener');
+      const ref = makeInputRef();
+      const tracked = spy => spy.mock.calls.filter(([type]) => type === 'scroll' || type === 'resize');
+
+      const { rerender, unmount } = render(
+        <EmojiAutocomplete suggestions={[]} selectedIndex={0} onSelect={vi.fn()} inputRef={ref} />
+      );
+      expect(tracked(addSpy)).toHaveLength(0);
+
+      rerender(<EmojiAutocomplete suggestions={suggestions} selectedIndex={0} onSelect={vi.fn()} inputRef={ref} />);
+      expect(tracked(addSpy)).toEqual([
+        ['scroll', expect.any(Function), true],
+        ['resize', expect.any(Function)]
+      ]);
+
+      rerender(<EmojiAutocomplete suggestions={[]} selectedIndex={0} onSelect={vi.fn()} inputRef={ref} />);
+      expect(tracked(removeSpy)).toEqual([
+        ['scroll', tracked(addSpy)[0][1], true],
+        ['resize', tracked(addSpy)[1][1]]
+      ]);
+
+      rerender(<EmojiAutocomplete suggestions={suggestions} selectedIndex={0} onSelect={vi.fn()} inputRef={ref} />);
+      unmount();
+      expect(tracked(removeSpy)).toHaveLength(4);
+      expect(tracked(addSpy)).toHaveLength(4);
+
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    });
   });
 });
 

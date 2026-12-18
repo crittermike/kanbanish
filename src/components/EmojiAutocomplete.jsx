@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useReducer } from 'react';
 import ReactDOM from 'react-dom';
 
 /**
@@ -9,7 +9,22 @@ import ReactDOM from 'react-dom';
  */
 const EmojiAutocomplete = React.memo(
   ({ suggestions = [], selectedIndex, onSelect, inputRef, loading, error, listboxId, getOptionId }) => {
-    if (!suggestions?.length && !loading && !error) return null;
+    const isOpen = Boolean(suggestions?.length || loading || error);
+    const [, reposition] = useReducer(n => n + 1, 0);
+
+    // The popup is position: fixed, so follow the input when any ancestor
+    // scrolls or the window resizes while it is open.
+    useEffect(() => {
+      if (!isOpen) return undefined;
+      window.addEventListener('scroll', reposition, true);
+      window.addEventListener('resize', reposition);
+      return () => {
+        window.removeEventListener('scroll', reposition, true);
+        window.removeEventListener('resize', reposition);
+      };
+    }, [isOpen]);
+
+    if (!isOpen) return null;
 
     // Position the dropdown near the input element
     const rect = inputRef?.current?.getBoundingClientRect();
