@@ -65,6 +65,7 @@ const CardEditor = ({
         onChange={onChangeHandler}
         onKeyDown={onKeyDown}
         className="card-edit-textarea"
+        aria-label="Edit card content"
         autoFocus
       />
       <EmojiAutocomplete

@@ -572,6 +572,7 @@ const CardDetailModal = ({
                     aria-busy={isSavingContent}
                     autoFocus
                     placeholder="Enter card content..."
+                    aria-label="Card content"
                   />
                   <div className="card-detail-edit-actions">
                     <button className="btn danger-btn" onClick={e => deleteCard(e, { onConfirm: onClose })}>Delete</button>
@@ -627,6 +628,7 @@ const CardDetailModal = ({
               <textarea
                 className="card-detail-description-input"
                 placeholder="Add a more detailed description..."
+                aria-label="Description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 onBlur={handleDescriptionSave}
@@ -657,6 +659,7 @@ const CardDetailModal = ({
                     type="text"
                     className="card-detail-comment-input"
                     placeholder="Write a comment..."
+                    aria-label="Add a comment"
                     value={newComment}
                     onChange={(e) => setNewComment(e.target.value)}
                     onClick={e => e.stopPropagation()}
