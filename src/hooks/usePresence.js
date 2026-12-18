@@ -41,8 +41,18 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       let latestPresence = null;
       const serverNow = () => Date.now() + serverTimeOffset;
       let pendingWrites = 0;
+      // Presence is written only once the server has armed this connection's
+      // onDisconnect removal, so a drop right after a write can't leave the
+      // entry behind. Each (re)connect gets a new generation so a late answer
+      // from an earlier connection's registration is ignored.
+      let disconnectArmed = false;
+      let connectionGeneration = 0;
+      let unmounted = false;
 
       const writePresence = () => {
+        if (!disconnectArmed) {
+          return;
+        }
         pendingWrites++;
         Promise.resolve(set(presenceRef, {
           lastSeen: serverNow(),
@@ -85,9 +95,6 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
         setPresenceData(activePresence);
       };
 
-      // Set this user as active
-      writePresence();
-
       // Listen to all active users
       const handlePresenceChange = snapshot => {
         latestPresence = snapshot.exists() ? snapshot.val() : null;
@@ -123,13 +130,28 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       // runs an onDisconnect op only once, so re-arm it on every (re)connect.
       const connectedRef = ref(database, '.info/connected');
       const handleConnected = snapshot => {
+        connectionGeneration++;
+        disconnectArmed = false;
         if (snapshot.val() !== true) {
           return;
         }
-        onDisconnect(presenceRef).remove().catch(error => {
-          console.error('Error registering presence disconnect cleanup:', error);
-        });
-        writePresence();
+        const generation = connectionGeneration;
+        const armed = () => !unmounted && generation === connectionGeneration;
+        Promise.resolve(onDisconnect(presenceRef).remove())
+          .then(() => {
+            if (armed()) {
+              disconnectArmed = true;
+              writePresence();
+            }
+          }, error => {
+            // Still show this user as present; the entry then ages out of the
+            // 30 s window if the client drops instead of being removed
+            console.error('Error registering presence disconnect cleanup:', error);
+            if (armed()) {
+              disconnectArmed = true;
+              writePresence();
+            }
+          });
       };
 
       onValue(connectedRef, handleConnected);
@@ -139,6 +161,8 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
 
       // Clean up when user leaves
       return () => {
+        unmounted = true;
+        disconnectArmed = false;
         off(presenceCountRef, 'value', handlePresenceChange);
         off(serverTimeOffsetRef, 'value', handleServerTimeOffset);
         off(connectedRef, 'value', handleConnected);

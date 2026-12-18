@@ -157,6 +157,11 @@ describe('BoardProvider board listener', () => {
 
       expect(contextValue.boardStatus).toBe('ready');
       expect(screen.getByTestId('board-title')).toHaveTextContent('Sprint 12');
+      expect(presenceWrites()).toEqual([]);
+
+      await act(async () => {
+        listeners['.info/connected']({ val: () => true });
+      });
       expect(presenceWrites()).toHaveLength(1);
     });
 
