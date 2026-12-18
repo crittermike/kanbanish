@@ -83,6 +83,7 @@ const CardTagPicker = React.memo(({
         type="text"
         className="tag-picker-input"
         placeholder="Add a tag..."
+        aria-label="Add a tag"
         value={inputValue}
         onChange={(e) => setInputValue(e.target.value.slice(0, 20))}
         onKeyDown={handleKeyDown}

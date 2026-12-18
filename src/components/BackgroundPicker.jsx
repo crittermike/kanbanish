@@ -96,6 +96,7 @@ const BackgroundPicker = ({
               type="url"
               className="bg-picker-custom-input"
               placeholder="Paste image URL..."
+              aria-label="Custom background image URL"
               value={customUrl}
               onChange={(e) => setCustomUrl(e.target.value)}
               onKeyDown={handleCustomUrlKeyDown}

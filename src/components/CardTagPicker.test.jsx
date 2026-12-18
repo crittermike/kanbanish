@@ -18,7 +18,7 @@ const renderPicker = (props = {}) => {
       {...props}
     />
   );
-  return { ...handlers, input: screen.getByPlaceholderText('Add a tag...') };
+  return { ...handlers, input: screen.getByRole('textbox', { name: 'Add a tag' }) };
 };
 
 describe('CardTagPicker', () => {
