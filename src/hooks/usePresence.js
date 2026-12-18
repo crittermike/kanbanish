@@ -77,12 +77,6 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
         setPresenceData(activePresence);
       };
 
-      // Let the server remove the entry if this client disconnects without
-      // running the cleanup below (tab closed, crash, network lost)
-      onDisconnect(presenceRef).remove().catch(error => {
-        console.error('Error registering presence disconnect cleanup:', error);
-      });
-
       // Set this user as active
       writePresence();
 
@@ -109,6 +103,22 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
 
       onValue(serverTimeOffsetRef, handleServerTimeOffset);
 
+      // Let the server remove the entry if this client disconnects without
+      // running the cleanup below (tab closed, crash, network lost). The server
+      // runs an onDisconnect op only once, so re-arm it on every (re)connect.
+      const connectedRef = ref(database, '.info/connected');
+      const handleConnected = snapshot => {
+        if (snapshot.val() !== true) {
+          return;
+        }
+        onDisconnect(presenceRef).remove().catch(error => {
+          console.error('Error registering presence disconnect cleanup:', error);
+        });
+        writePresence();
+      };
+
+      onValue(connectedRef, handleConnected);
+
       // Update presence every 10 seconds while user is active
       const presenceInterval = setInterval(writePresence, 10000);
 
@@ -116,6 +126,7 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       return () => {
         off(presenceCountRef, 'value', handlePresenceChange);
         off(serverTimeOffsetRef, 'value', handleServerTimeOffset);
+        off(connectedRef, 'value', handleConnected);
         clearInterval(presenceInterval);
         // Remove user from presence when they leave
         remove(presenceRef);

@@ -249,7 +249,7 @@ boards/{boardId}/
     workflowPhase: string
     resultsViewIndex: number
     flowStartedAt: timestamp     (when the current run started)
-  presence/{userId}/             (removed on unmount, and by the server via onDisconnect when the client drops)
+  presence/{userId}/             (removed on unmount, and by the server via onDisconnect when the client drops; re-armed on every .info/connected reconnect)
     lastSeen: timestamp (server-aligned: local time + `.info/serverTimeOffset`, checked against a 30 s window in the same time base)
     uid: string
   cardCreationActivity/{userId}/
