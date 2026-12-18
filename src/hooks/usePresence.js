@@ -77,6 +77,12 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
         setPresenceData(activePresence);
       };
 
+      // Let the server remove the entry if this client disconnects without
+      // running the cleanup below (tab closed, crash, network lost)
+      onDisconnect(presenceRef).remove().catch(error => {
+        console.error('Error registering presence disconnect cleanup:', error);
+      });
+
       // Set this user as active
       writePresence();
 

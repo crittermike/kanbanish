@@ -50,6 +50,7 @@ describe('usePresence', () => {
     it('should register server-side removal on disconnect', () => {
       mockProps = createMockProps();
       const { result } = renderHook(() => usePresence(mockProps));
+      onDisconnect.mockClear();
 
       act(() => {
         result.current.startCardCreation('column-456');
@@ -266,6 +267,30 @@ describe('usePresence', () => {
       expect(remove).toHaveBeenCalled();
       // Should call off to unsubscribe from Firebase listeners
       expect(off).toHaveBeenCalled();
+    });
+
+    it('registers server-side removal of the presence entry on disconnect', () => {
+      const presenceRef = { path: 'presence' };
+      ref.mockImplementation((_db, path) => (
+        path === 'boards/board-123/presence/user1' ? presenceRef : 'mock-ref'
+      ));
+
+      try {
+        renderHook(() => usePresence(createMockProps()));
+
+        const call = onDisconnect.mock.calls.findIndex(([refArg]) => refArg === presenceRef);
+        expect(call).not.toBe(-1);
+        expect(onDisconnect.mock.results[call].value.remove).toHaveBeenCalled();
+        expect(set).toHaveBeenCalledWith(presenceRef, expect.objectContaining({ uid: 'user1' }));
+      } finally {
+        ref.mockImplementation((_db, path) => (path === '.info/serverTimeOffset' ? 'offset-ref' : 'mock-ref'));
+      }
+    });
+
+    it('does not register presence disconnect cleanup until the board is ready', () => {
+      renderHook(() => usePresence(createMockProps({ enabled: false })));
+
+      expect(onDisconnect).not.toHaveBeenCalled();
     });
 
     it('removes the presence and card creation value listeners on unmount', () => {
