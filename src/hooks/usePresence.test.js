@@ -478,7 +478,7 @@ describe('usePresence', () => {
     it('unsubscribes from the server time offset on unmount', () => {
       const { unmount } = renderWithCallbacks();
       unmount();
-      expect(off).toHaveBeenCalledWith('offset-ref', expect.any(Function));
+      expect(off).toHaveBeenCalledWith('offset-ref', 'value', expect.any(Function));
     });
   });
 });

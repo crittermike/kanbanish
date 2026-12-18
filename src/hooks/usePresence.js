@@ -109,7 +109,7 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       // Clean up when user leaves
       return () => {
         off(presenceCountRef, handlePresenceChange);
-        off(serverTimeOffsetRef, handleServerTimeOffset);
+        off(serverTimeOffsetRef, 'value', handleServerTimeOffset);
         clearInterval(presenceInterval);
         // Remove user from presence when they leave
         remove(presenceRef);
