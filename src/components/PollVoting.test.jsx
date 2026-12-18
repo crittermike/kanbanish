@@ -46,7 +46,7 @@ describe('PollVoting Component', () => {
     const group = screen.getByRole('group', { name: 'How useful was this?' });
     const starButtons = within(group).getAllByRole('button');
     expect(starButtons).toHaveLength(5);
-    expect(starButtons[2]).toHaveAccessibleName('3 out of 5: Moderately effective');
+    expect(starButtons[2]).toHaveAccessibleName('3 out of 5: Moderately useful');
     starButtons.forEach(button => expect(button).toHaveAttribute('aria-pressed', 'false'));
   });
 
@@ -85,7 +85,7 @@ describe('PollVoting Component', () => {
     fireEvent.mouseEnter(getStar(5));
 
     expect(screen.getByText('5/5')).toBeInTheDocument();
-    expect(screen.getByText('Extremely effective')).toBeInTheDocument();
+    expect(screen.getByText('Extremely useful')).toBeInTheDocument();
   });
 
   test('displays submitted vote status', () => {
@@ -104,19 +104,19 @@ describe('PollVoting Component', () => {
     render(<PollVoting />);
 
     fireEvent.mouseEnter(getStar(1));
-    expect(screen.getByText('Not effective at all')).toBeInTheDocument();
+    expect(screen.getByText('Not useful at all')).toBeInTheDocument();
 
     fireEvent.mouseEnter(getStar(2));
-    expect(screen.getByText('Slightly effective')).toBeInTheDocument();
+    expect(screen.getByText('Slightly useful')).toBeInTheDocument();
 
     fireEvent.mouseEnter(getStar(3));
-    expect(screen.getByText('Moderately effective')).toBeInTheDocument();
+    expect(screen.getByText('Moderately useful')).toBeInTheDocument();
 
     fireEvent.mouseEnter(getStar(4));
-    expect(screen.getByText('Very effective')).toBeInTheDocument();
+    expect(screen.getByText('Very useful')).toBeInTheDocument();
 
     fireEvent.mouseEnter(getStar(5));
-    expect(screen.getByText('Extremely effective')).toBeInTheDocument();
+    expect(screen.getByText('Extremely useful')).toBeInTheDocument();
   });
 
   test('allows changing vote', () => {
