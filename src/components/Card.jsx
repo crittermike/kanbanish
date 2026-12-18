@@ -60,6 +60,7 @@ const CardEditor = ({
     <div className="card-edit" onClick={e => e.stopPropagation()}>
       <textarea
         ref={textareaRef}
+        {...emojiAC.inputAriaProps}
         value={editedContent}
         onChange={onChangeHandler}
         onKeyDown={onKeyDown}
@@ -73,6 +74,8 @@ const CardEditor = ({
         selectedIndex={emojiAC.selectedIndex}
         onSelect={emojiAC.onSelect}
         inputRef={textareaRef}
+        listboxId={emojiAC.listboxId}
+        getOptionId={emojiAC.getOptionId}
       />
       <div className="card-edit-actions">
         <button className="btn danger-btn" onClick={deleteCard}>Delete</button>
