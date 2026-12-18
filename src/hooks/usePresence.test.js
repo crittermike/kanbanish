@@ -322,6 +322,34 @@ describe('usePresence', () => {
       }
     });
 
+    it('rewrites its own entry when another tab with the same uid removes it', () => {
+      const props = createMockProps();
+      const { unmount } = renderHook(() => usePresence(props));
+      const presenceCall = onValue.mock.calls.find(([refArg]) => refArg === 'mock-ref');
+      const handlePresenceChange = presenceCall[1];
+      const presenceSnapshot = value => ({ exists: () => value !== null, val: () => value });
+
+      set.mockClear();
+      act(() => {
+        handlePresenceChange(presenceSnapshot({ user1: { uid: 'user1', lastSeen: Date.now() } }));
+      });
+      expect(set).not.toHaveBeenCalled();
+
+      act(() => {
+        handlePresenceChange(presenceSnapshot({ user2: { uid: 'user2', lastSeen: Date.now() } }));
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenCalledWith('mock-ref', expect.objectContaining({ uid: 'user1' }));
+
+      set.mockClear();
+      act(() => {
+        handlePresenceChange(presenceSnapshot(null));
+      });
+      expect(set).toHaveBeenCalledTimes(1);
+
+      unmount();
+    });
+
     it('does not register presence disconnect cleanup until the board is ready', () => {
       renderHook(() => usePresence(createMockProps({ enabled: false })));
 

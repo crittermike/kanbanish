@@ -83,6 +83,11 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       // Listen to all active users
       const handlePresenceChange = snapshot => {
         latestPresence = snapshot.exists() ? snapshot.val() : null;
+        // Tabs share one uid, so another tab closing or leaving removes this
+        // tab's entry too; put it back right away instead of at the next heartbeat.
+        if (!latestPresence?.[user.uid]) {
+          writePresence();
+        }
         applyPresence();
       };
 
