@@ -156,13 +156,14 @@ describe('EmojiAutocomplete', () => {
 describe('EmojiAutocomplete with useEmojiAutocomplete', () => {
   beforeAll(() => loadEmojiSearch());
 
-  const Harness = () => {
+  const Harness = ({ multiline = false }) => {
     const [value, setValue] = useState('');
     const ref = useRef(null);
-    const emojiAC = useEmojiAutocomplete(value, setValue, ref);
+    const emojiAC = useEmojiAutocomplete(value, setValue, ref, { multiline });
+    const Field = multiline ? 'textarea' : 'input';
     return (
       <>
-        <textarea
+        <Field
           ref={ref}
           {...emojiAC.inputAriaProps}
           aria-label="Text"
@@ -180,14 +181,15 @@ describe('EmojiAutocomplete with useEmojiAutocomplete', () => {
           inputRef={ref}
           listboxId={emojiAC.listboxId}
           getOptionId={emojiAC.getOptionId}
+          announcement={emojiAC.announcement}
         />
       </>
     );
   };
 
-  test('links the input to the listbox and moves aria-activedescendant with the arrow keys', async () => {
+  test('makes a single-line input a combobox that controls the listbox and moves aria-activedescendant', async () => {
     render(<Harness />);
-    const input = screen.getByRole('textbox', { name: 'Text' });
+    const input = screen.getByRole('combobox', { name: 'Text' });
     expect(input).toHaveAttribute('aria-autocomplete', 'list');
     expect(input).toHaveAttribute('aria-expanded', 'false');
     expect(input).not.toHaveAttribute('aria-activedescendant');
@@ -216,12 +218,35 @@ describe('EmojiAutocomplete with useEmojiAutocomplete', () => {
 
   test('gives each autocomplete its own listbox id', async () => {
     render(<><Harness /><Harness /></>);
-    const [a, b] = screen.getAllByRole('textbox', { name: 'Text' });
+    const [a, b] = screen.getAllByRole('combobox', { name: 'Text' });
     fireEvent.change(a, { target: { value: ':sm' } });
     fireEvent.change(b, { target: { value: ':sm' } });
     const listboxes = await screen.findAllByRole('listbox');
     expect(listboxes).toHaveLength(2);
     expect(listboxes[0].id).not.toBe(listboxes[1].id);
     expect(a.getAttribute('aria-controls')).not.toBe(b.getAttribute('aria-controls'));
+  });
+
+  test('keeps a textarea a textbox without aria-expanded and announces the suggestion count', async () => {
+    render(<Harness multiline />);
+    const input = screen.getByRole('textbox', { name: 'Text' });
+    const status = screen.getByRole('status');
+    expect(input).toHaveAttribute('aria-autocomplete', 'list');
+    expect(input).not.toHaveAttribute('aria-expanded');
+    expect(status).toHaveTextContent('');
+
+    fireEvent.change(input, { target: { value: ':sm' } });
+
+    const listbox = await screen.findByRole('listbox', { name: 'Emoji suggestions' });
+    const options = screen.getAllByRole('option');
+    expect(input).not.toHaveAttribute('aria-expanded');
+    expect(input).toHaveAttribute('aria-controls', listbox.id);
+    expect(input).toHaveAttribute('aria-activedescendant', options[0].id);
+    expect(status).toHaveTextContent(`${options.length} emoji suggestions available`);
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).not.toHaveAttribute('aria-controls');
+    expect(status).toHaveTextContent('');
   });
 });

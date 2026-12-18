@@ -187,7 +187,7 @@ describe('Comments', () => {
   });
 
   describe('adding', () => {
-    const addInput = () => screen.getByRole('textbox', { name: 'Add a comment' });
+    const addInput = () => screen.getByRole('combobox', { name: 'Add a comment' });
 
     it('adds a comment on Enter with non-empty text', () => {
       renderComments({ newComment: 'New one' });
@@ -216,7 +216,7 @@ describe('Comments', () => {
     it('hides the add form when frozen', () => {
       renderComments({ interactionsDisabled: true, disabledReason: 'frozen' });
 
-      expect(screen.queryByRole('textbox', { name: 'Add a comment' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('combobox', { name: 'Add a comment' })).not.toBeInTheDocument();
     });
   });
 
