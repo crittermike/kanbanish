@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import { ref, set, remove, onValue, off, onDisconnect } from 'firebase/database';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { usePresence } from './usePresence';
 
 vi.mock('../utils/firebase', () => ({
@@ -22,6 +22,14 @@ vi.mock('firebase/database', () => ({
   off: vi.fn(),
   onDisconnect: vi.fn(() => ({ remove: vi.fn(() => Promise.resolve()) }))
 }));
+
+// Fire `.info/connected` = true and let the onDisconnect registration resolve
+const connect = async () => {
+  const connectedCall = onValue.mock.calls.findLast(([refArg]) => refArg === 'connected-ref');
+  await act(async () => {
+    connectedCall[1]({ val: () => true });
+  });
+};
 
 const createMockProps = (overrides = {}) => ({
   boardId: 'board-123',
@@ -276,7 +284,7 @@ describe('usePresence', () => {
       expect(off).toHaveBeenCalled();
     });
 
-    it('re-registers server-side removal of the presence entry on every (re)connect', () => {
+    it('re-registers server-side removal of the presence entry on every (re)connect', async () => {
       const presenceRef = { path: 'presence' };
       ref.mockImplementation((_db, path) => (
         path === 'boards/board-123/presence/user1' ? presenceRef : mockRefFor(path)
@@ -304,7 +312,7 @@ describe('usePresence', () => {
         expect(presenceRegistrations()).toHaveLength(1);
 
         set.mockClear();
-        act(() => {
+        await act(async () => {
           handleConnected({ val: () => true });
         });
         const registrations = presenceRegistrations();
@@ -325,7 +333,7 @@ describe('usePresence', () => {
     it('rewrites its own entry when another tab with the same uid removes it', async () => {
       const props = createMockProps();
       const { unmount } = renderHook(() => usePresence(props));
-      await act(async () => {});
+      await connect();
       const presenceCall = onValue.mock.calls.find(([refArg]) => refArg === 'mock-ref');
       const handlePresenceChange = presenceCall[1];
       const presenceSnapshot = value => ({ exists: () => value !== null, val: () => value });
@@ -360,7 +368,7 @@ describe('usePresence', () => {
       const handlePresenceChange = presenceCall[1];
       const emptySnapshot = { exists: () => false, val: () => null };
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      await act(async () => {});
+      await connect();
 
       set.mockClear();
       set.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectWrite = reject; }));
@@ -384,6 +392,95 @@ describe('usePresence', () => {
 
       consoleError.mockRestore();
       unmount();
+    });
+
+    describe('waiting for the disconnect removal to be registered', () => {
+      const deferredRegistration = () => {
+        const registration = {};
+        const promise = new Promise((resolve, reject) => {
+          registration.resolve = resolve;
+          registration.reject = reject;
+        });
+        onDisconnect.mockImplementation(() => ({ remove: vi.fn(() => promise) }));
+        return registration;
+      };
+      const handleConnected = () => onValue.mock.calls.find(([refArg]) => refArg === 'connected-ref')[1];
+
+      afterEach(() => {
+        onDisconnect.mockImplementation(() => ({ remove: vi.fn(() => Promise.resolve()) }));
+      });
+
+      it('writes presence only after the registration resolves', async () => {
+        vi.useFakeTimers();
+        try {
+          const registration = deferredRegistration();
+          const props = createMockProps();
+          const { unmount } = renderHook(() => usePresence(props));
+
+          act(() => {
+            handleConnected()({ val: () => true });
+            vi.advanceTimersByTime(10000);
+            onValue.mock.calls.find(([refArg]) => refArg === 'mock-ref')[1]({ exists: () => false, val: () => null });
+          });
+          expect(onDisconnect).toHaveBeenCalled();
+          expect(set).not.toHaveBeenCalled();
+
+          await act(async () => {
+            registration.resolve();
+          });
+          expect(set).toHaveBeenCalledTimes(1);
+          expect(set).toHaveBeenCalledWith('mock-ref', expect.objectContaining({ uid: 'user1' }));
+
+          unmount();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('logs a failed registration and still writes presence', async () => {
+        const registration = deferredRegistration();
+        const props = createMockProps();
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { unmount } = renderHook(() => usePresence(props));
+
+        act(() => {
+          handleConnected()({ val: () => true });
+        });
+        await act(async () => {
+          registration.reject(new Error('permission_denied'));
+        });
+
+        expect(consoleError).toHaveBeenCalledWith('Error registering presence disconnect cleanup:', expect.any(Error));
+        expect(set).toHaveBeenCalledTimes(1);
+
+        consoleError.mockRestore();
+        unmount();
+      });
+
+      it('ignores a registration that resolves after the connection dropped', async () => {
+        vi.useFakeTimers();
+        try {
+          const registration = deferredRegistration();
+          const props = createMockProps();
+          const { unmount } = renderHook(() => usePresence(props));
+
+          act(() => {
+            handleConnected()({ val: () => true });
+            handleConnected()({ val: () => false });
+          });
+          await act(async () => {
+            registration.resolve();
+          });
+          act(() => {
+            vi.advanceTimersByTime(10000);
+          });
+          expect(set).not.toHaveBeenCalled();
+
+          unmount();
+        } finally {
+          vi.useRealTimers();
+        }
+      });
     });
 
     it('does not register presence disconnect cleanup until the board is ready', () => {
@@ -533,11 +630,12 @@ describe('usePresence', () => {
     const presenceSnapshot = data => ({ exists: () => true, val: () => data });
     const offsetSnapshot = value => ({ val: () => value });
 
-    it('writes lastSeen in server-aligned time when the local clock is behind', () => {
+    it('writes lastSeen in server-aligned time when the local clock is behind', async () => {
       vi.useFakeTimers();
       try {
         vi.setSystemTime(1_000_000);
         const { callbacks } = renderWithCallbacks();
+        await connect();
         set.mockClear();
 
         // Local clock is 2 minutes behind the server
