@@ -208,7 +208,7 @@ describe('ColumnsContainer', () => {
     });
 
     test('moves a column through moveColumn', () => {
-      mockMoveColumn.mockResolvedValue(undefined);
+      mockMoveColumn.mockResolvedValue({ previous: {}, next: {} });
       render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
 
       fireEvent.click(screen.getByText('move-right-a_col1'));
@@ -229,7 +229,10 @@ describe('ColumnsContainer', () => {
 
     test('announces the position from the order the move wrote, in a polite live region', async () => {
       // The server had a fourth column the client hadn't seen yet
-      mockMoveColumn.mockResolvedValue({ b_col2: 0, a_col1: 1, c_col3: 2, d_col4: 3 });
+      mockMoveColumn.mockResolvedValue({
+        previous: { a_col1: 0, b_col2: 1, c_col3: 2, d_col4: 3 },
+        next: { b_col2: 0, a_col1: 1, c_col3: 2, d_col4: 3 }
+      });
       render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
       const region = screen.getByTestId('move-announcement');
 
@@ -242,7 +245,10 @@ describe('ColumnsContainer', () => {
 
     test('announces an untitled column as "Column" and nothing when the move fails', async () => {
       const columns = { ...mockColumns, a_col1: { ...mockColumns.a_col1, title: '' } };
-      mockMoveColumn.mockRejectedValueOnce(new Error('nope')).mockResolvedValueOnce({ b_col2: 0, a_col1: 1, c_col3: 2 });
+      mockMoveColumn.mockRejectedValueOnce(new Error('nope')).mockResolvedValueOnce({
+        previous: { a_col1: 0, b_col2: 1, c_col3: 2 },
+        next: { b_col2: 0, a_col1: 1, c_col3: 2 }
+      });
       render(<ColumnsContainer columns={columns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
       const region = screen.getByTestId('move-announcement');
 
@@ -254,12 +260,13 @@ describe('ColumnsContainer', () => {
       await waitFor(() => expect(region).toHaveTextContent('Column moved to position 2 of 3'));
     });
 
-    test('records a Column moved action whose undo and redo write the full columnOrder map', async () => {
+    test('records a Column moved action whose undo and redo write the full columnOrder maps from the move', async () => {
       const recordAction = vi.fn();
       const columns = { ...mockColumns, x_new: { title: 'Added', order: 3, cards: {}, groups: {} } };
-      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      // The client still shows the order before someone else's move; undo must use the server's previous order
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction, columnOrder: { c_col3: 0, a_col1: 1, b_col2: 2, x_new: 3 } });
       const movedOrder = { b_col2: 0, a_col1: 1, c_col3: 2, x_new: 3 };
-      mockMoveColumn.mockResolvedValue(movedOrder);
+      mockMoveColumn.mockResolvedValue({ previous: { a_col1: 0, b_col2: 1, c_col3: 2, x_new: 3 }, next: movedOrder });
       render(<ColumnsContainer columns={columns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
 
       fireEvent.click(screen.getByText('move-right-a_col1'));

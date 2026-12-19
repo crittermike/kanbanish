@@ -534,7 +534,10 @@ describe('moveColumn', () => {
   it('writes the complete ordering as one columnOrder value inside the board, never into column nodes', async () => {
     const columns = serverBoard.columns;
 
-    await expect(moveColumn('board-1', 'a_1', 'right')).resolves.toEqual({ b_2: 0, a_1: 1, c_3: 2 });
+    await expect(moveColumn('board-1', 'a_1', 'right')).resolves.toEqual({
+      previous: { a_1: 0, b_2: 1, c_3: 2 },
+      next: { b_2: 0, a_1: 1, c_3: 2 }
+    });
 
     expect(runTransaction).toHaveBeenCalledTimes(1);
     expect(runTransaction.mock.calls[0][0]).toBe('boards/board-1');
@@ -553,12 +556,15 @@ describe('moveColumn', () => {
     expect(serverBoard.columnOrder).toEqual({ c_3: 0, a_1: 1 });
   });
 
-  it('keeps a move someone else made on the server', async () => {
+  it('keeps a move someone else made on the server, also in the previous order it resolves with', async () => {
     serverBoard.columnOrder = { c_3: 0, a_1: 1, b_2: 2 };
 
-    await moveColumn('board-1', 'a_1', 'right');
+    const { previous, next } = await moveColumn('board-1', 'a_1', 'right');
 
     expect(serverBoard.columnOrder).toEqual({ c_3: 0, b_2: 1, a_1: 2 });
+    expect(next).toEqual({ c_3: 0, b_2: 1, a_1: 2 });
+    // Undo writes this map, so it must not revert the other move to the client's stale order
+    expect(previous).toEqual({ c_3: 0, a_1: 1, b_2: 2 });
   });
 
   it('rejects without writing when the column was deleted', async () => {
