@@ -78,7 +78,7 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
 
   return (
     <div className="board-container">
-      <span className="visually-hidden" aria-live="polite" aria-atomic="true" data-testid="move-announcement">{moveAnnouncement}</span>
+      <span className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="move-announcement">{moveAnnouncement}</span>
       <div id="board" className="board">
         {/* Render columns in sorted order */}
         {sortedColumns.map(([columnId, columnData], index) => (

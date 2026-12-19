@@ -131,7 +131,7 @@ test.describe('Board', () => {
     await expect(groupHeader.locator('.vote-count')).toHaveText('1');
     await expect(currentStep).toHaveAccessibleName('Vote, 0 votes left');
     await ungroupedCard.getByRole('button', { name: 'Upvote', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText('reached your vote limit');
+    await expect(page.locator('#notification')).toContainText('reached your vote limit');
     await expect(ungroupedCard.locator('.vote-count')).toHaveText('0');
     await expect(remoteStep).toHaveAccessibleName('Vote, 1 vote left');
 

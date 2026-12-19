@@ -235,9 +235,8 @@ describe('ColumnsContainer', () => {
       fireEvent.click(screen.getByText('move-right-a_col1'));
 
       await waitFor(() => expect(region).toHaveTextContent('To Do moved to position 2 of 4'));
+      expect(region).toHaveAttribute('role', 'status');
       expect(region).toHaveAttribute('aria-live', 'polite');
-      // Not role="status", so it doesn't compete with toast status messages
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
 
     test('announces an untitled column as "Column" and nothing when the move fails', async () => {
