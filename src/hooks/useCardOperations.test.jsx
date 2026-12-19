@@ -953,6 +953,24 @@ describe('useCardOperations', () => {
       expect(result.current.newComment).toBe('');
     });
 
+    it('writes two comments added in the same millisecond to different paths', async () => {
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
+      const { result } = renderHook(() => useCardOperations(mockProps));
+
+      for (const text of ['First comment', 'Second comment']) {
+        act(() => {
+          result.current.setNewComment(text);
+        });
+        await act(async () => {
+          await result.current.addComment();
+        });
+      }
+
+      nowSpy.mockRestore();
+      expect(Object.keys(serverCard.comments)).toHaveLength(2);
+      expect(Object.values(serverCard.comments).map(c => c.content).sort()).toEqual(['First comment', 'Second comment']);
+    });
+
     it('records an undoable add that removes the new comment', async () => {
       const recordAction = vi.fn();
       const { result } = renderHook(() => useCardOperations({ ...mockProps, recordAction }));
@@ -1044,10 +1062,12 @@ describe('useCardOperations', () => {
       });
       const { result } = renderHook(() => useCardOperations(props));
 
+      let saved;
       await act(async () => {
-        await result.current.editComment('comment1', 'Updated comment');
+        saved = await result.current.editComment('comment1', 'Updated comment');
       });
 
+      expect(saved).toBe(true);
       expect(runTransaction).toHaveBeenCalled();
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
@@ -1464,10 +1484,12 @@ describe('useCardOperations', () => {
         runTransaction.mockRejectedValueOnce(new Error('denied'));
         const { result } = renderHook(() => useCardOperations(commentProps(recordAction)));
 
+        let saved;
         await act(async () => {
-          await result.current.editComment('c1', 'New comment');
+          saved = await result.current.editComment('c1', 'New comment');
         });
 
+        expect(saved).toBe(false);
         expect(mockShowNotification).toHaveBeenCalledWith('Error updating comment');
         expect(recordAction).not.toHaveBeenCalled();
       });

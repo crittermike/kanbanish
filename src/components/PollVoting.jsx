@@ -4,7 +4,7 @@ import { useBoardContext } from '../context/BoardContext';
 import PollResults from './PollResults';
 
 const PollVoting = () => {
-  const { userPollVote, submitPollVote, getPollStats, activeUsers } = useBoardContext();
+  const { userPollVote, submitPollVote, activeUsers, pollVotes, presenceData } = useBoardContext();
   const [hoveredRating, setHoveredRating] = useState(0);
   const [showResults, setShowResults] = useState(false);
   const questionId = useId();
@@ -23,11 +23,11 @@ const PollVoting = () => {
 
   const getRatingDescription = rating => {
     const descriptions = {
-      1: 'Not effective at all',
-      2: 'Slightly effective',
-      3: 'Moderately effective',
-      4: 'Very effective',
-      5: 'Extremely effective'
+      1: 'Not useful at all',
+      2: 'Slightly useful',
+      3: 'Moderately useful',
+      4: 'Very useful',
+      5: 'Extremely useful'
     };
     return descriptions[rating] || '';
   };
@@ -36,9 +36,13 @@ const PollVoting = () => {
     return hoveredRating || userPollVote || 0;
   };
 
-  const pollStats = getPollStats();
-  const votedCount = pollStats.totalVotes;
-  const progressPercentage = activeUsers > 0 ? Math.round((votedCount / activeUsers) * 100) : 0;
+  // Only answers from people on the board now, so the count never exceeds activeUsers
+  const votedCount = Object.keys(pollVotes || {}).filter(uid => presenceData?.[uid]).length;
+  const allVoted = activeUsers > 0 && votedCount >= activeUsers;
+  // Below 99 while anyone hasn't answered, so rounding (e.g. 199 of 200) never shows 100%
+  const progressPercentage = allVoted
+    ? 100
+    : activeUsers > 0 ? Math.min(99, Math.round((votedCount / activeUsers) * 100)) : 0;
 
   // Live results update as others answer
   if (showResults) {
@@ -76,7 +80,7 @@ const PollVoting = () => {
             style={{ width: `${progressPercentage}%` }}
           />
         </div>
-        {progressPercentage === 100 && activeUsers > 0 && (
+        {allVoted && (
           <div className="progress-complete">
             ✓ All participants have voted! Ready to view results.
           </div>

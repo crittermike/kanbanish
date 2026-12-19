@@ -1,7 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { ref, onValue } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { useConnectionStatus } from './useConnectionStatus';
+import { INITIAL_CONNECTION_GRACE_MS, useConnectionStatus } from './useConnectionStatus';
 
 // Mock Firebase modules
 vi.mock('../utils/firebase', () => ({
@@ -220,5 +220,66 @@ describe('useConnectionStatus', () => {
 
     expect(result.current).toHaveProperty('isOnline');
     expect(typeof result.current.isOnline).toBe('boolean');
+  });
+  describe('initial connection grace period', () => {
+    let capturedCallback;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      onValue.mockImplementation((refArg, callback) => {
+        capturedCallback = callback;
+        return vi.fn();
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reports offline when no connection is made within the grace period', () => {
+      const { result } = renderHook(() => useConnectionStatus());
+
+      act(() => {
+        capturedCallback({ val: () => false });
+      });
+      act(() => {
+        vi.advanceTimersByTime(INITIAL_CONNECTION_GRACE_MS - 1);
+      });
+      expect(result.current.isOnline).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(result.current.isOnline).toBe(false);
+
+      act(() => {
+        capturedCallback({ val: () => true });
+      });
+      expect(result.current.isOnline).toBe(true);
+    });
+
+    it('shows no offline state for a quick false-then-true handshake', () => {
+      const { result } = renderHook(() => useConnectionStatus());
+
+      act(() => {
+        capturedCallback({ val: () => false });
+        vi.advanceTimersByTime(INITIAL_CONNECTION_GRACE_MS / 2);
+        capturedCallback({ val: () => true });
+      });
+      act(() => {
+        vi.advanceTimersByTime(INITIAL_CONNECTION_GRACE_MS * 2);
+      });
+
+      expect(result.current.isOnline).toBe(true);
+    });
+
+    it('clears the grace timer on unmount', () => {
+      const { unmount } = renderHook(() => useConnectionStatus());
+      expect(vi.getTimerCount()).toBe(1);
+
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });

@@ -23,8 +23,11 @@ describe('HealthCheckVoting Component', () => {
     submitHealthCheckVote: mockSubmitHealthCheckVote,
     HEALTH_CHECK_QUESTIONS,
     activeUsers: 5,
-    healthCheckVotes: {}
+    healthCheckVotes: {},
+    presenceData: {}
   };
+
+  const presentUsers = (...uids) => Object.fromEntries(uids.map(uid => [uid, { uid }]));
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -70,6 +73,7 @@ describe('HealthCheckVoting Component', () => {
     useBoardContext.mockReturnValue({
       ...defaultMockContext,
       activeUsers: 8,
+      presenceData: presentUsers('user1', 'user2', 'user3', 'user4', 'user5', 'user6', 'user7', 'user8'),
       healthCheckVotes: {
         teamwork: { user1: 4, user2: 3 },
         fun: { user1: 5 }
@@ -172,9 +176,26 @@ describe('HealthCheckVoting Component', () => {
     useBoardContext.mockReturnValue({
       ...defaultMockContext,
       activeUsers: 3,
+      presenceData: presentUsers('user1', 'user2', 'user3'),
       healthCheckVotes: {
         teamwork: { user1: 4, user2: 3, user3: 5 },
         fun: { user1: 5, user2: 4, user3: 3 }
+      }
+    });
+
+    render(<HealthCheckVoting />);
+
+    expect(screen.getByTestId('health-check-participation')).toHaveTextContent('3 of 3 voted');
+  });
+
+  test('ignores answers from people who left the board', () => {
+    useBoardContext.mockReturnValue({
+      ...defaultMockContext,
+      activeUsers: 3,
+      presenceData: presentUsers('user1', 'user2', 'user3'),
+      healthCheckVotes: {
+        teamwork: { user1: 4, user2: 3, user3: 5, gone: 2 },
+        fun: { gone: 1 }
       }
     });
 

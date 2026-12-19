@@ -571,7 +571,7 @@ describe('CardDetailModal', () => {
 
     const startEditing = () => {
       fireEvent.click(document.getElementById('card-detail-title'));
-      const textarea = screen.getByPlaceholderText('Enter card content...');
+      const textarea = screen.getByRole('textbox', { name: 'Card content' });
       fireEvent.change(textarea, { target: { value: 'かんじ' } });
       return textarea;
     };
@@ -626,7 +626,7 @@ describe('CardDetailModal', () => {
       const ops = { ...defaultImplementation(), newComment: 'かんじ', addComment: vi.fn() };
       useCardOperations.mockReturnValue(ops);
       renderModal();
-      return { ops, input: screen.getByPlaceholderText('Write a comment...') };
+      return { ops, input: screen.getByRole('textbox', { name: 'Add a comment' }) };
     };
 
     afterEach(() => {
@@ -740,7 +740,7 @@ describe('CardDetailModal', () => {
     };
 
     const editDescription = (value) => {
-      const textarea = screen.getByPlaceholderText('Add a more detailed description...');
+      const textarea = screen.getByRole('textbox', { name: 'Description' });
       fireEvent.change(textarea, { target: { value } });
       fireEvent.blur(textarea);
     };
@@ -894,7 +894,7 @@ describe('CardDetailModal', () => {
       let rejectSave;
       runTransaction.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
       const { recordAction } = renderEditable({ description: 'Old notes' });
-      const textarea = screen.getByPlaceholderText('Add a more detailed description...');
+      const textarea = screen.getByRole('textbox', { name: 'Description' });
 
       editDescription('Notes A');
       expect(textarea).toHaveAttribute('readonly');

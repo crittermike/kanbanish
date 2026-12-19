@@ -17,7 +17,8 @@ const HealthCheckVoting = () => {
     submitHealthCheckVote,
     HEALTH_CHECK_QUESTIONS,
     activeUsers,
-    healthCheckVotes
+    healthCheckVotes,
+    presenceData
   } = useBoardContext();
 
   const [hoveredRatings, setHoveredRatings] = useState({});
@@ -27,9 +28,14 @@ const HealthCheckVoting = () => {
     return hoveredRatings[questionId] || userHealthCheckVotes[questionId] || 0;
   };
 
+  // Only answers from people on the board now, so the count never exceeds activeUsers
   const votedUserIds = new Set();
   Object.values(healthCheckVotes || {}).forEach(questionVotes => {
-    Object.keys(questionVotes).forEach(uid => votedUserIds.add(uid));
+    Object.keys(questionVotes || {}).forEach(uid => {
+      if (presenceData?.[uid]) {
+        votedUserIds.add(uid);
+      }
+    });
   });
 
   // Live results update as others answer

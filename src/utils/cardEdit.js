@@ -250,6 +250,50 @@ export async function removeUnchangedColumn(columnPath, cardIds = [], groupIds =
   }
 }
 
+// Removes the groups `selectGroupIds` picks from the current column and clears `groupId` on every
+// card that points at one of them, in one transaction on the column. Built from the current column,
+// not the cached snapshot, so a card someone just dragged into a group (not yet in this client's
+// cardIds) is ungrouped too instead of being left pointing at a missing group, where it shows
+// nowhere. Resolves to the removed groups by ID (empty when there was nothing to remove).
+export const ungroupInColumn = async (columnPath, selectGroupIds) => {
+  let removed = {};
+  const buildUngroup = column => {
+    removed = {};
+    if (column === null) {
+      // Committing null on a missing column is a no-op; if the server has it, it reruns with it
+      return null;
+    }
+    const groups = column.groups || {};
+    const cards = column.cards || {};
+    const groupIds = new Set(selectGroupIds(column));
+    const nextCards = { ...cards };
+    let changed = false;
+    Object.entries(cards).forEach(([cardId, card]) => {
+      if (card && groupIds.has(card.groupId)) {
+        const { groupId: _groupId, ...ungrouped } = card;
+        nextCards[cardId] = ungrouped;
+        changed = true;
+      }
+    });
+    const nextGroups = { ...groups };
+    groupIds.forEach(groupId => {
+      if (groups[groupId]) {
+        removed[groupId] = groups[groupId];
+        delete nextGroups[groupId];
+        changed = true;
+      }
+    });
+    if (!changed) {
+      // Nothing to ungroup in this view; commit it unchanged so a stale cache is checked on the server
+      return column;
+    }
+    return { ...column, cards: nextCards, groups: nextGroups };
+  };
+
+  const result = await runCancellableTransaction(ref(database, columnPath), buildUngroup);
+  return result.committed ? removed : {};
+};
+
 export const NO_CARDS_TO_GROUP_MESSAGE = 'None of these cards exist anymore';
 
 const MAX_CANCELLED_GROUP_RETRIES = 3;

@@ -90,6 +90,7 @@ src/
 │   ├── urlSettings.js           # parseBool(), parseUrlSettings()
 │   ├── linkify.js               # linkifyText() — URL detection in text
 │   ├── platform.js              # isMacPlatform() — shared Mac detection for shortcut handling/labels
+│   ├── cssUrl.js                # toCssUrl() — quoted, escaped CSS url("...") for custom background URLs
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
 │   ├── columnOrder.js           # sortColumnEntries(), getNextColumnOrder(), getMovedColumnOrders() — column display order
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
@@ -251,8 +252,8 @@ boards/{boardId}/
     workflowPhase: string
     resultsViewIndex: number
     flowStartedAt: timestamp     (when the current run started)
-  presence/{userId}/
-    lastSeen: timestamp
+  presence/{userId}/             (removed on unmount, and by the server via onDisconnect when the client drops; re-armed on every .info/connected reconnect, and written only once that connection's onDisconnect registration has settled (a failed registration is logged and presence is still written); tabs share a uid, so a live tab rewrites its entry as soon as it sees it removed)
+    lastSeen: timestamp (server-aligned: local time + `.info/serverTimeOffset`, checked against a 30 s window in the same time base)
     uid: string
   cardCreationActivity/{userId}/
     columnId: string
@@ -288,7 +289,7 @@ users/{userId}/preferences/
 - **Undo/redo of card moves** record a semantic `move` op (`cardId`, `fromColumnId`, `toColumnId`, `groupId`; undo targets the card's group before the move, if it existed, and its `beforeCardId`, the card that followed it there, so it goes back in the same place while that card is still in the group, else at the end) that `useUndoRedo` replays through the same move transactions against current state, so only this card is added to or removed from `cardIds`; it fails without writing when the card is no longer in `fromColumnId` or the group is gone
 - **Reactions** track both count and per-user state for toggling; a toggle flips the user's marker and sets `count` to the number of reactors in one `runTransaction` on the `reactions/{emoji}` node (`utils/reactionToggle.js`), retrying SDK-cancelled (`Error("set")`) transactions
 - **Groups** hold a `cardIds` array; cards reference their group via `groupId`
-- **Ungrouping** (`ungroupCards`, and `removeAllGrouping` per column) runs one `runTransaction` on the column that removes the group(s) and clears `groupId` on every card currently pointing at them, from server state rather than the cached `cardIds`, so no card is left pointing at a missing group (such a card shows nowhere)
+- **Ungrouping** (`ungroupCards`, `removeAllGrouping` per column, and undo of "Cards grouped"/redo of "Cards ungrouped", an `ungroup` op in `useUndoRedo`) runs `ungroupInColumn` (`utils/cardEdit.js`): one `runTransaction` on the column that removes the group(s) and clears `groupId` on every card currently pointing at them, from server state rather than the cached `cardIds`, so no card is left pointing at a missing group (such a card shows nowhere)
 - **Grouping writes** (create group, redo of "Cards grouped", undo of "Cards ungrouped", a `group` op in `useUndoRedo`) run one `runTransaction` on the column (`groupExistingCards` in `utils/cardEdit.js`) that writes the group and sets `groupId` only on its cards that still exist, dropping deleted ones from `cardIds`; if none exist it writes nothing and fails
 
 ## Steps (Health → Add → Group → Vote → Discuss → Poll)

@@ -1083,6 +1083,103 @@ describe('useGroups', () => {
     });
   });
 
+  describe('undo of "Cards grouped" and redo of "Cards ungrouped" ungroup from current state', () => {
+    const G = 'mock-group-id';
+    const setup = columns => {
+      const showNotification = vi.fn();
+      const { result: history } = renderHook(() => useUndoRedo({ boardId: 'board-123', showNotification }));
+      const props = createMockProps({ columns, recordAction: action => history.current.recordAction(action) });
+      const { result } = renderHook(() => useGroups(props));
+      return { history, result, showNotification };
+    };
+    const threeCards = () => ({
+      col1: { cards: { cardA: { content: 'a' }, cardB: { content: 'b' }, cardC: { content: 'c' } } }
+    });
+    const undo = history => act(async () => {
+      await history.current.undo();
+    });
+    const redo = history => act(async () => {
+      await history.current.redo();
+    });
+
+    beforeEach(() => {
+      runTransaction.mockImplementation(runServerTransaction);
+    });
+
+    it('undo also ungroups a card someone else moved into the group', async () => {
+      const { history, result } = setup(threeCards());
+      await act(async () => {
+        result.current.createCardGroup('col1', ['cardA', 'cardB']);
+      });
+      // Someone drags cardC into the group
+      serverColumns.col1.cards.cardC = { content: 'c', groupId: G };
+      serverColumns.col1.groups[G] = { ...serverColumns.col1.groups[G], cardIds: ['cardA', 'cardB', 'cardC'] };
+
+      await undo(history);
+
+      expect(serverColumns.col1.cards).toEqual({
+        cardA: { content: 'a' }, cardB: { content: 'b' }, cardC: { content: 'c' }
+      });
+      expect(serverColumns.col1.groups).toEqual({});
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('undo leaves a card someone moved into another group there', async () => {
+      const { history, result } = setup(threeCards());
+      await act(async () => {
+        result.current.createCardGroup('col1', ['cardA', 'cardB']);
+      });
+      // Someone drags cardB from the group into group H
+      serverColumns.col1.cards.cardB = { content: 'b', groupId: 'H' };
+      serverColumns.col1.groups[G] = { ...serverColumns.col1.groups[G], cardIds: ['cardA'] };
+      serverColumns.col1.groups.H = { name: 'H', cardIds: ['cardB'] };
+
+      await undo(history);
+
+      expect(serverColumns.col1.cards.cardA).toEqual({ content: 'a' });
+      expect(serverColumns.col1.cards.cardB).toEqual({ content: 'b', groupId: 'H' });
+      expect(serverColumns.col1.groups).toEqual({ H: { name: 'H', cardIds: ['cardB'] } });
+    });
+
+    it('redo of "Cards ungrouped" ungroups from current state too', async () => {
+      const { history, result } = setup({
+        col1: {
+          cards: { cardA: { content: 'a', groupId: 'g1' }, cardB: { content: 'b', groupId: 'g1' }, cardC: { content: 'c' } },
+          groups: { g1: { name: 'G1', cardIds: ['cardA', 'cardB'] } }
+        }
+      });
+      await act(async () => {
+        result.current.ungroupCards('col1', 'g1');
+      });
+      await undo(history);
+      // Someone drags cardC into g1 and cardB into group H
+      serverColumns.col1.cards.cardC = { content: 'c', groupId: 'g1' };
+      serverColumns.col1.cards.cardB = { content: 'b', groupId: 'H' };
+      serverColumns.col1.groups = { g1: { name: 'G1', cardIds: ['cardA', 'cardC'] }, H: { name: 'H', cardIds: ['cardB'] } };
+
+      await redo(history);
+
+      expect(serverColumns.col1.cards).toEqual({
+        cardA: { content: 'a' }, cardB: { content: 'b', groupId: 'H' }, cardC: { content: 'c' }
+      });
+      expect(serverColumns.col1.groups).toEqual({ H: { name: 'H', cardIds: ['cardB'] } });
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('undo of a group someone already removed changes nothing', async () => {
+      const { history, result, showNotification } = setup(threeCards());
+      await act(async () => {
+        result.current.createCardGroup('col1', ['cardA', 'cardB']);
+      });
+      serverColumns = threeCards();
+
+      await undo(history);
+
+      expect(serverColumns).toEqual(threeCards());
+      expect(showNotification).toHaveBeenCalledWith('Undid: Cards grouped');
+    });
+  });
+
   describe('save failures', () => {
     const permissionDenied = () => Object.assign(new Error('denied'), { code: 'PERMISSION_DENIED' });
     const groupedColumns = {

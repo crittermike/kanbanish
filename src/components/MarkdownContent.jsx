@@ -20,12 +20,14 @@ const MarkdownLink = ({ children, ...props }) => (
  * Markdown rendering options for card/comment content.
  * - Links open in new tab with noopener/noreferrer
  * - Images are disabled (security + card compactness)
+ * - Raw HTML is shown as text, so collaborators can't inject forms, styles, overlays or embeds
  * - iframes/scripts/etc. are voided
  * - Wrapper is a fragment to avoid extra DOM nesting
  */
 const markdownOptions = {
   wrapper: 'span',
   forceWrapper: true,
+  disableParsingRawHTML: true,
   overrides: {
     a: { component: MarkdownLink },
     // Void potentially dangerous elements
