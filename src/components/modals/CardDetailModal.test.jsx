@@ -699,6 +699,64 @@ describe('CardDetailModal', () => {
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByPlaceholderText('Enter card content...')).toBeInTheDocument();
     });
+
+    const addColumnWithCard = ({ withAddCard = true } = {}) => {
+      const column = document.createElement('div');
+      column.className = 'column';
+      const actions = document.createElement('button');
+      actions.className = 'column-actions-btn';
+      column.appendChild(actions);
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.dataset.cardId = 'card-1';
+      card.appendChild(document.createElement('button'));
+      column.appendChild(card);
+      const addCard = document.createElement('button');
+      addCard.className = 'add-card';
+      if (withAddCard) column.appendChild(addCard);
+      document.body.appendChild(column);
+      return { column, card, actions, addCard };
+    };
+
+    it('focuses the column\'s Add card button once the deleted card is gone', async () => {
+      const { column, card, addCard } = addColumnWithCard();
+      startEditingWith(true);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      // The focus trap returns focus to the card's button when the dialog closes
+      card.querySelector('button').focus();
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+      expect(addCard).not.toHaveFocus();
+      card.remove();
+
+      await waitFor(() => expect(addCard).toHaveFocus());
+      column.remove();
+    });
+
+    it('focuses the Column actions button when the column has no Add card button', async () => {
+      const { column, card, actions } = addColumnWithCard({ withAddCard: false });
+      startEditingWith(true);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      card.querySelector('button').focus();
+      card.remove();
+
+      await waitFor(() => expect(actions).toHaveFocus());
+      column.remove();
+    });
+
+    it('does not move focus when the delete is cancelled', async () => {
+      const { column, card, addCard } = addColumnWithCard();
+      startEditingWith(false);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      card.querySelector('button').focus();
+      card.remove();
+      await new Promise(resolve => window.requestAnimationFrame(resolve));
+
+      expect(addCard).not.toHaveFocus();
+      column.remove();
+    });
   });
 
   describe('saving edits', () => {
