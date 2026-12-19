@@ -22,6 +22,7 @@ const STORAGE_KEY_PREFIX = 'kanbanish-collapsed-';
 const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard }) => {
   const { retrospectiveMode, workflowPhase, boardId, columnOrder } = useBoardContext();
   const { showNotification } = useNotification();
+  const [moveAnnouncement, setMoveAnnouncement] = useState('');
 
   // Load collapsed columns from localStorage
   const [collapsedColumns, setCollapsedColumns] = useState(() => {
@@ -60,10 +61,15 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
   }, []);
 
   const handleMoveColumn = useCallback((columnId, direction) => {
-    moveColumn(boardId, columnId, direction).catch(() => {
+    const title = columns?.[columnId]?.title?.trim() || 'Column';
+    moveColumn(boardId, columnId, direction).then(orders => {
+      if (orders?.[columnId] !== undefined) {
+        setMoveAnnouncement(`${title} moved to position ${orders[columnId] + 1} of ${Object.keys(orders).length}`);
+      }
+    }, () => {
       showNotification('Could not move the column. Please try again.');
     });
-  }, [boardId, showNotification]);
+  }, [boardId, columns, showNotification]);
 
   const sortedColumns = sortColumnEntries(columns, columnOrder);
 
@@ -72,6 +78,7 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
 
   return (
     <div className="board-container">
+      <span className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="move-announcement">{moveAnnouncement}</span>
       <div id="board" className="board">
         {/* Render columns in sorted order */}
         {sortedColumns.map(([columnId, columnData], index) => (

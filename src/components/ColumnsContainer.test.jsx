@@ -226,6 +226,33 @@ describe('ColumnsContainer', () => {
       });
     });
 
+    test('announces the position from the order the move wrote, in a polite live region', async () => {
+      // The server had a fourth column the client hadn't seen yet
+      mockMoveColumn.mockResolvedValue({ b_col2: 0, a_col1: 1, c_col3: 2, d_col4: 3 });
+      render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+      const region = screen.getByTestId('move-announcement');
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+
+      await waitFor(() => expect(region).toHaveTextContent('To Do moved to position 2 of 4'));
+      expect(region).toHaveAttribute('role', 'status');
+      expect(region).toHaveAttribute('aria-live', 'polite');
+    });
+
+    test('announces an untitled column as "Column" and nothing when the move fails', async () => {
+      const columns = { ...mockColumns, a_col1: { ...mockColumns.a_col1, title: '' } };
+      mockMoveColumn.mockRejectedValueOnce(new Error('nope')).mockResolvedValueOnce({ b_col2: 0, a_col1: 1, c_col3: 2 });
+      render(<ColumnsContainer columns={columns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+      const region = screen.getByTestId('move-announcement');
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalled());
+      expect(region).toBeEmptyDOMElement();
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+      await waitFor(() => expect(region).toHaveTextContent('Column moved to position 2 of 3'));
+    });
+
     test('hides move buttons when columns cannot be added', () => {
       useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'INTERACTIONS' });
       render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
