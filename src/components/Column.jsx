@@ -390,6 +390,8 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   // Until Discuss, sort by the votes this user can see so the order doesn't reveal others' votes
   const hideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
   const visibleVotes = item => getVisibleVotes(item, user?.uid, hideOthersInteractions);
+  // Equal votes fall back to the unsorted order (newest first), so ties don't depend on key order
+  const byVisibleVotes = (a, b) => (visibleVotes(b) - visibleVotes(a)) || ((b.created || 0) - (a.created || 0));
 
   // Sort cards by votes or creation time - only ungrouped cards
   const sortedCards = () => {
@@ -405,7 +407,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
       }));
 
     if (sortByVotes) {
-      return cardsArray.sort((a, b) => visibleVotes(b) - visibleVotes(a));
+      return cardsArray.sort(byVisibleVotes);
     } else {
       // Sort by creation time - newest first (reverse chronological order)
       return cardsArray.sort((a, b) => (b.created || 0) - (a.created || 0));
@@ -421,7 +423,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
     const groupsArray = Object.entries(columnData.groups).map(([id, data]) => ({ id, ...data }));
 
     if (sortByVotes) {
-      return groupsArray.sort((a, b) => visibleVotes(b) - visibleVotes(a));
+      return groupsArray.sort(byVisibleVotes);
     } else {
       // Sort by creation time - newest first (reverse chronological order)
       return groupsArray.sort((a, b) => (b.created || 0) - (a.created || 0));
@@ -435,7 +437,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
 
     if (sortByVotes) {
       // Combine all items and sort by votes
-      return [...cards, ...groups].sort((a, b) => visibleVotes(b.data) - visibleVotes(a.data));
+      return [...cards, ...groups].sort((a, b) => byVisibleVotes(a.data, b.data));
     } else {
       // Sort by creation time - newest first, with groups and cards intermixed
       const allItems = [...groups, ...cards];

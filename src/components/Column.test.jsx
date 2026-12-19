@@ -954,6 +954,23 @@ const mockProps = {
 
       expect(renderedOrder()).toEqual(['card1', 'group1', 'card2', 'card3']);
     });
+
+    test('keeps items with equal votes newest first', () => {
+      const tiedColumn = {
+        title: 'Ties',
+        cards: {
+          oldest: { id: 'oldest', content: 'Oldest', created: 1000, votes: 1 },
+          newest: { id: 'newest', content: 'Newest', created: 3000, votes: 1 },
+          top: { id: 'top', content: 'Top', created: 500, votes: 2 }
+        },
+        groups: {
+          group1: { id: 'group1', name: 'Middle', created: 2000, votes: 1, cardIds: [] }
+        }
+      };
+      render(<Column {...mockProps} columnData={tiedColumn} sortByVotes />);
+
+      expect(renderedOrder()).toEqual(['top', 'newest', 'group1', 'oldest']);
+    });
   });
   describe('dropping a card', () => {
     const dropOnColumn = async item => {

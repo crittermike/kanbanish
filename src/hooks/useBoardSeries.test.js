@@ -266,6 +266,36 @@ describe('useBoardSeries', () => {
         expect(contents).toEqual(['B', 'A']);
       });
 
+      describe('when the board sorts by votes', () => {
+        const votedColumn = {
+          title: 'Actions',
+          cards: {
+            newest: { content: 'Newest, no votes', created: 50, votes: 0 },
+            theirs: { content: 'Their vote', created: 40, votes: 3, voters: { other: 3 } },
+            g1: { content: 'Group older', created: 10, groupId: 'grp', votes: 0 },
+            g2: { content: 'Group voted', created: 20, groupId: 'grp', votes: 1, voters: { 'user-1': 1 } },
+            mine: { content: 'My vote', created: 5, votes: 1, voters: { 'user-1': 1 } }
+          },
+          groups: { grp: { name: 'G', created: 30, votes: 2, voters: { 'user-1': 1, other: 1 }, cardIds: ['g1', 'g2'] } }
+        };
+
+        it('keeps the vote-sorted order the source column shows', async () => {
+          const contents = await copiedContents({
+            settings: { sortByVotes: true },
+            columns: { a_col: votedColumn }
+          });
+          expect(contents).toEqual(['Their vote', 'Group voted', 'Group older', 'My vote', 'Newest, no votes']);
+        });
+
+        it("orders by the starter's own votes while teammates' votes are hidden", async () => {
+          const contents = await copiedContents({
+            settings: { sortByVotes: true, retrospectiveMode: true, workflowPhase: 'INTERACTIONS' },
+            columns: { a_col: votedColumn }
+          });
+          expect(contents).toEqual(['Group voted', 'Group older', 'My vote', 'Newest, no votes', 'Their vote']);
+        });
+      });
+
       it("saves the starter's current display name and color on the copies", async () => {
         get.mockResolvedValueOnce(snapshot(sourceBoard()));
         const { result } = renderHook(() => useBoardSeries({ ...createProps(), displayName: 'Me', userColor: '#123' }));
