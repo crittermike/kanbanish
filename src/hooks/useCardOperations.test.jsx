@@ -1083,12 +1083,14 @@ describe('useCardOperations', () => {
       });
       const { result } = renderHook(() => useCardOperations(props));
 
+      let saved;
       await act(async () => {
-        await result.current.editComment('comment1', 'Updated comment');
+        saved = await result.current.editComment('comment1', 'Updated comment');
       });
 
       expect(set).not.toHaveBeenCalled();
       expect(mockShowNotification).toHaveBeenCalledWith('Only the author can edit this comment');
+      expect(saved).toBeUndefined();
     });
 
     it('should delete a comment the user authored', async () => {
@@ -1142,11 +1144,13 @@ describe('useCardOperations', () => {
       });
       const { result } = renderHook(() => useCardOperations(props));
 
+      let saved;
       await act(async () => {
-        await result.current.editComment('comment1', 'Updated');
+        saved = await result.current.editComment('comment1', 'Updated');
       });
 
       expect(mockShowNotification).toHaveBeenCalledWith('Comment editing is disabled until cards are revealed');
+      expect(saved).toBe(false);
     });
 
     it('should not delete comment when interactions are disabled', async () => {
@@ -1172,11 +1176,13 @@ describe('useCardOperations', () => {
     it('should not edit nonexistent comment', async () => {
       const { result } = renderHook(() => useCardOperations(mockProps));
 
+      let saved;
       await act(async () => {
-        await result.current.editComment('nonexistent', 'Updated');
+        saved = await result.current.editComment('nonexistent', 'Updated');
       });
 
       expect(set).not.toHaveBeenCalled();
+      expect(saved).toBeUndefined();
     });
 
     it('should not delete nonexistent comment', async () => {

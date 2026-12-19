@@ -125,12 +125,17 @@ export function useGroupOperations({
 
     // Check if interactions are disabled
     if (!isCommentingAllowed()) {
-      showNotification('Comments are disabled until cards are revealed');
-      return;
+      showNotification('Comment editing is disabled until cards are revealed');
+      // false keeps the editor open with the draft
+      return false;
     }
 
     const existingComment = groupData.comments?.[commentId];
-    if (!existingComment || !isCommentAuthor(existingComment)) {
+    if (!existingComment) {
+      return;
+    }
+    if (!isCommentAuthor(existingComment)) {
+      showNotification('Only the author can edit this comment');
       return;
     }
 
