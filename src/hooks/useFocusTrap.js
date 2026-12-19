@@ -77,8 +77,10 @@ export function useFocusTrap(containerRef, isOpen, options = {}) {
       const firstElement = tabbableElements[0];
       const lastElement = tabbableElements[tabbableElements.length - 1];
 
-      // Focus outside the dialog (e.g. on <body> after clicking its text) is pulled back in
-      if (!container.contains(document.activeElement)) {
+      // Focus lost to <body> (e.g. after clicking dialog text or an unmounted element) is
+      // pulled back in; focus in a portaled popover or a stacked dialog is left alone
+      const active = document.activeElement;
+      if (!active || active === document.body) {
         e.preventDefault();
         (e.shiftKey ? lastElement : firstElement).focus();
         return;

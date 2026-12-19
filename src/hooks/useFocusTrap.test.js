@@ -289,4 +289,28 @@ describe('useFocusTrap', () => {
     });
     expect(document.activeElement).toBe(button3);
   });
+
+  it('leaves Tab alone when focus is on an element outside the dialog other than <body>', () => {
+    const portal = document.createElement('div');
+    const portalInput = document.createElement('input');
+    portal.appendChild(portalInput);
+    document.body.appendChild(portal);
+
+    const ref = { current: container };
+    renderHook(() => useFocusTrap(ref, true));
+
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+
+    portalInput.focus();
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    act(() => {
+      document.dispatchEvent(tabEvent);
+    });
+    expect(tabEvent.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(portalInput);
+
+    document.body.removeChild(portal);
+  });
 });
