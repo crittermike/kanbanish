@@ -47,7 +47,7 @@ const VotingControls = React.memo(({
         onClick={disabled ? undefined : onUpvote}
         title={getButtonTitle('upvote')}
         disabled={disabled}
-        aria-label="Upvote"
+        aria-label={upBlocked && !disabled ? 'Upvote (no votes left)' : 'Upvote'}
         aria-pressed={upActive}
       >
         <ChevronUp size={16} strokeWidth={2.5} aria-hidden="true" />
