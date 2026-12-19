@@ -173,6 +173,12 @@ function buildCardData(content, created, user, displayName, userColor) {
   };
 }
 
+const CREATE_RETRY_DELAY_MS = 1000;
+
+function isPermissionDenied(error) {
+  return error?.code === 'PERMISSION_DENIED' || String(error?.message || '').startsWith('PERMISSION_DENIED');
+}
+
 /**
  * Creates a new board from a template definition.
  *
@@ -247,5 +253,13 @@ export function createBoardFromTemplate({ columns, templateName = null, user, qu
     }
   };
 
-  return set(newBoardRef, initialData).then(() => newBoardId);
+  // Right after anonymous sign-in the database connection may not have the
+  // new auth token yet, so the first write can be denied; retry it once.
+  return set(newBoardRef, initialData)
+    .catch(error => {
+      if (!isPermissionDenied(error)) throw error;
+      return new Promise(resolve => setTimeout(resolve, CREATE_RETRY_DELAY_MS))
+        .then(() => set(newBoardRef, initialData));
+    })
+    .then(() => newBoardId);
 }

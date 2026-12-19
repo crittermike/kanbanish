@@ -264,6 +264,43 @@ describe('createBoardFromTemplate', () => {
     vi.clearAllMocks();
   });
 
+  it('retries the write once when it is denied right after sign-in', async () => {
+    vi.useFakeTimers();
+    const denied = Object.assign(new Error('PERMISSION_DENIED: Permission denied'), { code: 'PERMISSION_DENIED' });
+    set.mockRejectedValueOnce(denied).mockResolvedValueOnce();
+
+    const promise = createBoardFromTemplate({ columns: ['A'], user: { uid: 'user-1' } });
+    await vi.advanceTimersByTimeAsync(1000);
+    const boardId = await promise;
+    vi.useRealTimers();
+
+    expect(set).toHaveBeenCalledTimes(2);
+    expect(set.mock.calls[1]).toEqual(set.mock.calls[0]);
+    expect(boardId).toEqual(expect.any(String));
+  });
+
+  it('rejects when the retried write is denied too', async () => {
+    vi.useFakeTimers();
+    const denied = new Error('PERMISSION_DENIED: Permission denied');
+    set.mockRejectedValueOnce(denied).mockRejectedValueOnce(denied);
+
+    const promise = createBoardFromTemplate({ columns: ['A'], user: { uid: 'user-1' } });
+    const assertion = expect(promise).rejects.toBe(denied);
+    await vi.advanceTimersByTimeAsync(1000);
+    await assertion;
+    vi.useRealTimers();
+
+    expect(set).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry other write errors', async () => {
+    const error = new Error('network down');
+    set.mockRejectedValueOnce(error);
+
+    await expect(createBoardFromTemplate({ columns: ['A'], user: { uid: 'user-1' } })).rejects.toBe(error);
+    expect(set).toHaveBeenCalledTimes(1);
+  });
+
   it('calls set() with correct board data structure', async () => {
     const user = { uid: 'user-1' };
     await createBoardFromTemplate({
