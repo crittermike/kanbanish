@@ -436,6 +436,12 @@ html.light-mode .settings-toggle-switch[aria-checked="true"] {
     outline: none;
 }
 
+.header-menu-item:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    background-color: transparent;
+}
+
 .header-menu-item[aria-checked="true"] {
     color: var(--accent);
 }

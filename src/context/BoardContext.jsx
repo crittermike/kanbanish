@@ -89,6 +89,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   // Board series: pointers linking this board to its neighbours in a chain
   const [previousBoardId, setPreviousBoardId] = useState(null);
   const [nextBoardId, setNextBoardId] = useState(null);
+  const [columnOrder, setColumnOrder] = useState(null);
 
   const initialWorkflowPhaseRef = useRef(null); // Captures the workflowPhase on first board load
   const [initialWorkflowPhase, setInitialWorkflowPhase] = useState(null);
@@ -183,6 +184,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
           setBoardTitle(title);
         }
         setColumns(boardData.columns || {});
+        setColumnOrder(boardData.columnOrder || null);
         setDiscussedMarks(boardData.discussedItems || {});
 
         // Set board owner
@@ -608,7 +610,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     };
 
     return {
-    user, boardId, setBoardId, boardStatus, boardTitle, setBoardTitle, columns,
+    user, boardId, setBoardId, boardStatus, boardTitle, setBoardTitle, columns, columnOrder,
     updateBoardTitle, sortByVotes, setSortByVotes, votingEnabled,
     setVotingEnabled, updateVotingEnabled, downvotingEnabled,
     setDownvotingEnabled, updateDownvotingEnabled, multipleVotesAllowed,
@@ -683,7 +685,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
       setBoardBackground, setCustomBackground, setCustomBackgroundSize, clearBackground
   };
   }, [
-    user, boardId, setBoardId, boardStatus, boardTitle, setBoardTitle, columns,
+    user, boardId, setBoardId, boardStatus, boardTitle, setBoardTitle, columns, columnOrder,
     sortByVotes, setSortByVotes, votingEnabled,
     setVotingEnabled, updateVotingEnabled, downvotingEnabled,
     setDownvotingEnabled, updateDownvotingEnabled, multipleVotesAllowed,

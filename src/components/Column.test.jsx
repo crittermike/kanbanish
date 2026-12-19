@@ -36,18 +36,24 @@ vi.mock('./CardCreationIndicator', () => ({
 }));
 
 // Mock react-feather
-vi.mock('react-feather', () => ({
-  Trash2: () => <div>trash-icon</div>,
-  Plus: () => <div>plus-icon</div>,
-  ChevronLeft: () => <div>chevron-left-icon</div>,
-  ChevronRight: () => <div>chevron-right-icon</div>,
-  Clock: () => <div>clock-icon</div>,
-  Pause: () => <div>pause-icon</div>,
-  Play: () => <div>play-icon</div>,
-  RotateCcw: () => <div>rotate-icon</div>,
-  Square: () => <div>square-icon</div>,
-  X: () => <div>x-icon</div>
-}));
+vi.mock('react-feather', () => {
+  const icon = text => ({ 'aria-hidden': ariaHidden }) => <div aria-hidden={ariaHidden}>{text}</div>;
+  return {
+    Trash2: icon('trash-icon'),
+    Plus: icon('plus-icon'),
+    ArrowLeft: icon('arrow-left-icon'),
+    ArrowRight: icon('arrow-right-icon'),
+    ChevronLeft: icon('chevron-left-icon'),
+    ChevronRight: icon('chevron-right-icon'),
+    MoreVertical: icon('more-icon'),
+    Clock: icon('clock-icon'),
+    Pause: icon('pause-icon'),
+    Play: icon('play-icon'),
+    RotateCcw: icon('rotate-icon'),
+    Square: icon('square-icon'),
+    X: icon('x-icon')
+  };
+});
 
 // Mock useOnClickOutside (used by ColumnTimer)
 vi.mock('../hooks/useOnClickOutside', () => ({
@@ -202,7 +208,7 @@ const mockProps = {
 
       expect(set).not.toHaveBeenCalled();
       expect(screen.queryByRole('textbox', { name: 'Column title' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /test column/i })).toBeInTheDocument();
+      expect(screen.getByTitle('Click to edit column title')).toHaveTextContent('Test Column');
     });
 
     test('saves the trimmed title', async () => {
@@ -630,6 +636,79 @@ const mockProps = {
     });
   });
 
+  describe('column actions menu', () => {
+    const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Test Column column actions' }));
+
+    test('replaces the inline header buttons with one menu button', () => {
+      render(<Column {...mockProps} onMoveColumn={vi.fn()} />);
+
+      expect(screen.queryByRole('button', { name: /collapse column/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /delete column/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+
+      openMenu();
+
+      const menu = screen.getByRole('menu', { name: 'Test Column column actions' });
+      expect(within(menu).getAllByRole('menuitem').map(item => item.textContent)).toEqual([
+        'arrow-left-iconMove left',
+        'arrow-right-iconMove right',
+        'chevron-left-iconCollapse column',
+        'trash-iconDelete column'
+      ]);
+      expect(within(menu).getAllByRole('separator')).toHaveLength(2);
+      expect(within(menu).getByRole('menuitem', { name: 'Delete column' })).toHaveClass('header-menu-item-danger');
+    });
+
+    test('moves the column left or right', () => {
+      const onMoveColumn = vi.fn();
+      render(<Column {...mockProps} onMoveColumn={onMoveColumn} />);
+
+      openMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Move left' }));
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      openMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Move right' }));
+
+      expect(onMoveColumn).toHaveBeenNthCalledWith(1, 'col1', 'left');
+      expect(onMoveColumn).toHaveBeenNthCalledWith(2, 'col1', 'right');
+    });
+
+    test('disables Move left on the first column and Move right on the last', () => {
+      const { rerender } = render(<Column {...mockProps} onMoveColumn={vi.fn()} isFirstColumn isLastColumn={false} />);
+      openMenu();
+      expect(screen.getByRole('menuitem', { name: 'Move left' })).toBeDisabled();
+      expect(screen.getByRole('menuitem', { name: 'Move right' })).toBeEnabled();
+
+      rerender(<Column {...mockProps} onMoveColumn={vi.fn()} isFirstColumn={false} isLastColumn />);
+      expect(screen.getByRole('menuitem', { name: 'Move left' })).toBeEnabled();
+      expect(screen.getByRole('menuitem', { name: 'Move right' })).toBeDisabled();
+    });
+
+    test('leaves out the move items when reordering is not allowed', () => {
+      render(<Column {...mockProps} />);
+      openMenu();
+
+      expect(screen.queryByRole('menuitem', { name: /move/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('menuitem', { name: 'Collapse column' })).toBeInTheDocument();
+    });
+
+    test('Collapse column collapses the column', () => {
+      const onToggleCollapse = vi.fn();
+      render(<Column {...mockProps} onToggleCollapse={onToggleCollapse} />);
+      openMenu();
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Collapse column' }));
+
+      expect(onToggleCollapse).toHaveBeenCalledWith('col1');
+    });
+
+    test('has no menu on collapsed columns, which keep the one-click Expand button', () => {
+      render(<Column {...mockProps} collapsed onMoveColumn={vi.fn()} />);
+
+      expect(screen.queryByRole('button', { name: /column actions/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Expand Test Column column' })).toBeInTheDocument();
+    });
+  });
+
   describe('deleting the column', () => {
     const recordAction = vi.fn();
     const undo = vi.fn();
@@ -643,7 +722,8 @@ const mockProps = {
       vi.spyOn(window, 'confirm').mockReturnValue(true);
       render(<Column {...mockProps} />);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Test Column column actions' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete column' }));
 
       expect(remove).toHaveBeenCalledWith({ path: columnPath });
       await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
@@ -668,7 +748,8 @@ const mockProps = {
       };
       render(<Column {...mockProps} columnData={columnData} />);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+      fireEvent.click(screen.getByRole('button', { name: /column actions$/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete column' }));
 
       await waitFor(() => expect(recordAction).toHaveBeenCalledWith({
         description: 'Column deleted',
@@ -690,7 +771,8 @@ const mockProps = {
       remove.mockRejectedValueOnce(new Error('denied'));
       render(<Column {...mockProps} />);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Test Column column actions' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete column' }));
 
       await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Error deleting column'));
       expect(mockShowNotification).not.toHaveBeenCalledWith('Column deleted', expect.anything());
@@ -701,10 +783,12 @@ const mockProps = {
       vi.spyOn(window, 'confirm').mockReturnValue(false);
       render(<Column {...mockProps} />);
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete column' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Test Column column actions' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete column' }));
 
       expect(recordAction).not.toHaveBeenCalled();
       expect(remove).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Test Column column actions' })).toHaveFocus();
     });
   });
 
@@ -747,8 +831,7 @@ const mockProps = {
       const cards = screen.getAllByTestId('card');
       expect(cards).toHaveLength(2);
       
-      const collapseButton = screen.getByRole('button', { name: /collapse column/i });
-      expect(collapseButton).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Test Column column actions' })).toBeInTheDocument();
     });
 
     test('does not render cards in collapsed state', () => {

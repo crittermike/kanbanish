@@ -1,7 +1,7 @@
 import { ref, remove } from 'firebase/database';
 import { memo, useState, useRef, useEffect, useCallback } from 'react';
 import { useDrop } from 'react-dnd';
-import { ChevronLeft, ChevronRight, Trash2, Plus } from 'react-feather';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MoreVertical, Trash2, Plus } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
@@ -16,10 +16,26 @@ import Card from './Card';
 import CardGroup from './CardGroup';
 import ColumnTimer from './ColumnTimer';
 import EmojiAutocomplete from './EmojiAutocomplete';
+import HeaderMenu from './HeaderMenu';
 
 const TYPING_INDICATOR_TIMEOUT_MS = 5000;
 
-function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard }) {
+const ColumnMenuItem = ({ icon: Icon, label, onSelect, close, danger, disabled, restoreFocus = false }) => (
+  <button
+    role="menuitem"
+    className={`header-menu-item${danger ? ' header-menu-item-danger' : ''}`}
+    disabled={disabled}
+    onClick={() => {
+      close(restoreFocus);
+      onSelect();
+    }}
+  >
+    <Icon size={15} aria-hidden="true" />
+    <span>{label}</span>
+  </button>
+);
+
+function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard, onMoveColumn, isFirstColumn, isLastColumn }) {
   const { 
     boardId, 
     moveCard, 
@@ -534,20 +550,33 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
           </h2>
         )}
         <div className="column-actions">
-          <button
-            className="collapse-toggle icon-button"
-            title="Collapse column"
-            onClick={() => onToggleCollapse(columnId)}
-            aria-label="Collapse column"
-          >
-            <ChevronLeft size={16} aria-hidden="true" />
-          </button>
           <ColumnTimer columnId={columnId} timerData={columnData.timer} defaultTimerSeconds={columnData.defaultTimerSeconds} />
-          {isCardCreationAllowed(workflowPhase, retrospectiveMode) && (
-            <button className="icon-button" title="Delete Column" onClick={deleteColumn} aria-label="Delete column">
-              <Trash2 size={16} aria-hidden="true" />
-            </button>
-          )}
+          <HeaderMenu
+            className="column-actions-menu"
+            buttonClassName="icon-button column-actions-btn"
+            label={`${title} column actions`}
+            title="Column actions"
+            buttonContent={<MoreVertical size={16} aria-hidden="true" />}
+          >
+            {(close) => (
+              <>
+                {onMoveColumn && (
+                  <>
+                    <ColumnMenuItem icon={ArrowLeft} label="Move left" disabled={isFirstColumn} onSelect={() => onMoveColumn(columnId, 'left')} close={close} restoreFocus />
+                    <ColumnMenuItem icon={ArrowRight} label="Move right" disabled={isLastColumn} onSelect={() => onMoveColumn(columnId, 'right')} close={close} restoreFocus />
+                    <div className="header-menu-separator" role="separator" />
+                  </>
+                )}
+                <ColumnMenuItem icon={ChevronLeft} label="Collapse column" onSelect={() => onToggleCollapse(columnId)} close={close} />
+                {isCardCreationAllowed(workflowPhase, retrospectiveMode) && (
+                  <>
+                    <div className="header-menu-separator" role="separator" />
+                    <ColumnMenuItem icon={Trash2} label="Delete column" onSelect={deleteColumn} close={close} danger restoreFocus />
+                  </>
+                )}
+              </>
+            )}
+          </HeaderMenu>
         </div>
       </div>
       <div className="column-content">
