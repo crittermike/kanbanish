@@ -4,6 +4,7 @@ import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { useOnClickOutside } from '../hooks/useOnClickOutside';
 import { CUSTOM_TIMER_MAX_MINUTES, CUSTOM_TIMER_MIN_MINUTES, parseCustomTimerSeconds } from '../utils/customTimer';
+import { elapsedSecondsSince } from '../utils/serverTime';
 import { playDing } from '../utils/sound';
 
 /* global requestAnimationFrame, cancelAnimationFrame */
@@ -74,8 +75,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
 
     let newRemaining = 0;
     if (timerData.isRunning && timerData.startedAt) {
-      const now = Date.now();
-      const elapsed = Math.floor((now - timerData.startedAt) / 1000);
+      const elapsed = Math.floor(elapsedSecondsSince(timerData.startedAt));
       newRemaining = Math.max(0, timerData.duration - elapsed);
     } else if (timerData.pausedRemaining !== undefined && timerData.pausedRemaining !== null) {
       newRemaining = timerData.pausedRemaining;

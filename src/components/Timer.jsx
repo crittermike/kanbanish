@@ -5,6 +5,7 @@ import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { useOnClickOutside } from '../hooks/useOnClickOutside';
 import { CUSTOM_TIMER_MAX_MINUTES, CUSTOM_TIMER_MIN_MINUTES, parseCustomTimerSeconds } from '../utils/customTimer';
+import { elapsedSecondsSince } from '../utils/serverTime';
 import { playDing } from '../utils/sound';
 
 const PRESET_DURATIONS = [
@@ -78,7 +79,7 @@ const Timer = () => {
     }
 
     if (timerData.isRunning && timerData.startedAt) {
-      const elapsed = (Date.now() - timerData.startedAt) / 1000;
+      const elapsed = elapsedSecondsSince(timerData.startedAt);
       const timeLeft = Math.max(0, timerData.duration - elapsed);
       setRemaining(timeLeft);
 

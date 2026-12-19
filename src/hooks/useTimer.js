@@ -2,6 +2,7 @@ import { ref, remove } from 'firebase/database';
 import { useCallback } from 'react';
 import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { database } from '../utils/firebase';
+import { serverNow } from '../utils/serverTime';
 import { pauseRunningTimer } from '../utils/timerPause';
 
 /**
@@ -33,7 +34,7 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
     if (!boardId || !user) return;
     const timerObj = {
       duration, // total seconds
-      startedAt: Date.now(),
+      startedAt: serverNow(),
       isRunning: true,
       pausedRemaining: null,
       phase: workflowPhase
@@ -59,7 +60,7 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
     const updatedTimer = {
       ...timerData,
       duration: timerData.pausedRemaining,
-      startedAt: Date.now(),
+      startedAt: serverNow(),
       isRunning: true,
       pausedRemaining: null
     };
@@ -88,7 +89,7 @@ export const useTimer = ({ boardId, user, timerData, setTimerData, workflowPhase
     if (!boardId || !user || !timerData) return;
     const timerObj = {
       duration: timerData.duration,
-      startedAt: Date.now(),
+      startedAt: serverNow(),
       isRunning: true,
       pausedRemaining: null,
       phase: workflowPhase

@@ -11,6 +11,7 @@ import { database } from '../utils/firebase';
 import { getDefaultGroupName } from '../utils/groupName';
 import { parsePastedCards } from '../utils/pasteCards';
 import { getVisibleVotes } from '../utils/retrospectiveModeUtils';
+import { elapsedSecondsSince } from '../utils/serverTime';
 import { areOthersInteractionsVisible, isGroupingAllowed, isCardCreationAllowed } from '../utils/workflowUtils';
 import Card from './Card';
 import CardGroup from './CardGroup';
@@ -57,7 +58,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   // Check if column timer has expired
   const isColumnTimerExpired = columnData.timer && (
     (columnData.timer.isRunning && columnData.timer.startedAt &&
-      (Date.now() - columnData.timer.startedAt) / 1000 >= columnData.timer.duration) ||
+      elapsedSecondsSince(columnData.timer.startedAt) >= columnData.timer.duration) ||
     (columnData.timer.pausedRemaining !== null && columnData.timer.pausedRemaining !== undefined &&
       columnData.timer.pausedRemaining <= 0)
   );
@@ -224,7 +225,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
         timer: {
           ...timer,
           isRunning: false,
-          pausedRemaining: Math.max(0, (timer.duration || 0) - (timer.startedAt ? (Date.now() - timer.startedAt) / 1000 : 0)),
+          pausedRemaining: Math.max(0, (timer.duration || 0) - (timer.startedAt ? elapsedSecondsSince(timer.startedAt) : 0)),
           startedAt: null
         }
       } : columnData;

@@ -3,6 +3,14 @@ import { vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import Timer from './Timer';
 
+const serverTime = vi.hoisted(() => ({ setOffset: null }));
+vi.mock('firebase/database', () => ({
+  ref: vi.fn(),
+  onValue: vi.fn((_ref, callback) => {
+    serverTime.setOffset = offset => callback({ val: () => offset });
+  })
+}));
+
 // Mock the BoardContext
 vi.mock('../context/BoardContext', () => ({
   useBoardContext: vi.fn()
@@ -484,6 +492,30 @@ describe('Timer Component', () => {
         expect(screen.getByText(expected)).toBeInTheDocument();
         unmount();
       });
+    });
+  });
+
+  describe('clock skew', () => {
+    afterEach(() => serverTime.setOffset(0));
+
+    const renderRunning = startedAt => {
+      useBoardContext.mockReturnValue({
+        ...defaultMockContext,
+        timerData: { duration: 300, startedAt, isRunning: true, pausedRemaining: null, phase: 'CREATION' }
+      });
+      render(<Timer />);
+    };
+
+    test('counts down from server-aligned time when the local clock is off', () => {
+      // This device's clock is 2 minutes slow; the timer started 59.5 s ago in server time
+      serverTime.setOffset(120_000);
+      renderRunning(Date.now() + 120_000 - 59_500);
+      expect(screen.getByRole('timer')).toHaveAttribute('aria-label', '4:00 remaining');
+    });
+
+    test('never shows more than the duration for a timer started by a fast clock', () => {
+      renderRunning(Date.now() + 120_000);
+      expect(screen.getByRole('timer')).toHaveAttribute('aria-label', '5:00 remaining');
     });
   });
 });

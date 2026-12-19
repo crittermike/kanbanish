@@ -97,6 +97,7 @@ src/
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── exclusiveTimer.js        # startExclusiveTimer() — sets one timer and clears the others in one board transaction
 │   ├── timerPause.js            # pauseRunningTimer() — pauses the global or a column timer from current server state
+│   ├── serverTime.js            # serverNow(), elapsedSecondsSince() — server-aligned time (`.info/serverTimeOffset`) for timer startedAt/elapsed
 │   ├── reactionToggle.js        # toggleReaction() — card/group reaction toggle in one transaction
 │   ├── commentOrder.js          # sortCommentsByTime() — oldest-first comment order shared by Comments and the export
 │   ├── cardMove.js              # moveCardInColumns() — card move transactions shared by moveCard and undo/redo `move` ops

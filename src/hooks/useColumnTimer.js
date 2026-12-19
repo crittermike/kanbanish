@@ -3,6 +3,7 @@ import { useCallback } from 'react';
 import { patchExistingNode } from '../utils/cardEdit';
 import { startExclusiveTimer, supersedeTimerStarts } from '../utils/exclusiveTimer';
 import { database } from '../utils/firebase';
+import { serverNow } from '../utils/serverTime';
 import { pauseRunningTimer } from '../utils/timerPause';
 
 /**
@@ -31,7 +32,7 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, showNotification 
     const timerObj = {
       duration, // total seconds
       originalDuration: duration, // preserved for restart
-      startedAt: Date.now(),
+      startedAt: serverNow(),
       isRunning: true,
       pausedRemaining: null,
       phase: workflowPhase
@@ -58,7 +59,7 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, showNotification 
       ...timerData,
       duration: timerData.pausedRemaining,
       originalDuration: timerData.originalDuration || timerData.duration,
-      startedAt: Date.now(),
+      startedAt: serverNow(),
       isRunning: true,
       pausedRemaining: null
     };
@@ -86,7 +87,7 @@ export const useColumnTimer = ({ boardId, user, workflowPhase, showNotification 
     const timerObj = {
       duration: originalDuration,
       originalDuration,
-      startedAt: Date.now(),
+      startedAt: serverNow(),
       isRunning: true,
       pausedRemaining: null,
       phase: workflowPhase
