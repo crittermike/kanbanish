@@ -21,7 +21,8 @@ export function useGroupOperations({
   workflowPhase = 'CREATION',
   displayName = '',
   userColor = '',
-  recordAction = null // undo/redo recording function
+  recordAction = null, // undo/redo recording function
+  undo = null // undo function for notification action buttons
 }) {
   const { showNotification } = useNotification();
   // State for group interactions
@@ -183,11 +184,16 @@ export function useGroupOperations({
           redo: [{ type: 'remove', path: commentPath }]
         });
       }
+      showNotification('Comment deleted', {
+        actionLabel: 'Undo',
+        onAction: undo,
+        timeoutMs: 6000
+      });
     } catch (error) {
       console.error('Error deleting comment:', error);
       showNotification('Error deleting comment');
     }
-  }, [boardId, columnId, groupId, groupData.comments, showNotification, isCommentingAllowed, isCommentAuthor, recordAction]);
+  }, [boardId, columnId, groupId, groupData.comments, showNotification, isCommentingAllowed, isCommentAuthor, recordAction, undo]);
 
   const toggleComments = useCallback(() => {
     setShowComments(!showComments);

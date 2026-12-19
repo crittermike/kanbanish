@@ -62,7 +62,8 @@ function CardGroup({
     presenceData,
     displayName,
     userColor,
-    recordAction
+    recordAction,
+    undo
   } = useBoardContext();
   const { showNotification } = useNotification();
 
@@ -77,7 +78,8 @@ function CardGroup({
     workflowPhase,
     displayName,
     userColor,
-    recordAction
+    recordAction,
+    undo
   });
 
   const [isExpanded, setIsExpanded] = useState(
