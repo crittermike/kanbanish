@@ -137,6 +137,165 @@ describe('useBoardSeries', () => {
       expect(remove).toHaveBeenCalledWith('boards/should-be-overwritten/previousBoardId');
     });
 
+    describe('copying cards', () => {
+      const sourceBoard = () => ({
+        title: 'Sprint Retro',
+        columns: {
+          a_went: { title: 'Went well', cards: { w1: { content: 'Nice', votes: 2, created: 1 } } },
+          b_actions: {
+            title: 'Action Items',
+            cards: {
+              second: { content: 'Second', created: 20, createdBy: 'other', votes: 0 },
+              first: {
+                content: 'First',
+                color: 'blue',
+                tags: ['ops'],
+                description: 'Details',
+                votes: 3,
+                voters: { u1: 1, u2: 1, u3: 1 },
+                reactions: { '👍': { count: 1, users: { u1: true } } },
+                comments: { m1: { content: 'hi', timestamp: 5, createdBy: 'u1' } },
+                groupId: 'g1',
+                created: 10,
+                createdBy: 'other',
+                displayName: 'Other',
+                userColor: '#fff'
+              }
+            },
+            groups: { g1: { name: 'Group', cardIds: ['first'] } }
+          }
+        }
+      });
+
+      const startWith = async (options) => {
+        get.mockResolvedValueOnce(snapshot(sourceBoard()));
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        await act(async () => {
+          await result.current.startNextBoard(options);
+        });
+        return Object.values(set.mock.calls[0][1].columns);
+      };
+
+      it('starts every column empty when no columns are chosen', async () => {
+        const columns = await startWith();
+        expect(columns.map(c => c.cards)).toEqual([{}, {}]);
+        expect(columns.some(c => c.groups)).toBe(false);
+      });
+
+      it("copies the chosen column's cards with only text, color, labels and description kept", async () => {
+        const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1000);
+        let wentWell, actions;
+        try {
+          [wentWell, actions] = await startWith({ copyColumnIds: ['b_actions'] });
+        } finally {
+          nowSpy.mockRestore();
+        }
+
+        expect(wentWell.cards).toEqual({});
+        expect(actions.groups).toBeUndefined();
+        // Times count down from now (never in the future); the top card is newest
+        expect(Object.values(actions.cards).sort((a, b) => a.created - b.created)).toEqual([
+          {
+            content: 'First',
+            color: 'blue',
+            tags: ['ops'],
+            description: 'Details',
+            votes: 0,
+            created: 999,
+            createdBy: 'user-1',
+            displayName: '',
+            userColor: '',
+            carriedOver: true
+          },
+          {
+            content: 'Second',
+            votes: 0,
+            created: 1000,
+            createdBy: 'user-1',
+            displayName: '',
+            userColor: '',
+            carriedOver: true
+          }
+        ]);
+        // Copies get new IDs
+        expect(Object.keys(actions.cards)).not.toContain('first');
+      });
+
+      const copiedContents = async (board) => {
+        get.mockResolvedValueOnce(snapshot(board));
+        const { result } = renderHook(() => useBoardSeries(createProps()));
+        await act(async () => {
+          await result.current.startNextBoard({ copyColumnIds: ['a_col'] });
+        });
+        const [column] = Object.values(set.mock.calls[0][1].columns);
+        // The new column shows its (ungrouped) cards newest first
+        return Object.values(column.cards).sort((a, b) => b.created - a.created).map(c => c.content);
+      };
+
+      it('keeps the order the source column shows, including cards inside groups', async () => {
+        const contents = await copiedContents({
+          columns: {
+            a_col: {
+              title: 'Actions',
+              cards: {
+                top: { content: 'Newest loose', created: 50 },
+                g1: { content: 'Group first', created: 10, groupId: 'grp' },
+                g2: { content: 'Group second', created: 20, groupId: 'grp' },
+                bottom: { content: 'Oldest loose', created: 5 }
+              },
+              groups: { grp: { name: 'G', created: 30, cardIds: ['g1', 'g2'] } }
+            }
+          }
+        });
+        expect(contents).toEqual(['Newest loose', 'Group first', 'Group second', 'Oldest loose']);
+      });
+
+      it("keeps a group's shown order for cards created at the same time", async () => {
+        const contents = await copiedContents({
+          columns: {
+            a_col: {
+              title: 'Actions',
+              cards: {
+                a: { content: 'A', created: 10, groupId: 'grp' },
+                b: { content: 'B', created: 10, groupId: 'grp' }
+              },
+              groups: { grp: { name: 'G', created: 30, cardIds: ['b', 'a'] } }
+            }
+          }
+        });
+        expect(contents).toEqual(['B', 'A']);
+      });
+
+      it("saves the starter's current display name and color on the copies", async () => {
+        get.mockResolvedValueOnce(snapshot(sourceBoard()));
+        const { result } = renderHook(() => useBoardSeries({ ...createProps(), displayName: 'Me', userColor: '#123' }));
+        await act(async () => {
+          await result.current.startNextBoard({ copyColumnIds: ['b_actions'] });
+        });
+        const [, actions] = Object.values(set.mock.calls[0][1].columns);
+        Object.values(actions.cards).forEach(card => {
+          expect(card).toMatchObject({ createdBy: 'user-1', displayName: 'Me', userColor: '#123' });
+        });
+      });
+
+      it("leaves out teammates' hidden cards when the board is in the Add step", async () => {
+        const contents = await copiedContents({
+          settings: { retrospectiveMode: true, workflowPhase: 'CREATION' },
+          columns: {
+            a_col: {
+              title: 'Actions',
+              cards: {
+                mine: { content: 'Mine', created: 3, createdBy: 'user-1' },
+                theirs: { content: 'Theirs', created: 2, createdBy: 'other' },
+                carried: { content: 'Carried', created: 1, createdBy: 'other', carriedOver: true }
+              }
+            }
+          }
+        });
+        expect(contents).toEqual(['Mine', 'Carried']);
+      });
+    });
+
     it("keeps the current board's reordered column order on the next board", async () => {
       get.mockResolvedValueOnce(
         snapshot({

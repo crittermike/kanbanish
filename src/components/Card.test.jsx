@@ -823,6 +823,14 @@ describe('Card Component', () => {
       expect(screen.queryByRole('button', { description: 'Open card details' })).not.toBeInTheDocument();
     });
 
+    test("cards carried over from the previous board stay readable to everyone during Add", () => {
+      useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'CREATION' });
+      render(<Card {...mockProps} cardData={{ ...mockCardData, content: 'Carried', createdBy: 'someone-else', carriedOver: true }} />);
+
+      expect(screen.queryByRole('img', { name: 'Hidden card' })).not.toBeInTheDocument();
+      expect(screen.getByText('Carried')).toBeInTheDocument();
+    });
+
     test('each card is announced by its own text', () => {
       render(
         <>

@@ -448,7 +448,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
   // Board series operations (link boards into an ordered chain)
   const {
     startNextBoard, linkToPreviousBoard, unlinkFromSeries
-  } = useBoardSeries({ boardId, user });
+  } = useBoardSeries({ boardId, user, displayName, userColor });
 
   // Compute board-wide tags
   const boardTags = useMemo(() => {

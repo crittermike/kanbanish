@@ -6,7 +6,7 @@ import { sortColumnEntries } from '../utils/columnOrder';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
-import { WORKFLOW_PHASES } from '../utils/workflowUtils';
+import { shouldObfuscateCards, WORKFLOW_PHASES } from '../utils/workflowUtils';
 
 const DEFAULT_BOARD_TITLE = 'Untitled Board';
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz';
@@ -15,22 +15,93 @@ const ALPHABET = 'abcdefghijklmnopqrstuvwxyz';
 // corrupt chain in the database can never make us loop forever.
 const MAX_CHAIN_WALK = 500;
 
+// Card fields kept when copying cards to the next board; votes, reactions,
+// comments, grouping and authorship start fresh.
+const COPIED_CARD_FIELDS = ['content', 'color', 'tags', 'description'];
+
+const byCreated = (a, b) => (a.created || 0) - (b.created || 0);
+
+// The column's cards top to bottom as the board shows them when not sorting
+// by votes: groups and ungrouped cards newest first, each group's cards
+// oldest first. Cards whose group is gone count as ungrouped.
+function cardsInDisplayOrder(column) {
+  const cardEntries = Object.entries(column?.cards || {}).filter(([, card]) => card && typeof card === 'object');
+  const cards = Object.fromEntries(cardEntries);
+  const groups = column?.groups || {};
+  const items = Object.entries(groups)
+    .filter(([, group]) => group && typeof group === 'object')
+    .map(([groupId, group]) => {
+      // Start from the group's cardIds order, as CardGroup does, so cards
+      // created at the same time keep their shown order after the stable sort
+      const listed = (Array.isArray(group.cardIds) ? group.cardIds : [])
+        .filter(cardId => cards[cardId]?.groupId === groupId);
+      const unlisted = cardEntries
+        .filter(([cardId, card]) => card.groupId === groupId && !listed.includes(cardId))
+        .map(([cardId]) => cardId);
+      return {
+        created: group.created,
+        cards: [...new Set(listed), ...unlisted].map(cardId => cards[cardId]).sort(byCreated)
+      };
+    });
+  cardEntries
+    .map(([, card]) => card)
+    .filter(card => !card.groupId || !groups[card.groupId])
+    .forEach(card => items.push({ created: card.created, cards: [card] }));
+  return items.sort((a, b) => byCreated(b, a)).flatMap(item => item.cards);
+}
+
+function copyCards(column, { uid, now, skipOthersCards, displayName, userColor }) {
+  const visible = cardsInDisplayOrder(column)
+    .filter(card => !skipOthersCards || card.carriedOver || card.createdBy === uid);
+  const cards = {};
+  visible.forEach((card, index) => {
+    // Copies are ungrouped and shown newest first, so the top card is newest.
+    // Times count down from now so cards added later still sort above them.
+    // carriedOver keeps them readable to everyone during Add.
+    const copy = {
+      votes: 0,
+      created: now - index,
+      createdBy: uid,
+      displayName: displayName || '',
+      userColor: userColor || '',
+      carriedOver: true
+    };
+    COPIED_CARD_FIELDS.forEach(field => {
+      if (card[field] !== undefined && card[field] !== null) copy[field] = card[field];
+    });
+    cards[generateId()] = copy;
+  });
+  return cards;
+}
+
 /**
  * Build a fresh columns object from an existing board's columns, preserving
- * order and titles but starting with no cards. Used to clone the "shape" of a
- * board when starting the next board in a series.
+ * order and titles. Cards start empty, except in the columns listed in
+ * `copyColumnIds`, whose cards are copied (text, color, labels and description
+ * only). Used to clone the "shape" of a board when starting the next board in
+ * a series.
  *
  * @param {Object} sourceColumns - The source board's columns map
  * @param {Object} [sourceColumnOrder] - The source board's columnId → rank map
- * @returns {Object} A new columns map (empty cards, re-prefixed keys)
+ * @param {Object} [options]
+ * @param {string[]} [options.copyColumnIds] - Source column IDs whose cards to copy
+ * @param {string} [options.uid] - Author of copied cards
+ * @param {number} [options.now] - Creation time of copied cards
+ * @param {boolean} [options.skipOthersCards] - Leave out cards hidden from `uid` (source in the Add step)
+ * @param {string} [options.displayName] - Display name saved on copied cards
+ * @param {string} [options.userColor] - Avatar color saved on copied cards
+ * @returns {Object} A new columns map (re-prefixed keys)
  */
-function cloneColumnStructure(sourceColumns, sourceColumnOrder) {
+function cloneColumnStructure(sourceColumns, sourceColumnOrder, { copyColumnIds = [], uid = null, now = Date.now(), skipOthersCards = false, displayName = '', userColor = '' } = {}) {
   const columnsObj = {};
   const ordered = sortColumnEntries(sourceColumns, sourceColumnOrder);
 
-  ordered.forEach(([, column], index) => {
+  ordered.forEach(([columnId, column], index) => {
     const prefix = index < 26 ? ALPHABET[index] : `col${index}`;
-    const newColumn = { title: column?.title || '', cards: {} };
+    const cards = copyColumnIds.includes(columnId)
+      ? copyCards(column, { uid, now, skipOthersCards, displayName, userColor })
+      : {};
+    const newColumn = { title: column?.title || '', cards };
     if (column?.defaultTimerSeconds) {
       newColumn.defaultTimerSeconds = column.defaultTimerSeconds;
     }
@@ -79,15 +150,18 @@ function isSameData(stored, written) {
  * @param {Object|null} params.user - Current Firebase user
  * @returns {Object} Series operations
  */
-export const useBoardSeries = ({ boardId, user }) => {
+export const useBoardSeries = ({ boardId, user, displayName = '', userColor = '' }) => {
   /**
    * Create the next board in the series: clones the current board's column
-   * structure and settings (with empty cards), links the two boards together,
-   * and returns the new board ID so the caller can navigate to it.
+   * structure and settings (with empty cards, or copies of the cards in the
+   * chosen columns), links the two boards together, and returns the new board
+   * ID so the caller can navigate to it.
    *
+   * @param {Object} [options]
+   * @param {string[]} [options.copyColumnIds] - Current board's column IDs whose cards to copy
    * @returns {Promise<string|null>} The new board ID, or null if unavailable
    */
-  const startNextBoard = useCallback(async () => {
+  const startNextBoard = useCallback(async ({ copyColumnIds = [] } = {}) => {
     if (!boardId || !user) return null;
 
     const currentSnapshot = await get(ref(database, `boards/${boardId}`));
@@ -98,14 +172,20 @@ export const useBoardSeries = ({ boardId, user }) => {
     // Clone settings verbatim to keep the same "shape", but reset the
     // transient workflow position so the new board starts fresh.
     const settings = { ...(currentData.settings || {}) };
+    // Teammates' cards are hidden during Add, so they aren't copied then either
+    const skipOthersCards = shouldObfuscateCards(
+      settings.workflowPhase || WORKFLOW_PHASES.CREATION,
+      settings.retrospectiveMode
+    );
     settings.workflowPhase = WORKFLOW_PHASES.CREATION;
     settings.resultsViewIndex = 0;
 
+    const now = Date.now();
     const initialData = {
       title: refreshBoardTitleDate(currentData.title) || DEFAULT_BOARD_TITLE,
-      created: Date.now(),
+      created: now,
       owner: user.uid,
-      columns: cloneColumnStructure(currentData.columns, currentData.columnOrder),
+      columns: cloneColumnStructure(currentData.columns, currentData.columnOrder, { copyColumnIds, uid: user.uid, now, skipOthersCards, displayName, userColor }),
       settings,
       previousBoardId: boardId
     };
@@ -182,7 +262,7 @@ export const useBoardSeries = ({ boardId, user }) => {
     }
 
     return newBoardId;
-  }, [boardId, user]);
+  }, [boardId, user, displayName, userColor]);
 
   /**
    * Link the current board to a previously-created board as its predecessor.

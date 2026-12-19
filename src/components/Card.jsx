@@ -110,9 +110,9 @@ const CardContent = ({
   onOpen = null,
   children
 }) => {
-  // During Add, each person sees only their own cards
+  // During Add, each person sees only their own cards (and cards carried over from the previous board)
   const isCreator = cardData.createdBy && userId && cardData.createdBy === userId;
-  const showObfuscatedText = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator;
+  const showObfuscatedText = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator && !cardData.carriedOver;
   const openHintId = useId();
 
   // Nested interactive elements (e.g. Markdown links) keep their own key behavior

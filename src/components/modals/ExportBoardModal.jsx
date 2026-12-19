@@ -51,7 +51,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
     // While cards are hidden (Add step), leave out cards the current user didn't create
     const hideOthersCards = shouldObfuscateCards(workflowPhase, retrospectiveMode);
-    const isCardHidden = card => hideOthersCards && card.createdBy !== user?.uid;
+    const isCardHidden = card => hideOthersCards && card.createdBy !== user?.uid && !card.carriedOver;
 
     // Until Discuss, export only the current user's own votes, comments and reactions, like the board shows
     const hideOthersInteractions = retrospectiveMode && !INTERACTIONS_REVEALED_PHASES.includes(workflowPhase);

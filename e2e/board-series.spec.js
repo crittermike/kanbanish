@@ -14,6 +14,8 @@ test.describe('Board series', () => {
     const startNextBtn = page.getByRole('menuitem', { name: /start next board/i });
     await expect(startNextBtn).toBeVisible();
     await startNextBtn.click();
+    await page.getByRole('dialog', { name: 'Start next board' })
+      .getByRole('button', { name: 'Start', exact: true }).click();
 
     // We should navigate to a NEW board with a different id.
     await expect(page).toHaveURL(url => {
@@ -39,6 +41,41 @@ test.describe('Board series', () => {
     await expect(page).toHaveURL(secondBoardUrl);
     await expect(page.locator('.column-title')).toHaveText([/^To Do/, /^In Progress/, /^Done/]);
     await expect(page.locator('.card')).toHaveCount(0);
+  });
+
+  test('start next board can copy cards from a chosen column', async ({ page }) => {
+    await createBoard(page);
+    const firstBoardId = new URL(page.url()).searchParams.get('board');
+    await addCard(page, 'Carry this over');
+
+    await page.getByRole('button', { name: /board actions/i }).click();
+    await page.getByRole('menuitem', { name: /start next board/i }).click();
+    const dialog = page.getByRole('dialog', { name: 'Start next board' });
+    await dialog.getByLabel('Copy cards from To Do').check();
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+
+    await expect(page).toHaveURL(url => {
+      const boardId = url.searchParams.get('board');
+      return !!boardId && boardId !== firstBoardId;
+    });
+    await expect(page.getByRole('button', { name: /previous board in series/i })).toBeVisible({ timeout: 10000 });
+    await expect(page.locator('.column').first().locator('.card')).toHaveText([/Carry this over/]);
+    await expect(page.locator('.card')).toHaveCount(1);
+  });
+
+  test('cancelling start next board creates no board', async ({ page }) => {
+    await createBoard(page);
+    const boardUrl = page.url();
+    const menuButton = page.getByRole('button', { name: /board actions/i });
+    await menuButton.click();
+    await page.getByRole('menuitem', { name: /start next board/i }).click();
+    await page.getByRole('dialog', { name: 'Start next board' })
+      .getByRole('button', { name: 'Cancel' }).click();
+
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(menuButton).toBeFocused();
+    await expect(page).toHaveURL(boardUrl);
+    await expect(page.getByRole('button', { name: /next board in series/i })).toHaveCount(0);
   });
 
   test('link to previous board via paste shows the previous pager', async ({ page }) => {
