@@ -20,7 +20,7 @@ const STORAGE_KEY_PREFIX = 'kanbanish-collapsed-';
  * @param {Function} props.addNewColumn - Callback to add a new column
  */
 const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard }) => {
-  const { retrospectiveMode, workflowPhase, boardId, columnOrder } = useBoardContext();
+  const { retrospectiveMode, workflowPhase, boardId, columnOrder, recordAction } = useBoardContext();
   const { showNotification } = useNotification();
   const [moveAnnouncement, setMoveAnnouncement] = useState('');
 
@@ -62,14 +62,25 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
 
   const handleMoveColumn = useCallback((columnId, direction) => {
     const title = columns?.[columnId]?.title?.trim() || 'Column';
+    // Full rank map of the order shown before the move, so undo restores it
+    // even on boards that had no columnOrder yet
+    const previousOrder = Object.fromEntries(
+      sortColumnEntries(columns, columnOrder).map(([id], rank) => [id, rank])
+    );
+    const path = `boards/${boardId}`;
     moveColumn(boardId, columnId, direction).then(orders => {
+      recordAction?.({
+        description: 'Column moved',
+        undo: [{ type: 'setChildren', path, children: { columnOrder: previousOrder } }],
+        redo: [{ type: 'setChildren', path, children: { columnOrder: orders } }]
+      });
       if (orders?.[columnId] !== undefined) {
         setMoveAnnouncement(`${title} moved to position ${orders[columnId] + 1} of ${Object.keys(orders).length}`);
       }
     }, () => {
       showNotification('Could not move the column. Please try again.');
     });
-  }, [boardId, columns, showNotification]);
+  }, [boardId, columns, columnOrder, recordAction, showNotification]);
 
   const sortedColumns = sortColumnEntries(columns, columnOrder);
 

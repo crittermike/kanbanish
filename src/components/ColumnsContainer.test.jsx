@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
+import { sortColumnEntries } from '../utils/columnOrder';
 import ColumnsContainer from './ColumnsContainer';
 
 // Mock react-feather
@@ -251,6 +252,44 @@ describe('ColumnsContainer', () => {
 
       fireEvent.click(screen.getByText('move-right-a_col1'));
       await waitFor(() => expect(region).toHaveTextContent('Column moved to position 2 of 3'));
+    });
+
+    test('records a Column moved action whose undo and redo write the full columnOrder map', async () => {
+      const recordAction = vi.fn();
+      const columns = { ...mockColumns, x_new: { title: 'Added', order: 3, cards: {}, groups: {} } };
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      const movedOrder = { b_col2: 0, a_col1: 1, c_col3: 2, x_new: 3 };
+      mockMoveColumn.mockResolvedValue(movedOrder);
+      render(<ColumnsContainer columns={columns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+
+      await waitFor(() => expect(recordAction).toHaveBeenCalledTimes(1));
+      const action = recordAction.mock.calls[0][0];
+      expect(action.description).toBe('Column moved');
+      expect(action.undo).toEqual([{
+        type: 'setChildren',
+        path: 'boards/test-board',
+        children: { columnOrder: { a_col1: 0, b_col2: 1, c_col3: 2, x_new: 3 } }
+      }]);
+      expect(action.redo).toEqual([{ type: 'setChildren', path: 'boards/test-board', children: { columnOrder: movedOrder } }]);
+
+      // Undo puts the column back in place without touching column nodes; redo re-applies the move
+      const order = op => sortColumnEntries(columns, op.children.columnOrder).map(([id]) => id);
+      expect(order(action.undo[0])).toEqual(['a_col1', 'b_col2', 'c_col3', 'x_new']);
+      expect(order(action.redo[0])).toEqual(['b_col2', 'a_col1', 'c_col3', 'x_new']);
+    });
+
+    test('records no action when the move is rejected', async () => {
+      const recordAction = vi.fn();
+      useBoardContext.mockReturnValue({ ...mockBoardContext, recordAction });
+      mockMoveColumn.mockRejectedValue(new Error('gone'));
+      render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalledWith('Could not move the column. Please try again.'));
+      expect(recordAction).not.toHaveBeenCalled();
     });
 
     test('hides move buttons when columns cannot be added', () => {
