@@ -167,8 +167,10 @@ function CardGroup({
       .filter(Boolean); // Remove null entries
 
     if (sortByVotes) {
+      // Equal votes fall back to the unsorted order (oldest first)
       return cardsArray.sort((a, b) =>
-        getVisibleVotes(b, user?.uid, shouldHideOthersInteractions) - getVisibleVotes(a, user?.uid, shouldHideOthersInteractions)
+        (getVisibleVotes(b, user?.uid, shouldHideOthersInteractions) - getVisibleVotes(a, user?.uid, shouldHideOthersInteractions)) ||
+        ((a.created || 0) - (b.created || 0))
       );
     } else {
       return cardsArray.sort((a, b) => (a.created || 0) - (b.created || 0));

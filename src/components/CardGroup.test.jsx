@@ -440,6 +440,20 @@ describe('CardGroup Component', () => {
     expect(cards[1]).toHaveTextContent('Second card');
   });
 
+  test('keeps cards with equal votes oldest first when sorting by votes', () => {
+    const tiedColumn = {
+      cards: {
+        card1: { content: 'Older card', votes: 2, created: 1000, groupId: 'group123' },
+        card2: { content: 'Newer card', votes: 2, created: 2000, groupId: 'group123' }
+      }
+    };
+    render(<CardGroup {...mockProps} groupData={{ ...mockGroupData, cardIds: ['card2', 'card1'] }} columnData={tiedColumn} sortByVotes={true} />);
+
+    const cards = screen.getAllByTestId('card-content');
+    expect(cards[0]).toHaveTextContent('Older card');
+    expect(cards[1]).toHaveTextContent('Newer card');
+  });
+
   test('shows voting controls for groups when voting is enabled', () => {
     // Override context for interactions phase
     const interactionsContext = { ...mockBoardContext, workflowPhase: 'INTERACTIONS' };
