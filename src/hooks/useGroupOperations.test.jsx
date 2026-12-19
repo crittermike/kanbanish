@@ -371,6 +371,21 @@ describe('useGroupOperations', () => {
       expect(remove).toHaveBeenCalled();
     });
 
+    it('shows a "Comment deleted" toast whose Undo runs the shared undo', async () => {
+      const undo = vi.fn();
+      const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction: vi.fn(), undo }));
+
+      await act(async () => {
+        await result.current.deleteComment('comment1');
+      });
+
+      expect(mockShowNotification).toHaveBeenCalledWith('Comment deleted', {
+        actionLabel: 'Undo',
+        onAction: undo,
+        timeoutMs: 6000
+      });
+    });
+
     it('records an undoable add that removes the new comment', async () => {
       const recordAction = vi.fn();
       const { result } = renderHook(() => useGroupOperations({ ...mockProps, recordAction }));
@@ -439,6 +454,7 @@ describe('useGroupOperations', () => {
 
       expect(recordAction).not.toHaveBeenCalled();
       expect(mockShowNotification).toHaveBeenCalledWith('Error deleting comment');
+      expect(mockShowNotification).not.toHaveBeenCalledWith('Comment deleted', expect.anything());
       consoleSpy.mockRestore();
     });
 
