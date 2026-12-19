@@ -43,7 +43,6 @@ describe('Board URL settings', () => {
     updateMultipleVotesAllowed: vi.fn(),
     retrospectiveMode: false,
     resetAllVotes: vi.fn(),
-    openExistingBoard: vi.fn(),
     updateBoardTitle: vi.fn(),
     darkMode: true,
     updateDarkMode: vi.fn(),

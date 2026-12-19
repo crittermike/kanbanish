@@ -14,7 +14,6 @@ import { useUndoRedo } from '../hooks/useUndoRedo';
 import { useVoting } from '../hooks/useVoting';
 import { useWorkflow } from '../hooks/useWorkflow';
 import { database, auth, signInAnonymously, get } from '../utils/firebase';
-import { generateId } from '../utils/ids';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 import { useNotification } from './NotificationContext';
 
@@ -467,83 +466,6 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
 
   // Context value
   const value = useMemo(() => {
-    // Create a new board with specified template columns, title, and optional settings overrides
-    const createNewBoard = (templateColumns = null, newBoardTitle = DEFAULT_BOARD_TITLE, settingsOverride = null) => {
-      if (!user) {
-        return null;
-      }
-
-      const newBoardId = generateId();
-      const newBoardRef = ref(database, `boards/${newBoardId}`);
-
-      // Default columns if no template specified
-      const columnsToCreate = templateColumns || ['To Do', 'In Progress', 'Done'];
-
-      // Build columns object with ordered prefixes
-      const columnsObj = {};
-
-      // Using alphabet prefixes to ensure correct ordering
-      const alphabet = 'abcdefghijklmnopqrstuvwxyz';
-
-      columnsToCreate.forEach((columnTitle, index) => {
-        // Use alphabet prefixes up to 26 columns, then fallback to numeric prefixes
-        const prefix = index < 26 ? alphabet[index] : `col${index}`;
-        columnsObj[`${prefix}_${generateId()}`] = {
-          title: columnTitle,
-          cards: {}
-        };
-      });
-
-      // Only allow a safe subset of settings to be overridden on creation
-      const allowedOverrideKeys = ['votingEnabled', 'downvotingEnabled', 'multipleVotesAllowed', 'votesPerUser', 'retrospectiveMode', 'sortByVotes', 'showDisplayNames'];
-      const sanitizedOverrides = {};
-      if (settingsOverride && typeof settingsOverride === 'object') {
-        allowedOverrideKeys.forEach(k => {
-          if (settingsOverride[k] !== undefined) {
-            sanitizedOverrides[k] = settingsOverride[k];
-          }
-        });
-      }
-
-      const initialData = {
-        title: newBoardTitle,
-        created: Date.now(),
-        owner: user.uid,
-        columns: columnsObj,
-        settings: {
-          // Voting is off by default; the steps require it
-          votingEnabled: sanitizedOverrides.retrospectiveMode === true,
-          downvotingEnabled: false, // Default to disabled for new boards
-          multipleVotesAllowed: false, // Default to not allowing multiple votes
-          votesPerUser: 5,
-          sortByVotes: false, // Default to chronological
-          retrospectiveMode: false, // Default to disabled (cards are visible)
-          workflowPhase: WORKFLOW_PHASES.CREATION, // Default to creation phase
-          resultsViewIndex: 0, // Default to first result
-          showDisplayNames: false, // Default to off
-          detailNavigationHintsDismissed: false,
-          // Apply any overrides parsed from URL (validated/whitelisted)
-          ...sanitizedOverrides
-        }
-      };
-
-      set(newBoardRef, initialData)
-        .then(() => {
-          setBoardId(newBoardId);
-          setBoardTitle(DEFAULT_BOARD_TITLE);
-        })
-        .catch(error => {
-          console.error('Error creating board:', error);
-        });
-
-      return newBoardId;
-    };
-
-    // Open an existing board
-    const openExistingBoard = boardIdToOpen => {
-      setBoardId(boardIdToOpen);
-    };
-
     // Save a board title. The undo entry is recorded right away so it keeps its place in
     // history, and is dropped again if the save fails.
     const saveBoardTitle = newTitle => {
@@ -618,7 +540,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     setVotesPerUser, updateVotesPerUser, retrospectiveMode,
     setRetrospectiveMode, updateBoardSettings,
     showDisplayNames, updateShowDisplayNames, detailNavigationHintsDismissed,
-    boardRef, createNewBoard, openExistingBoard, moveCard, resetAllVotes,
+    boardRef, moveCard, resetAllVotes,
     getTotalVotes, getUserVoteCount, getTotalVotesRemaining, darkMode,
       updateDarkMode,
       // Tags
