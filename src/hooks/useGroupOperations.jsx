@@ -125,7 +125,7 @@ export function useGroupOperations({
 
     // Check if interactions are disabled
     if (!isCommentingAllowed()) {
-      showNotification('Comments are disabled until cards are revealed');
+      showNotification('Comment editing is disabled until cards are revealed');
       // false keeps the editor open with the draft
       return false;
     }
@@ -135,7 +135,8 @@ export function useGroupOperations({
       return;
     }
     if (!isCommentAuthor(existingComment)) {
-      return false;
+      showNotification('Only the author can edit this comment');
+      return;
     }
 
     const parentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;

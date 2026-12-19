@@ -416,7 +416,7 @@ export function useCardOperations({
       // Check if user is the author of this comment
       if (!isCommentAuthor(existingComment)) {
         showNotification('Only the author can edit this comment');
-        return false;
+        return;
       }
 
       const parentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;

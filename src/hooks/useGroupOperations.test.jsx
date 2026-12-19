@@ -121,7 +121,7 @@ describe('useGroupOperations', () => {
       });
 
       expect(saved).toBe(false);
-      expect(mockShowNotification).toHaveBeenCalledWith('Comments are disabled until cards are revealed');
+      expect(mockShowNotification).toHaveBeenCalledWith('Comment editing is disabled until cards are revealed');
       expect(runTransaction).not.toHaveBeenCalled();
     });
 
@@ -486,7 +486,8 @@ describe('useGroupOperations', () => {
         await result.current.deleteComment('comment1');
       });
 
-      expect(saved).toBe(false);
+      expect(saved).toBeUndefined();
+      expect(mockShowNotification).toHaveBeenCalledWith('Only the author can edit this comment');
       expect(recordAction).not.toHaveBeenCalled();
       expect(set).not.toHaveBeenCalled();
       expect(runTransaction).not.toHaveBeenCalled();

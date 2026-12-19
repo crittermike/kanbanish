@@ -1090,7 +1090,7 @@ describe('useCardOperations', () => {
 
       expect(set).not.toHaveBeenCalled();
       expect(mockShowNotification).toHaveBeenCalledWith('Only the author can edit this comment');
-      expect(saved).toBe(false);
+      expect(saved).toBeUndefined();
     });
 
     it('should delete a comment the user authored', async () => {
