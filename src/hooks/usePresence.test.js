@@ -148,6 +148,50 @@ describe('usePresence', () => {
     });
   });
 
+  describe('failed cleanup removals', () => {
+    let consoleErrorSpy;
+
+    beforeEach(() => {
+      consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('logs rejected presence and activity removals on unmount', async () => {
+      const { unmount } = renderHook(() => usePresence(createMockProps()));
+      const error = new Error('PERMISSION_DENIED');
+      remove.mockClear();
+      remove.mockImplementation(() => Promise.reject(error));
+
+      await act(async () => {
+        unmount();
+      });
+
+      expect(remove).toHaveBeenCalledTimes(2);
+      expect(consoleErrorSpy).toHaveBeenCalledWith('Error removing presence:', error);
+      expect(consoleErrorSpy).toHaveBeenCalledWith('Error removing card creation activity:', error);
+      remove.mockImplementation(() => Promise.resolve());
+    });
+
+    it('logs a rejected activity removal on beforeunload', async () => {
+      const { unmount } = renderHook(() => usePresence(createMockProps()));
+      const error = new Error('offline');
+      remove.mockClear();
+      remove.mockImplementation(() => Promise.reject(error));
+
+      await act(async () => {
+        window.dispatchEvent(new Event('beforeunload'));
+      });
+
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith('Error removing card creation activity:', error);
+      remove.mockImplementation(() => Promise.resolve());
+      unmount();
+    });
+  });
+
   describe('getUsersAddingCardsInColumn', () => {
     it('should filter users by columnId', () => {
       mockProps = createMockProps();
