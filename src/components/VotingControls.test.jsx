@@ -73,8 +73,18 @@ describe('VotingControls', () => {
   });
 
   test('shows "No votes left" when limit reached and user has not upvoted', () => {
-    render(<VotingControls onUpvote={vi.fn()} onDownvote={vi.fn()} limitReached />);
-    expect(screen.getByRole('button', { name: 'Upvote' })).toHaveAttribute('title', 'No votes left');
+    const onUpvote = vi.fn();
+    render(<VotingControls onUpvote={onUpvote} onDownvote={vi.fn()} limitReached />);
+    const upvote = screen.getByRole('button', { name: 'Upvote (no votes left)' });
+    expect(upvote).toHaveAttribute('title', 'No votes left');
+    expect(upvote).toBeEnabled();
+    fireEvent.click(upvote);
+    expect(onUpvote).toHaveBeenCalledTimes(1);
+  });
+
+  test('disabled at the vote limit keeps the "Upvote" label', () => {
+    render(<VotingControls onUpvote={vi.fn()} onDownvote={vi.fn()} limitReached disabled />);
+    expect(screen.getByRole('button', { name: 'Upvote' })).toBeDisabled();
   });
 
   test('keeps "Upvote" title when limit reached but user already upvoted', () => {
