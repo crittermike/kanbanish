@@ -402,7 +402,8 @@ export function useCardOperations({
     // Check if interactions are disabled
     if (!isCommentingAllowed()) {
       showNotification('Comment editing is disabled until cards are revealed');
-      return;
+      // false keeps the editor open with the draft
+      return false;
     }
 
     try {

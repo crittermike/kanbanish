@@ -516,6 +516,25 @@ describe('useWorkflow', () => {
       expect(items[1].votes).toBe(0);
     });
 
+    it('should break vote ties by column display order (columnOrder)', () => {
+      mockProps = createMockProps({
+        columns: {
+          a_first: {
+            cards: { cardA: { content: 'In a_first', votes: 3 } }
+          },
+          b_second: {
+            cards: { cardB: { content: 'In b_second', votes: 3 } }
+          }
+        },
+        columnOrder: { b_second: 0, a_first: 1 }
+      });
+      const { result } = renderHook(() => useWorkflow(mockProps));
+
+      const items = result.current.getSortedItemsForResults();
+
+      expect(items.map(item => item.id)).toEqual(['cardB', 'cardA']);
+    });
+
     it('should include items from multiple columns', () => {
       mockProps = createMockProps({
         columns: {

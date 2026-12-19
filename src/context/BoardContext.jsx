@@ -427,7 +427,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     startFlow, endFlow, goToPhase,
     navigateResults, goToResult, getSortedItemsForResults
   } = useWorkflow({
-    updateBoardSettings, columns, workflowPhase, retrospectiveMode,
+    updateBoardSettings, columns, columnOrder, workflowPhase, retrospectiveMode,
     resultsViewIndex, removeAllGrouping, flowStartedAt, resetPoll, resetHealthCheck,
     resetDiscussedItems, showNotification
   });

@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { sortColumnEntries } from '../utils/columnOrder';
 import { WORKFLOW_PHASES, hasCardAddedSince } from '../utils/workflowUtils';
 
 const isHealthOrPoll = phase => [
@@ -16,6 +17,7 @@ const isHealthOrPoll = phase => [
  * @param {Object} params
  * @param {Function} params.updateBoardSettings - Function to update board settings in Firebase
  * @param {Object} params.columns - Board columns data
+ * @param {Object} [params.columnOrder] - The board's columnId → rank map (display order)
  * @param {string} params.workflowPhase - Current workflow phase
  * @param {boolean} params.retrospectiveMode - Whether a run is in progress
  * @param {number} params.resultsViewIndex - Current results view index
@@ -28,7 +30,7 @@ const isHealthOrPoll = phase => [
  * @returns {Object} Workflow operations
  */
 export const useWorkflow = ({
-  updateBoardSettings, columns, workflowPhase, retrospectiveMode = false,
+  updateBoardSettings, columns, columnOrder, workflowPhase, retrospectiveMode = false,
   resultsViewIndex, removeAllGrouping, flowStartedAt = null, resetPoll, resetHealthCheck,
   resetDiscussedItems, showNotification
 }) => {
@@ -115,8 +117,8 @@ export const useWorkflow = ({
   const getSortedItemsForResults = useCallback(() => {
     const allItems = [];
 
-    Object.keys(columns).forEach(columnId => {
-      const columnData = columns[columnId];
+    // Walk columns in display order so tied items follow the columns people see
+    sortColumnEntries(columns, columnOrder).forEach(([columnId, columnData]) => {
 
       // Add individual cards (not in groups)
       Object.keys(columnData.cards || {}).forEach(cardId => {
@@ -145,9 +147,9 @@ export const useWorkflow = ({
       });
     });
 
-    // Sort by votes (descending)
+    // Sort by votes (descending); the stable sort keeps display order for ties
     return allItems.sort((a, b) => b.votes - a.votes);
-  }, [columns]);
+  }, [columns, columnOrder]);
 
   // Results navigation
   const navigateResults = useCallback(direction => {
