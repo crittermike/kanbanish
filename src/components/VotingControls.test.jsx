@@ -13,6 +13,19 @@ describe('VotingControls', () => {
     expect(screen.getByText('3')).not.toHaveClass('zero');
   });
 
+  test('exposes the count to screen readers as "N votes"', () => {
+    const { rerender } = render(<VotingControls votes={3} onUpvote={vi.fn()} onDownvote={vi.fn()} />);
+
+    expect(screen.getByText('3 votes')).toHaveClass('visually-hidden');
+    expect(screen.getByText('3')).toHaveAttribute('aria-hidden', 'true');
+
+    rerender(<VotingControls votes={1} onUpvote={vi.fn()} onDownvote={vi.fn()} />);
+    expect(screen.getByText('1 vote')).toBeInTheDocument();
+
+    rerender(<VotingControls onUpvote={vi.fn()} onDownvote={vi.fn()} />);
+    expect(screen.getByText('0 votes')).toBeInTheDocument();
+  });
+
   test('calls handlers when enabled', () => {
     const onUpvote = vi.fn();
     const onDownvote = vi.fn();

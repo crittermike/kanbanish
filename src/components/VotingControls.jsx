@@ -52,7 +52,8 @@ const VotingControls = React.memo(({
       >
         <ChevronUp size={16} strokeWidth={2.5} aria-hidden="true" />
       </button>
-      <span className={`vote-count${count === 0 ? ' zero' : ''}`}>{count}</span>
+      <span className={`vote-count${count === 0 ? ' zero' : ''}`} aria-hidden="true">{count}</span>
+      <span className="visually-hidden">{count === 1 ? '1 vote' : `${count} votes`}</span>
       {hasDown && (
         <button
           className={`vote-button downvote-button${downActive ? ' active' : ''}`}
