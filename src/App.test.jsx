@@ -44,8 +44,6 @@ vi.mock('./context/BoardContext', () => ({
     sortByVotes: false,
     setSortByVotes: vi.fn(),
     boardRef: null,
-    createNewBoard: vi.fn(),
-    openExistingBoard: vi.fn(),
     moveCard: vi.fn(),
     getAllUsersAddingCards: vi.fn().mockReturnValue([])
   }),
