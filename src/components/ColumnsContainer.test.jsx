@@ -244,9 +244,10 @@ describe('ColumnsContainer', () => {
     });
 
     test('replaces the live region text node on each successful move, even when the text repeats', async () => {
+      const moved = { previous: { a_col1: 0, b_col2: 1, c_col3: 2 }, next: { b_col2: 0, a_col1: 1, c_col3: 2 } };
       mockMoveColumn
-        .mockResolvedValueOnce({ b_col2: 0, a_col1: 1, c_col3: 2 })
-        .mockResolvedValueOnce({ b_col2: 0, a_col1: 1, c_col3: 2 })
+        .mockResolvedValueOnce(moved)
+        .mockResolvedValueOnce(moved)
         .mockRejectedValueOnce(new Error('nope'));
       render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
       const region = screen.getByTestId('move-announcement');
