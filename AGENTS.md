@@ -42,7 +42,7 @@ src/
 │   ├── Board.jsx                # Main board layout: header, settings panel, columns (600+ lines)
 │   ├── Dashboard.jsx            # Landing page: one-click template tiles, join, recent boards
 │   ├── BoardUnavailable.jsx     # Shown instead of the board when its ID has no board or can't be read
-│   ├── Column.jsx               # Single column with cards
+│   ├── Column.jsx               # Single column with cards; header ⋮ "Column actions" menu (HeaderMenu): Move left/right, Collapse, Delete
 │   ├── Card.jsx                 # Individual card (content, votes, reactions, comments)
 │   ├── CardGroup.jsx            # Grouped cards container
 │   ├── CardHoverActions.jsx     # Hover action buttons on cards
@@ -92,6 +92,7 @@ src/
 │   ├── platform.js              # isMacPlatform() — shared Mac detection for shortcut handling/labels
 │   ├── cssUrl.js                # toCssUrl() — quoted, escaped CSS url("...") for custom background URLs
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
+│   ├── columnOrder.js           # sortColumnEntries(), getNextColumnOrder(), getMovedColumnOrders() — column display order
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── exclusiveTimer.js        # startExclusiveTimer() — sets one timer and clears the others in one board transaction
 │   ├── timerPause.js            # pauseRunningTimer() — pauses the global or a column timer from current server state
@@ -214,8 +215,10 @@ boards/{boardId}/
   owner: string (uid)
   previousBoardId?: string (board series: link to the predecessor board)
   nextBoardId?: string     (board series: link to the successor board)
+  columnOrder?/{columnId}: number (display rank; Move left/right writes the whole map into the existing board in one runTransaction)
   columns/{columnId}/
     title: string
+    order?: number   (fallback position for columns not in columnOrder; set on new columns)
     cards/{cardId}/
       content: string
       votes: number
@@ -267,6 +270,7 @@ users/{userId}/preferences/
 ### Key Data Conventions
 
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
+- **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns in the board's `columnOrder` map come first by rank, then the rest by their optional `order`, with columns lacking both first in ID order (so older boards keep their layout). Moves write the whole `columnOrder` map into the existing board in one `runTransaction` (`setChildrenOfExistingNode`) so concurrent moves can't interleave, never touch column nodes (which would recreate a deleted column) and never recreate a deleted board. Use it anywhere columns are listed in display order.
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
 - **Comment writes** (add, edit, and undo/redo that restores a comment, a `setChild` op in `useUndoRedo`) write `comments/{id}` inside the card or group in one `runTransaction` (`setChildOfExistingNode` in `utils/cardEdit.js`) and fail instead of recreating a card or group someone else deleted or moved
 - **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card and group votes write both in one `runTransaction` on the card or group node so they stay in step, the total never goes below zero and the vote limit is rechecked against the latest entry; a transaction the SDK cancels for an overlapping local write (`Error("set")`) is retried; Reset all votes clears only `votes`/`voters` on each card and group in its own `runTransaction`, so it keeps concurrent edits and never recreates deleted or moved items

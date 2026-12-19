@@ -4,6 +4,7 @@ import { useBoardContext, DEFAULT_BOARD_TITLE } from '../../context/BoardContext
 import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { copyText } from '../../utils/clipboard';
+import { sortColumnEntries } from '../../utils/columnOrder';
 import { sortCommentsByTime } from '../../utils/commentOrder';
 import { filterVisibleInteractionData } from '../../utils/retrospectiveModeUtils';
 import { shouldObfuscateCards, WORKFLOW_PHASES } from '../../utils/workflowUtils';
@@ -25,7 +26,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
   const [format, setFormat] = useState('markdown');
   const [exportedContent, setExportedContent] = useState('');
   const {
-    boardTitle, columns, user, workflowPhase, retrospectiveMode, sortByVotes, getHealthCheckStats, getPollStats
+    boardTitle, columns, columnOrder, user, workflowPhase, retrospectiveMode, sortByVotes, getHealthCheckStats, getPollStats
   } = useBoardContext();
   const { showNotification } = useNotification();
   const modalRef = useRef(null);
@@ -45,10 +46,8 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
       return boardData;
     }
 
-    // Sort columns by their ID to maintain the same order as displayed on board
-    const sortedColumns = Object.entries(columns).sort((a, b) => {
-      return a[0].localeCompare(b[0]);
-    });
+    // Sort columns in the same order as displayed on the board
+    const sortedColumns = sortColumnEntries(columns, columnOrder);
 
     // While cards are hidden (Add step), leave out cards the current user didn't create
     const hideOthersCards = shouldObfuscateCards(workflowPhase, retrospectiveMode);
@@ -71,7 +70,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     const byVotes = (a, b) => sortVotes(b) - sortVotes(a);
     const newestFirst = (a, b) => (b.created || 0) - (a.created || 0);
     const oldestFirst = (a, b) => (a.created || 0) - (b.created || 0);
-    const columnOrder = sortByVotes ? byVotes : newestFirst;
+    const itemOrder = sortByVotes ? byVotes : newestFirst;
     const groupCardOrder = sortByVotes ? byVotes : oldestFirst;
 
     // Process each column
@@ -94,7 +93,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         const sortedGroups = Object.values(column.groups)
           .filter(rawGroup => rawGroup && rawGroup.cardIds)
           .map(withVisibleInteractions)
-          .sort(columnOrder);
+          .sort(itemOrder);
         sortedGroups.forEach(group => {
           if (hideOthersCards && !group.cardIds.some(cardId => {
             const card = column.cards?.[cardId];
@@ -188,7 +187,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         const sortedCards = Object.values(column.cards)
           .filter(Boolean)
           .map(withVisibleInteractions)
-          .sort(columnOrder);
+          .sort(itemOrder);
         sortedCards.forEach(card => {
           // Only include cards that are not in any group
           if (!card.groupId && !isCardHidden(card)) {
@@ -236,7 +235,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     });
 
     return boardData;
-  }, [columns, boardTitle, user, workflowPhase, retrospectiveMode, sortByVotes]);
+  }, [columns, columnOrder, boardTitle, user, workflowPhase, retrospectiveMode, sortByVotes]);
 
   /**
    * Aggregate health check and poll results (never individual ratings)
