@@ -5,6 +5,7 @@ import {
   supersedeTimerStarts
 } from './exclusiveTimer';
 import { database } from './firebase';
+import { elapsedSecondsSince, serverNow } from './serverTime';
 
 const MAX_CANCELLED_PAUSE_RETRIES = 3;
 
@@ -18,7 +19,7 @@ const MAX_CANCELLED_PAUSE_RETRIES = 3;
 // later action supersedes it.
 export async function pauseRunningTimer(boardId, columnId) {
   // Taken now, so waiting for a pending start or a retry doesn't eat into the remaining time
-  const pausedAt = Date.now();
+  const pausedAt = serverNow();
   const pendingStart = pendingTimerStart(boardId);
   if (pendingStart) {
     const requested = currentTimerGeneration(boardId);
@@ -43,7 +44,7 @@ export async function pauseRunningTimer(boardId, columnId) {
       return timer;
     }
     const duration = timer.duration || 0;
-    const elapsed = Math.max(0, (pausedAt - timer.startedAt) / 1000);
+    const elapsed = elapsedSecondsSince(timer.startedAt, pausedAt);
     return {
       ...timer,
       isRunning: false,

@@ -17,7 +17,11 @@ vi.mock('../utils/exclusiveTimer', () => ({
   pendingTimerStart: vi.fn(() => undefined)
 }));
 
+const serverTime = vi.hoisted(() => ({ setOffset: null }));
 vi.mock('firebase/database', () => ({
+  onValue: vi.fn((_ref, callback) => {
+    serverTime.setOffset = offset => callback({ val: () => offset });
+  }),
   ref: vi.fn(() => 'mock-ref'),
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve()),
@@ -148,6 +152,22 @@ describe('useTimer', () => {
       consoleErrorSpy.mockRestore();
     });
 
+    it('should write startedAt in server-aligned time', async () => {
+      serverTime.setOffset(60_000);
+      try {
+        const { result } = renderHook(() => useTimer(mockProps));
+        const beforeTime = Date.now();
+        await act(async () => {
+          result.current.startTimer(300);
+        });
+        const { startedAt } = vi.mocked(startExclusiveTimer).mock.calls[0][2];
+        expect(startedAt).toBeGreaterThanOrEqual(beforeTime + 60_000);
+        expect(startedAt).toBeLessThanOrEqual(Date.now() + 60_000);
+      } finally {
+        serverTime.setOffset(0);
+      }
+    });
+
     it('should use Date.now() for startedAt timestamp', async () => {
       const { result } = renderHook(() => useTimer(mockProps));
       const beforeTime = Date.now();
@@ -192,6 +212,29 @@ describe('useTimer', () => {
       expect(serverTimer.phase).toBe('CREATION');
       expect(serverTimer.pausedRemaining).toBeGreaterThan(199);
       expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(200); // 300 - 100
+    });
+
+    it('should save the server-aligned remaining time when this clock is off', async () => {
+      // This device's clock is 2 minutes fast; the timer started 100 s ago in server time
+      serverTime.setOffset(-120_000);
+      try {
+        const timer = { ...runningTimer(0), startedAt: Date.now() - 120_000 - 100_000 };
+        serverTimer = timer;
+        await pause(timer);
+      } finally {
+        serverTime.setOffset(0);
+      }
+
+      expect(serverTimer.pausedRemaining).toBeGreaterThan(199);
+      expect(serverTimer.pausedRemaining).toBeLessThanOrEqual(200);
+    });
+
+    it('should save at most the duration for a timer started by a fast clock', async () => {
+      const timer = { ...runningTimer(0), startedAt: Date.now() + 120_000 };
+      serverTimer = timer;
+      await pause(timer);
+
+      expect(serverTimer.pausedRemaining).toBe(300);
     });
 
     it('should set pausedRemaining to 0 if timer expired', async () => {
