@@ -1,7 +1,7 @@
 import { ref, runTransaction, set } from 'firebase/database';
 import { formatBoardDate } from './boardTitle';
 import { setChildrenOfExistingNode } from './cardEdit';
-import { getMovedColumnOrders, getNextColumnOrder } from './columnOrder';
+import { getMovedColumnOrders, getNextColumnOrder, sortColumnEntries } from './columnOrder';
 import { database } from './firebase';
 import { generateId } from './ids';
 import { parseUrlSettings } from './urlSettings';
@@ -48,7 +48,9 @@ const COLUMN_MOVE_FAILED_MESSAGE = 'Column cannot be moved';
  * @param {string} boardId - The ID of the board
  * @param {string} columnId - The column to move
  * @param {'left'|'right'} direction - Which way to move it
- * @returns {Promise<Object>} - Resolves with the written columnId → rank map; rejects without writing if the board or column is gone or the column is already at that edge
+ * @returns {Promise<{previous: Object, next: Object}>} - Resolves with the columnId → rank maps of the
+ *   server's display order before the move and the one written, both from the committed transaction run;
+ *   rejects without writing if the board or column is gone or the column is already at that edge
  */
 export async function moveColumn(boardId, columnId, direction) {
   if (!boardId) {
@@ -60,9 +62,14 @@ export async function moveColumn(boardId, columnId, direction) {
       // Committing null on a missing board is a no-op; if the server has it, it reruns with it
       return null;
     }
-    const orders = getMovedColumnOrders(board.columns, board.columnOrder, columnId, direction);
-    written = orders;
-    return orders ? { ...board, columnOrder: orders } : undefined;
+    const next = getMovedColumnOrders(board.columns, board.columnOrder, columnId, direction);
+    // Full rank map of the order shown before the move, so undo restores it even on boards
+    // that had no columnOrder yet without reverting a move this run didn't see
+    const previous = Object.fromEntries(
+      sortColumnEntries(board.columns, board.columnOrder).map(([id], rank) => [id, rank])
+    );
+    written = next ? { previous, next } : null;
+    return next ? { ...board, columnOrder: next } : undefined;
   };
 
   // The SDK cancels a pending transaction with Error('set') when this client writes a path inside

@@ -62,16 +62,12 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
 
   const handleMoveColumn = useCallback((columnId, direction) => {
     const title = columns?.[columnId]?.title?.trim() || 'Column';
-    // Full rank map of the order shown before the move, so undo restores it
-    // even on boards that had no columnOrder yet
-    const previousOrder = Object.fromEntries(
-      sortColumnEntries(columns, columnOrder).map(([id], rank) => [id, rank])
-    );
     const path = `boards/${boardId}`;
-    moveColumn(boardId, columnId, direction).then(orders => {
+    // Both maps come from the committed transaction, so undo never reverts a concurrent move
+    moveColumn(boardId, columnId, direction).then(({ previous, next: orders }) => {
       recordAction?.({
         description: 'Column moved',
-        undo: [{ type: 'setChildren', path, children: { columnOrder: previousOrder } }],
+        undo: [{ type: 'setChildren', path, children: { columnOrder: previous } }],
         redo: [{ type: 'setChildren', path, children: { columnOrder: orders } }]
       });
       if (orders?.[columnId] !== undefined) {
@@ -82,7 +78,7 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
     }, () => {
       showNotification('Could not move the column. Please try again.');
     });
-  }, [boardId, columns, columnOrder, recordAction, showNotification]);
+  }, [boardId, columns, recordAction, showNotification]);
 
   const sortedColumns = sortColumnEntries(columns, columnOrder);
 
