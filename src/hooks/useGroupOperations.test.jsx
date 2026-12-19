@@ -1,7 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { ref, remove, runTransaction, set } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { areReactionsAllowed } from '../utils/workflowUtils';
+import { areCommentsAllowed, areReactionsAllowed } from '../utils/workflowUtils';
 import { useGroupOperations } from './useGroupOperations';
 import { useUndoRedo } from './useUndoRedo';
 
@@ -109,6 +109,20 @@ describe('useGroupOperations', () => {
       });
 
       expect(mockShowNotification).toHaveBeenCalledWith('Reactions are disabled until cards are revealed');
+    });
+
+    it('keeps the comment editor open when editing is not available yet', async () => {
+      areCommentsAllowed.mockReturnValueOnce(false);
+      const { result } = renderHook(() => useGroupOperations(mockProps));
+
+      let saved;
+      await act(async () => {
+        saved = await result.current.editComment('comment1', 'Updated');
+      });
+
+      expect(saved).toBe(false);
+      expect(mockShowNotification).toHaveBeenCalledWith('Comment editing is disabled until cards are revealed');
+      expect(runTransaction).not.toHaveBeenCalled();
     });
 
     const reactAs = async (uid, groupData = {}) => {
@@ -466,11 +480,14 @@ describe('useGroupOperations', () => {
         recordAction
       }));
 
+      let saved;
       await act(async () => {
-        await result.current.editComment('comment1', 'Hijacked');
+        saved = await result.current.editComment('comment1', 'Hijacked');
         await result.current.deleteComment('comment1');
       });
 
+      expect(saved).toBeUndefined();
+      expect(mockShowNotification).toHaveBeenCalledWith('Only the author can edit this comment');
       expect(recordAction).not.toHaveBeenCalled();
       expect(set).not.toHaveBeenCalled();
       expect(runTransaction).not.toHaveBeenCalled();
