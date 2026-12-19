@@ -22,7 +22,7 @@ const STORAGE_KEY_PREFIX = 'kanbanish-collapsed-';
 const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard }) => {
   const { retrospectiveMode, workflowPhase, boardId, columnOrder, recordAction } = useBoardContext();
   const { showNotification } = useNotification();
-  const [moveAnnouncement, setMoveAnnouncement] = useState('');
+  const [moveAnnouncement, setMoveAnnouncement] = useState({ text: '', id: 0 });
 
   // Load collapsed columns from localStorage
   const [collapsedColumns, setCollapsedColumns] = useState(() => {
@@ -76,8 +76,8 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
       });
       if (orders?.[columnId] !== undefined) {
         const text = `${title} moved to position ${orders[columnId] + 1} of ${Object.keys(orders).length}`;
-        // A trailing non-breaking space makes a repeated message change the DOM, so it's announced again
-        setMoveAnnouncement(prev => (prev === text ? `${text}\u00A0` : text));
+        // Bumping the key replaces the text node, so a repeated message is announced again
+        setMoveAnnouncement(prev => ({ text, id: prev.id + 1 }));
       }
     }, () => {
       showNotification('Could not move the column. Please try again.');
@@ -91,7 +91,7 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
 
   return (
     <div className="board-container">
-      <span className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="move-announcement">{moveAnnouncement}</span>
+      <span className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-testid="move-announcement">{moveAnnouncement.text && <span key={moveAnnouncement.id}>{moveAnnouncement.text}</span>}</span>
       <div id="board" className="board">
         {/* Render columns in sorted order */}
         {sortedColumns.map(([columnId, columnData], index) => (
