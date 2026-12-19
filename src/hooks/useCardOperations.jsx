@@ -402,7 +402,8 @@ export function useCardOperations({
     // Check if interactions are disabled
     if (!isCommentingAllowed()) {
       showNotification('Comment editing is disabled until cards are revealed');
-      return;
+      // false keeps the editor open with the draft
+      return false;
     }
 
     try {
@@ -415,7 +416,7 @@ export function useCardOperations({
       // Check if user is the author of this comment
       if (!isCommentAuthor(existingComment)) {
         showNotification('Only the author can edit this comment');
-        return;
+        return false;
       }
 
       const parentPath = `boards/${boardId}/columns/${columnId}/cards/${cardId}`;

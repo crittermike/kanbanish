@@ -126,12 +126,16 @@ export function useGroupOperations({
     // Check if interactions are disabled
     if (!isCommentingAllowed()) {
       showNotification('Comments are disabled until cards are revealed');
-      return;
+      // false keeps the editor open with the draft
+      return false;
     }
 
     const existingComment = groupData.comments?.[commentId];
-    if (!existingComment || !isCommentAuthor(existingComment)) {
+    if (!existingComment) {
       return;
+    }
+    if (!isCommentAuthor(existingComment)) {
+      return false;
     }
 
     const parentPath = `boards/${boardId}/columns/${columnId}/groups/${groupId}`;
