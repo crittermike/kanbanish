@@ -233,4 +233,60 @@ describe('useFocusTrap', () => {
     // First focusable should be button1 (not the disabled one)
     expect(document.activeElement).toBe(button1);
   });
+
+  it('moves focus from outside the dialog to the first element on Tab and the last on Shift+Tab', () => {
+    const ref = { current: container };
+    renderHook(() => useFocusTrap(ref, true));
+
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+
+    document.activeElement.blur();
+    expect(document.activeElement).toBe(document.body);
+
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    act(() => {
+      document.dispatchEvent(tabEvent);
+    });
+    expect(tabEvent.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button1);
+
+    document.activeElement.blur();
+    const shiftTabEvent = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      document.dispatchEvent(shiftTabEvent);
+    });
+    expect(shiftTabEvent.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button3);
+  });
+
+  it('does not count a tabindex="-1" element as the last tab stop', () => {
+    const untabbable = document.createElement('button');
+    untabbable.setAttribute('tabindex', '-1');
+    untabbable.textContent = 'Inactive tab';
+    container.appendChild(untabbable);
+
+    const ref = { current: container };
+    renderHook(() => useFocusTrap(ref, true));
+
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+
+    button3.focus();
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    act(() => {
+      document.dispatchEvent(tabEvent);
+    });
+    expect(tabEvent.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(button1);
+
+    button1.focus();
+    const shiftTabEvent = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    act(() => {
+      document.dispatchEvent(shiftTabEvent);
+    });
+    expect(document.activeElement).toBe(button3);
+  });
 });
