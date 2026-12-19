@@ -112,7 +112,8 @@ function cloneColumnStructure(sourceColumns, sourceColumnOrder, { copyColumnIds 
     const cards = copyColumnIds.includes(columnId)
       ? copyCards(column, { uid, now, skipOthersCards, votesOf, displayName, userColor })
       : {};
-    const newColumn = { title: column?.title || '', cards };
+    // `order` keeps the source display order; IDs past z_ (col26_…) wouldn't sort by ID.
+    const newColumn = { title: column?.title || '', cards, order: index };
     if (column?.defaultTimerSeconds) {
       newColumn.defaultTimerSeconds = column.defaultTimerSeconds;
     }

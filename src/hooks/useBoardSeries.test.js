@@ -350,6 +350,26 @@ describe('useBoardSeries', () => {
       expect(displayedTitles).toEqual(['Continue', 'Stop', 'Start']);
     });
 
+    it('keeps the column order of a board with more than 26 columns', async () => {
+      const titles = Array.from({ length: 28 }, (_, i) => `Column ${i}`);
+      get.mockResolvedValueOnce(
+        snapshot({
+          title: 'Wide Board',
+          columns: Object.fromEntries(titles.map((title, i) => [`col_${String(i).padStart(2, '0')}`, { title, cards: {} }]))
+        })
+      );
+
+      const { result } = renderHook(() => useBoardSeries(createProps()));
+      await act(async () => {
+        await result.current.startNextBoard();
+      });
+
+      const [, newBoardData] = set.mock.calls[0];
+      const displayedTitles = sortColumnEntries(newBoardData.columns, newBoardData.columnOrder)
+        .map(([, column]) => column.title);
+      expect(displayedTitles).toEqual(titles);
+    });
+
     describe('rollback when linking fails', () => {
       const linkError = new Error('link failed');
 
