@@ -534,7 +534,7 @@ describe('moveColumn', () => {
   it('writes the complete ordering as one columnOrder value inside the board, never into column nodes', async () => {
     const columns = serverBoard.columns;
 
-    await moveColumn('board-1', 'a_1', 'right');
+    await expect(moveColumn('board-1', 'a_1', 'right')).resolves.toEqual({ b_2: 0, a_1: 1, c_3: 2 });
 
     expect(runTransaction).toHaveBeenCalledTimes(1);
     expect(runTransaction.mock.calls[0][0]).toBe('boards/board-1');

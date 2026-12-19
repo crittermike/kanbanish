@@ -48,18 +48,20 @@ const COLUMN_MOVE_FAILED_MESSAGE = 'Column cannot be moved';
  * @param {string} boardId - The ID of the board
  * @param {string} columnId - The column to move
  * @param {'left'|'right'} direction - Which way to move it
- * @returns {Promise} - Resolves when the ordering is written; rejects without writing if the board or column is gone or the column is already at that edge
+ * @returns {Promise<Object>} - Resolves with the written columnId → rank map; rejects without writing if the board or column is gone or the column is already at that edge
  */
 export async function moveColumn(boardId, columnId, direction) {
   if (!boardId) {
     throw new Error('Board ID is required');
   }
+  let written;
   const applyMove = board => {
     if (board === null) {
       // Committing null on a missing board is a no-op; if the server has it, it reruns with it
       return null;
     }
     const orders = getMovedColumnOrders(board.columns, board.columnOrder, columnId, direction);
+    written = orders;
     return orders ? { ...board, columnOrder: orders } : undefined;
   };
 
@@ -71,7 +73,7 @@ export async function moveColumn(boardId, columnId, direction) {
       if (!result.committed || !result.snapshot.exists()) {
         throw new Error(COLUMN_MOVE_FAILED_MESSAGE);
       }
-      return;
+      return written;
     } catch (error) {
       if (error?.message !== 'set' || attempt >= MAX_CANCELLED_MOVE_RETRIES) {
         throw error;
