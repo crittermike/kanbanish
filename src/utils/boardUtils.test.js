@@ -567,6 +567,22 @@ describe('moveColumn', () => {
     expect(previous).toEqual({ c_3: 0, a_1: 1, b_2: 2 });
   });
 
+  it('resolves with the previous order from the committed run when the transaction reruns with a newer server order', async () => {
+    runTransaction.mockImplementationOnce(async (_ref, update) => {
+      // First run sees the cached board, then the server's newer order arrives and the callback reruns
+      update({ ...serverBoard, columnOrder: { a_1: 0, b_2: 1, c_3: 2 } });
+      serverBoard = { ...serverBoard, columnOrder: { b_2: 0, a_1: 1, c_3: 2 } };
+      serverBoard = update(serverBoard);
+      return { committed: true, snapshot: { exists: () => true } };
+    });
+
+    const { previous, next } = await moveColumn('board-1', 'a_1', 'right');
+
+    expect(previous).toEqual({ b_2: 0, a_1: 1, c_3: 2 });
+    expect(next).toEqual({ b_2: 0, c_3: 1, a_1: 2 });
+    expect(serverBoard.columnOrder).toEqual(next);
+  });
+
   it('rejects without writing when the column was deleted', async () => {
     const before = serverBoard;
 
