@@ -243,6 +243,28 @@ describe('ColumnsContainer', () => {
       expect(region).toHaveAttribute('aria-live', 'polite');
     });
 
+    test('replaces the live region text node on each successful move, even when the text repeats', async () => {
+      mockMoveColumn
+        .mockResolvedValueOnce({ b_col2: 0, a_col1: 1, c_col3: 2 })
+        .mockResolvedValueOnce({ b_col2: 0, a_col1: 1, c_col3: 2 })
+        .mockRejectedValueOnce(new Error('nope'));
+      render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+      const region = screen.getByTestId('move-announcement');
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+      await waitFor(() => expect(region).toHaveTextContent('To Do moved to position 2 of 3'));
+      const first = region.firstChild;
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+      await waitFor(() => expect(region.firstChild).not.toBe(first));
+      expect(region.textContent).toBe('To Do moved to position 2 of 3');
+      const second = region.firstChild;
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+      await waitFor(() => expect(mockShowNotification).toHaveBeenCalled());
+      expect(region.firstChild).toBe(second);
+    });
+
     test('announces an untitled column as "Column" and nothing when the move fails', async () => {
       const columns = { ...mockColumns, a_col1: { ...mockColumns.a_col1, title: '' } };
       mockMoveColumn.mockRejectedValueOnce(new Error('nope')).mockResolvedValueOnce({
