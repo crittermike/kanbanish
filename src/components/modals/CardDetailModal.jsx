@@ -514,7 +514,7 @@ const CardDetailModal = ({
   if (!isOpen || !cardData) return null;
 
   // Obfuscation check
-  const showObfuscated = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator;
+  const showObfuscated = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator && !cardData.carriedOver;
   const shouldHideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
   const displayCardData = filterVisibleInteractionData(cardData, user?.uid, shouldHideOthersInteractions);
 

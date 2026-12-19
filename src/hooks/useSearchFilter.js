@@ -234,7 +234,7 @@ export function useSearchFilter({ columns, userId, retrospectiveMode = false, wo
 
       for (const [cardId, cardData] of Object.entries(columnData.cards)) {
         total++;
-        const isHiddenFromUser = cardsHidden && (!userId || cardData.createdBy !== userId);
+        const isHiddenFromUser = cardsHidden && !cardData.carriedOver && (!userId || cardData.createdBy !== userId);
         const visibleCardData = filterVisibleInteractionData(cardData, userId, hideOthersInteractions);
         const textMatch = !query || (!isHiddenFromUser && cardMatchesSearch(visibleCardData, query));
         const filterMatch = !hasActiveFilters || cardMatchesFilters(visibleCardData, filters, userId);

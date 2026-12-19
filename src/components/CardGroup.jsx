@@ -435,7 +435,7 @@ function CardGroup({
                 '0 2px 8px rgba(0, 0, 0, 0.15), 0 1px 3px rgba(0, 0, 0, 0.1)'
             }}
           >
-            {shouldObfuscateCards(workflowPhase, retrospectiveMode) && groupCards[0]?.createdBy !== user?.uid ? (
+            {shouldObfuscateCards(workflowPhase, retrospectiveMode) && groupCards[0]?.createdBy !== user?.uid && !groupCards[0]?.carriedOver ? (
               <div className="card-preview-content card-content obfuscated" role="img" aria-label="Hidden card">
                 <span className="card-skeleton-line" style={{ width: '60%' }} />
               </div>

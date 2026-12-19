@@ -138,3 +138,32 @@
   color: var(--text-muted);
   font-size: 0.75rem;
 }
+
+/* --- Start next board modal --- */
+.start-next-modal {
+  max-width: 480px;
+  width: 100%;
+}
+
+.start-next-columns {
+  margin: 0;
+  padding: 0;
+  border: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.start-next-column {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--text-color);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.start-next-modal .primary-btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}
