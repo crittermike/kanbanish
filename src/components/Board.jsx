@@ -52,6 +52,7 @@ function Board({ onNavigateToBoard }) {
     boardTitle,
     setBoardTitle,
     columns,
+    columnOrder,
     sortByVotes,
     setSortByVotes,
     votingEnabled,
@@ -417,6 +418,7 @@ function Board({ onNavigateToBoard }) {
         isOpen={isStartNextModalOpen}
         onClose={() => setIsStartNextModalOpen(false)}
         columns={columns}
+        columnOrder={columnOrder}
         onStart={handleStartNextBoard}
       />
 

@@ -9,7 +9,7 @@ const columns = {
   a_went: { title: 'Went well', cards: {} }
 };
 
-const Harness = ({ onStart }) => {
+const Harness = ({ onStart, columnOrder }) => {
   const [isOpen, setIsOpen] = useState(false);
   return (
     <>
@@ -22,6 +22,7 @@ const Harness = ({ onStart }) => {
         isOpen={isOpen}
         onClose={() => setIsOpen(false)}
         columns={columns}
+        columnOrder={columnOrder}
         onStart={onStart}
       />
     </>
@@ -52,6 +53,15 @@ describe('StartNextBoardModal', () => {
     boxes.forEach(box => expect(box).not.toBeChecked());
   });
 
+  test("lists columns in the board's reordered column order", () => {
+    render(<Harness onStart={vi.fn()} columnOrder={{ b_actions: 0, a_went: 1 }} />);
+    openFromMenu();
+    expect(screen.getAllByRole('checkbox').map(box => box.labels[0].textContent)).toEqual([
+      'Copy cards from Action Items',
+      'Copy cards from Went well'
+    ]);
+  });
+
   test('Start with nothing checked copies no columns', async () => {
     const onStart = vi.fn().mockResolvedValue(true);
     render(<Harness onStart={onStart} />);
@@ -76,7 +86,7 @@ describe('StartNextBoardModal', () => {
     render(<Harness onStart={onStart} />);
     openFromMenu();
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toHaveAttribute('aria-disabled', 'false'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -85,7 +95,18 @@ describe('StartNextBoardModal', () => {
     const onStart = vi.fn(() => new Promise(resolve => { finish = resolve; }));
     render(<Harness onStart={onStart} />);
     openFromMenu();
-    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    const start = screen.getByRole('button', { name: 'Start' });
+    start.focus();
+    fireEvent.click(start);
+    // Start stays focusable so focus can't fall out of the dialog
+    expect(start).toBeEnabled();
+    expect(start).toHaveAttribute('aria-disabled', 'true');
+    expect(start).toHaveFocus();
+    // The submitted selection can't change while pending
+    const box = screen.getByLabelText('Copy cards from Action Items');
+    expect(box).toBeDisabled();
+    fireEvent.click(box);
+    expect(box).not.toBeChecked();
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByRole('dialog').parentElement);

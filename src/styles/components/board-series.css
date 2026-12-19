@@ -162,3 +162,8 @@
   font-size: 0.875rem;
   cursor: pointer;
 }
+
+.start-next-modal .primary-btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: progress;
+}

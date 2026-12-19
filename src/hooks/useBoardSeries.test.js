@@ -193,6 +193,7 @@ describe('useBoardSeries', () => {
 
         expect(wentWell.cards).toEqual({});
         expect(actions.groups).toBeUndefined();
+        // Times count down from now (never in the future); the top card is newest
         expect(Object.values(actions.cards).sort((a, b) => a.created - b.created)).toEqual([
           {
             content: 'First',
@@ -200,11 +201,21 @@ describe('useBoardSeries', () => {
             tags: ['ops'],
             description: 'Details',
             votes: 0,
-            created: 1000,
+            created: 999,
             createdBy: 'user-1',
+            displayName: '',
+            userColor: '',
             carriedOver: true
           },
-          { content: 'Second', votes: 0, created: 1001, createdBy: 'user-1', carriedOver: true }
+          {
+            content: 'Second',
+            votes: 0,
+            created: 1000,
+            createdBy: 'user-1',
+            displayName: '',
+            userColor: '',
+            carriedOver: true
+          }
         ]);
         // Copies get new IDs
         expect(Object.keys(actions.cards)).not.toContain('first');
@@ -237,6 +248,34 @@ describe('useBoardSeries', () => {
           }
         });
         expect(contents).toEqual(['Newest loose', 'Group first', 'Group second', 'Oldest loose']);
+      });
+
+      it("keeps a group's shown order for cards created at the same time", async () => {
+        const contents = await copiedContents({
+          columns: {
+            a_col: {
+              title: 'Actions',
+              cards: {
+                a: { content: 'A', created: 10, groupId: 'grp' },
+                b: { content: 'B', created: 10, groupId: 'grp' }
+              },
+              groups: { grp: { name: 'G', created: 30, cardIds: ['b', 'a'] } }
+            }
+          }
+        });
+        expect(contents).toEqual(['B', 'A']);
+      });
+
+      it("saves the starter's current display name and color on the copies", async () => {
+        get.mockResolvedValueOnce(snapshot(sourceBoard()));
+        const { result } = renderHook(() => useBoardSeries({ ...createProps(), displayName: 'Me', userColor: '#123' }));
+        await act(async () => {
+          await result.current.startNextBoard({ copyColumnIds: ['b_actions'] });
+        });
+        const [, actions] = Object.values(set.mock.calls[0][1].columns);
+        Object.values(actions.cards).forEach(card => {
+          expect(card).toMatchObject({ createdBy: 'user-1', displayName: 'Me', userColor: '#123' });
+        });
       });
 
       it("leaves out teammates' hidden cards when the board is in the Add step", async () => {

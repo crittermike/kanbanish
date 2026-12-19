@@ -25,28 +25,47 @@ const byCreated = (a, b) => (a.created || 0) - (b.created || 0);
 // by votes: groups and ungrouped cards newest first, each group's cards
 // oldest first. Cards whose group is gone count as ungrouped.
 function cardsInDisplayOrder(column) {
-  const cards = Object.values(column?.cards || {}).filter(card => card && typeof card === 'object');
+  const cardEntries = Object.entries(column?.cards || {}).filter(([, card]) => card && typeof card === 'object');
+  const cards = Object.fromEntries(cardEntries);
   const groups = column?.groups || {};
   const items = Object.entries(groups)
     .filter(([, group]) => group && typeof group === 'object')
-    .map(([groupId, group]) => ({
-      created: group.created,
-      cards: cards.filter(card => card.groupId === groupId).sort(byCreated)
-    }));
-  cards
+    .map(([groupId, group]) => {
+      // Start from the group's cardIds order, as CardGroup does, so cards
+      // created at the same time keep their shown order after the stable sort
+      const listed = (Array.isArray(group.cardIds) ? group.cardIds : [])
+        .filter(cardId => cards[cardId]?.groupId === groupId);
+      const unlisted = cardEntries
+        .filter(([cardId, card]) => card.groupId === groupId && !listed.includes(cardId))
+        .map(([cardId]) => cardId);
+      return {
+        created: group.created,
+        cards: [...new Set(listed), ...unlisted].map(cardId => cards[cardId]).sort(byCreated)
+      };
+    });
+  cardEntries
+    .map(([, card]) => card)
     .filter(card => !card.groupId || !groups[card.groupId])
     .forEach(card => items.push({ created: card.created, cards: [card] }));
   return items.sort((a, b) => byCreated(b, a)).flatMap(item => item.cards);
 }
 
-function copyCards(column, { uid, now, skipOthersCards }) {
+function copyCards(column, { uid, now, skipOthersCards, displayName, userColor }) {
   const visible = cardsInDisplayOrder(column)
     .filter(card => !skipOthersCards || card.carriedOver || card.createdBy === uid);
   const cards = {};
   visible.forEach((card, index) => {
     // Copies are ungrouped and shown newest first, so the top card is newest.
+    // Times count down from now so cards added later still sort above them.
     // carriedOver keeps them readable to everyone during Add.
-    const copy = { votes: 0, created: now + visible.length - 1 - index, createdBy: uid, carriedOver: true };
+    const copy = {
+      votes: 0,
+      created: now - index,
+      createdBy: uid,
+      displayName: displayName || '',
+      userColor: userColor || '',
+      carriedOver: true
+    };
     COPIED_CARD_FIELDS.forEach(field => {
       if (card[field] !== undefined && card[field] !== null) copy[field] = card[field];
     });
@@ -69,16 +88,18 @@ function copyCards(column, { uid, now, skipOthersCards }) {
  * @param {string} [options.uid] - Author of copied cards
  * @param {number} [options.now] - Creation time of copied cards
  * @param {boolean} [options.skipOthersCards] - Leave out cards hidden from `uid` (source in the Add step)
+ * @param {string} [options.displayName] - Display name saved on copied cards
+ * @param {string} [options.userColor] - Avatar color saved on copied cards
  * @returns {Object} A new columns map (re-prefixed keys)
  */
-function cloneColumnStructure(sourceColumns, sourceColumnOrder, { copyColumnIds = [], uid = null, now = Date.now(), skipOthersCards = false } = {}) {
+function cloneColumnStructure(sourceColumns, sourceColumnOrder, { copyColumnIds = [], uid = null, now = Date.now(), skipOthersCards = false, displayName = '', userColor = '' } = {}) {
   const columnsObj = {};
   const ordered = sortColumnEntries(sourceColumns, sourceColumnOrder);
 
   ordered.forEach(([columnId, column], index) => {
     const prefix = index < 26 ? ALPHABET[index] : `col${index}`;
     const cards = copyColumnIds.includes(columnId)
-      ? copyCards(column, { uid, now, skipOthersCards })
+      ? copyCards(column, { uid, now, skipOthersCards, displayName, userColor })
       : {};
     const newColumn = { title: column?.title || '', cards };
     if (column?.defaultTimerSeconds) {
@@ -129,7 +150,7 @@ function isSameData(stored, written) {
  * @param {Object|null} params.user - Current Firebase user
  * @returns {Object} Series operations
  */
-export const useBoardSeries = ({ boardId, user }) => {
+export const useBoardSeries = ({ boardId, user, displayName = '', userColor = '' }) => {
   /**
    * Create the next board in the series: clones the current board's column
    * structure and settings (with empty cards, or copies of the cards in the
@@ -164,7 +185,7 @@ export const useBoardSeries = ({ boardId, user }) => {
       title: refreshBoardTitleDate(currentData.title) || DEFAULT_BOARD_TITLE,
       created: now,
       owner: user.uid,
-      columns: cloneColumnStructure(currentData.columns, currentData.columnOrder, { copyColumnIds, uid: user.uid, now, skipOthersCards }),
+      columns: cloneColumnStructure(currentData.columns, currentData.columnOrder, { copyColumnIds, uid: user.uid, now, skipOthersCards, displayName, userColor }),
       settings,
       previousBoardId: boardId
     };
@@ -241,7 +262,7 @@ export const useBoardSeries = ({ boardId, user }) => {
     }
 
     return newBoardId;
-  }, [boardId, user]);
+  }, [boardId, user, displayName, userColor]);
 
   /**
    * Link the current board to a previously-created board as its predecessor.

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Layers } from 'react-feather';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { sortColumnEntries } from '../../utils/columnOrder';
 
 /**
  * Modal shown before starting the next board in a series. Lets the user pick
@@ -10,9 +11,10 @@ import { useFocusTrap } from '../../hooks/useFocusTrap';
  * @param {boolean} props.isOpen - Whether the modal is open
  * @param {Function} props.onClose - Close handler
  * @param {Object} props.columns - The current board's columns map
+ * @param {Object} [props.columnOrder] - The current board's columnId → rank map
  * @param {Function} props.onStart - async (copyColumnIds) => boolean; resolves true when started
  */
-const StartNextBoardModal = ({ isOpen, onClose, columns, onStart }) => {
+const StartNextBoardModal = ({ isOpen, onClose, columns, columnOrder, onStart }) => {
   const modalRef = useRef(null);
   const [selected, setSelected] = useState([]);
   const [submitting, setSubmitting] = useState(false);
@@ -31,13 +33,14 @@ const StartNextBoardModal = ({ isOpen, onClose, columns, onStart }) => {
   }, [isOpen]);
 
   const orderedColumns = useMemo(
-    () => Object.entries(columns || {}).sort(([a], [b]) => a.localeCompare(b)),
-    [columns]
+    () => sortColumnEntries(columns || {}, columnOrder),
+    [columns, columnOrder]
   );
 
   if (!isOpen) return null;
 
   const toggleColumn = (columnId) => {
+    if (submittingRef.current) return;
     setSelected(current => (current.includes(columnId)
       ? current.filter(id => id !== columnId)
       : [...current, columnId]));
@@ -87,6 +90,7 @@ const StartNextBoardModal = ({ isOpen, onClose, columns, onStart }) => {
                     type="checkbox"
                     checked={selected.includes(columnId)}
                     onChange={() => toggleColumn(columnId)}
+                    disabled={submitting}
                   />
                   <span>Copy cards from {column?.title || 'Untitled column'}</span>
                 </label>
@@ -99,7 +103,8 @@ const StartNextBoardModal = ({ isOpen, onClose, columns, onStart }) => {
           <button className="btn secondary-btn" onClick={dismiss} disabled={submitting}>
             Cancel
           </button>
-          <button className="btn primary-btn" onClick={handleStart} disabled={submitting}>
+          {/* aria-disabled, not disabled, so focus stays in the dialog while pending */}
+          <button className="btn primary-btn" onClick={handleStart} aria-disabled={submitting}>
             <Layers size={16} aria-hidden="true" /> Start
           </button>
         </div>
