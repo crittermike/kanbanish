@@ -168,11 +168,15 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
         off(connectedRef, 'value', handleConnected);
         clearInterval(presenceInterval);
         // Remove user from presence when they leave
-        remove(presenceRef);
+        remove(presenceRef).catch(error => {
+          console.error('Error removing presence:', error);
+        });
         // Also remove any card creation activity
         if (user?.uid) {
           const cardCreationRef = ref(database, `boards/${boardId}/cardCreationActivity/${user.uid}`);
-          remove(cardCreationRef);
+          remove(cardCreationRef).catch(error => {
+            console.error('Error removing card creation activity:', error);
+          });
         }
       };
     }
@@ -219,7 +223,9 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       const handleBeforeUnload = () => {
         // Remove card creation activity when user leaves the page
         const cardCreationRef = ref(database, `boards/${boardId}/cardCreationActivity/${user.uid}`);
-        remove(cardCreationRef);
+        remove(cardCreationRef).catch(error => {
+          console.error('Error removing card creation activity:', error);
+        });
       };
 
       window.addEventListener('beforeunload', handleBeforeUnload);
