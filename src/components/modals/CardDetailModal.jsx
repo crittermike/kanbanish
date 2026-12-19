@@ -76,6 +76,31 @@ const focusMovedCard = cardId => {
   window.requestAnimationFrame(tryFocus);
 };
 
+// Deleting the card removes the button the focus trap returns focus to, so once the card is
+// gone, focus its column's Add card button, or its Column actions button when that isn't shown.
+// Gives up if the card is still there after a few frames or the user has focused something else.
+const focusColumnAfterDelete = cardId => {
+  const cardElements = findCardElements(cardId);
+  const column = cardElements[0]?.closest('.column');
+  if (!column) return;
+  let frames = 0;
+  const tryFocus = () => {
+    const active = document.activeElement;
+    const focusLost = !active || active === document.body ||
+      cardElements.some(el => el.contains(active));
+    if (!focusLost || !column.isConnected) return;
+    if (!cardElements.some(el => el.isConnected)) {
+      (column.querySelector('.add-card') || column.querySelector('.column-actions-btn'))?.focus();
+      return;
+    }
+    frames += 1;
+    if (frames < FOCUS_MOVED_CARD_MAX_FRAMES) {
+      window.requestAnimationFrame(tryFocus);
+    }
+  };
+  window.requestAnimationFrame(tryFocus);
+};
+
 const CardDetailModal = ({
   isOpen,
   onClose,
@@ -576,7 +601,17 @@ const CardDetailModal = ({
                     aria-label="Card content"
                   />
                   <div className="card-detail-edit-actions">
-                    <button className="btn danger-btn" onClick={e => deleteCard(e, { onConfirm: onClose })}>Delete</button>
+                    <button
+                      className="btn danger-btn"
+                      onClick={e => deleteCard(e, {
+                        onConfirm: () => {
+                          onClose();
+                          focusColumnAfterDelete(cardId);
+                        }
+                      })}
+                    >
+                      Delete
+                    </button>
                     <button className="btn secondary-btn" onClick={handleEditCancel}>Cancel</button>
                     <button
                       className="btn success-btn"
