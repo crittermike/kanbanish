@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { vi, describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
@@ -213,6 +213,17 @@ describe('ColumnsContainer', () => {
       fireEvent.click(screen.getByText('move-right-a_col1'));
 
       expect(mockMoveColumn).toHaveBeenCalledWith('test-board', 'a_col1', 'right');
+    });
+
+    test('shows an error toast when moving a column fails', async () => {
+      mockMoveColumn.mockRejectedValueOnce(new Error('permission denied'));
+      render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+
+      await waitFor(() => {
+        expect(mockShowNotification).toHaveBeenCalledWith('Could not move the column. Please try again.');
+      });
     });
 
     test('hides move buttons when columns cannot be added', () => {
