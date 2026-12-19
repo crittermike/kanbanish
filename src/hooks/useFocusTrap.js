@@ -66,14 +66,25 @@ export function useFocusTrap(containerRef, isOpen, options = {}) {
         return;
       }
 
-      const focusableElements = container.querySelectorAll(FOCUSABLE_SELECTOR);
-      if (focusableElements.length === 0) {
+      // Elements with tabindex="-1" are never reached by Tab, so they aren't tab stops
+      const tabbableElements = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR))
+        .filter(el => el.getAttribute('tabindex') !== '-1');
+      if (tabbableElements.length === 0) {
         e.preventDefault();
         return;
       }
 
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
+      const firstElement = tabbableElements[0];
+      const lastElement = tabbableElements[tabbableElements.length - 1];
+
+      // Focus lost to <body> (e.g. after clicking dialog text or an unmounted element) is
+      // pulled back in; focus in a portaled popover or a stacked dialog is left alone
+      const active = document.activeElement;
+      if (!active || active === document.body) {
+        e.preventDefault();
+        (e.shiftKey ? lastElement : firstElement).focus();
+        return;
+      }
 
       if (e.shiftKey) {
         // Shift+Tab: if on first element, wrap to last
