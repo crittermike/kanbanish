@@ -2,6 +2,7 @@ import { ref, get, set, remove, runTransaction } from 'firebase/database';
 import { useCallback } from 'react';
 import { isValidBoardId } from '../utils/boardLink';
 import { refreshBoardTitleDate } from '../utils/boardTitle';
+import { sortColumnEntries } from '../utils/columnOrder';
 import { database } from '../utils/firebase';
 import { withRetry } from '../utils/firebaseRetry';
 import { generateId } from '../utils/ids';
@@ -62,6 +63,7 @@ function copyCards(column, { uid, now, skipOthersCards }) {
  * a series.
  *
  * @param {Object} sourceColumns - The source board's columns map
+ * @param {Object} [sourceColumnOrder] - The source board's columnId → rank map
  * @param {Object} [options]
  * @param {string[]} [options.copyColumnIds] - Source column IDs whose cards to copy
  * @param {string} [options.uid] - Author of copied cards
@@ -69,11 +71,9 @@ function copyCards(column, { uid, now, skipOthersCards }) {
  * @param {boolean} [options.skipOthersCards] - Leave out cards hidden from `uid` (source in the Add step)
  * @returns {Object} A new columns map (re-prefixed keys)
  */
-function cloneColumnStructure(sourceColumns, { copyColumnIds = [], uid = null, now = Date.now(), skipOthersCards = false } = {}) {
+function cloneColumnStructure(sourceColumns, sourceColumnOrder, { copyColumnIds = [], uid = null, now = Date.now(), skipOthersCards = false } = {}) {
   const columnsObj = {};
-  const ordered = Object.entries(sourceColumns || {}).sort(([a], [b]) =>
-    a.localeCompare(b)
-  );
+  const ordered = sortColumnEntries(sourceColumns, sourceColumnOrder);
 
   ordered.forEach(([columnId, column], index) => {
     const prefix = index < 26 ? ALPHABET[index] : `col${index}`;
@@ -164,7 +164,7 @@ export const useBoardSeries = ({ boardId, user }) => {
       title: refreshBoardTitleDate(currentData.title) || DEFAULT_BOARD_TITLE,
       created: now,
       owner: user.uid,
-      columns: cloneColumnStructure(currentData.columns, { copyColumnIds, uid: user.uid, now, skipOthersCards }),
+      columns: cloneColumnStructure(currentData.columns, currentData.columnOrder, { copyColumnIds, uid: user.uid, now, skipOthersCards }),
       settings,
       previousBoardId: boardId
     };

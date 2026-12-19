@@ -751,8 +751,10 @@ describe('Board Component', () => {
       expect(action).toEqual({
         description: 'Column added',
         undo: [{ type: 'removeEmptyColumn', path }],
-        redo: [{ type: 'set', path, value: { title: 'New Column', cards: {} } }]
+        redo: [{ type: 'set', path, value: { title: 'New Column', cards: {}, order: expect.any(Number) } }]
       });
+      // Redo rewrites exactly what was added, including its position
+      expect(set.mock.calls[0][1]).toEqual(action.redo[0].value);
       expect(mockShowNotification).not.toHaveBeenCalled();
     });
 

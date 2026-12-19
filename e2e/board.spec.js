@@ -40,6 +40,26 @@ test.describe('Board', () => {
     await expect(allowVoting).toHaveAttribute('aria-checked', 'true');
   });
 
+  test('moving a column reorders it for everyone', async ({ page, viewer }) => {
+    await createBoard(page);
+    await viewer.goto(page.url());
+    await expect(viewer.locator('.column-title')).toHaveText([/^To Do/, /^In Progress/, /^Done/]);
+
+    await page.getByRole('button', { name: 'Done column actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Move right' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'To Do column actions' }).click();
+    const toDoMenu = page.getByRole('menu', { name: 'To Do column actions' });
+    await expect(toDoMenu.getByRole('menuitem', { name: 'Move left' })).toBeDisabled();
+    await toDoMenu.getByRole('menuitem', { name: 'Move right' }).click();
+
+    await expect(page.locator('.column-title')).toHaveText([/^In Progress/, /^To Do/, /^Done/]);
+    await expect(viewer.locator('.column-title')).toHaveText([/^In Progress/, /^To Do/, /^Done/]);
+
+    await page.getByRole('button', { name: 'Add Column' }).click();
+    await expect(viewer.locator('.column-title')).toHaveText([/^In Progress/, /^To Do/, /^Done/, /^New Column/]);
+  });
+
   test('moving a card to another column keeps a vote another user added', async ({ page, viewer }) => {
     await createBoard(page, { settings: { voting: 'true' } });
     const card = await addCard(page, 'Card to move');

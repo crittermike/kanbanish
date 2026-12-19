@@ -1,6 +1,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { get, set, remove, runTransaction } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { sortColumnEntries } from '../utils/columnOrder';
 import { useBoardSeries } from './useBoardSeries';
 
 vi.mock('../utils/firebase', () => ({
@@ -254,6 +255,30 @@ describe('useBoardSeries', () => {
         });
         expect(contents).toEqual(['Mine', 'Carried']);
       });
+    });
+
+    it("keeps the current board's reordered column order on the next board", async () => {
+      get.mockResolvedValueOnce(
+        snapshot({
+          title: 'Sprint Retro',
+          columns: {
+            a_one: { title: 'Start', cards: {} },
+            b_two: { title: 'Stop', cards: {} },
+            c_three: { title: 'Continue', cards: {} }
+          },
+          columnOrder: { a_one: 2, b_two: 1, c_three: 0 }
+        })
+      );
+
+      const { result } = renderHook(() => useBoardSeries(createProps()));
+      await act(async () => {
+        await result.current.startNextBoard();
+      });
+
+      const [, newBoardData] = set.mock.calls[0];
+      const displayedTitles = sortColumnEntries(newBoardData.columns, newBoardData.columnOrder)
+        .map(([, column]) => column.title);
+      expect(displayedTitles).toEqual(['Continue', 'Stop', 'Start']);
     });
 
     describe('rollback when linking fails', () => {

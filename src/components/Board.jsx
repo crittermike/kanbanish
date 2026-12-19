@@ -8,6 +8,7 @@ import { useKeyboardShortcutsHelp } from '../hooks/useKeyboardShortcutsHelp';
 import { useSearchFilter } from '../hooks/useSearchFilter';
 import { addColumn } from '../utils/boardUtils';
 import { copyText } from '../utils/clipboard';
+import { getNextColumnOrder } from '../utils/columnOrder';
 import { parseUrlSettings } from '../utils/urlSettings';
 import { isCardCreationAllowed, WORKFLOW_PHASES } from '../utils/workflowUtils';
 import BoardHeader from './BoardHeader';
@@ -176,14 +177,15 @@ function Board({ onNavigateToBoard }) {
       return;
     }
 
-    addColumn(boardId)
+    const order = getNextColumnOrder(columns);
+    addColumn(boardId, undefined, columns)
       .then(columnId => {
         if (recordAction) {
           const columnPath = `boards/${boardId}/columns/${columnId}`;
           recordAction({
             description: 'Column added',
             undo: [{ type: 'removeEmptyColumn', path: columnPath }],
-            redo: [{ type: 'set', path: columnPath, value: { title: 'New Column', cards: {} } }]
+            redo: [{ type: 'set', path: columnPath, value: { title: 'New Column', cards: {}, order } }]
           });
         }
       })
