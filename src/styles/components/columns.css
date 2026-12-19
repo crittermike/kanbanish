@@ -260,6 +260,13 @@ main {
   opacity: 1;
 }
 
+/* Touch-only devices can't hover, so always show the column actions */
+@media (hover: none) {
+  .column-actions {
+    opacity: 1;
+  }
+}
+
 /* Column actions ⋮ menu: keep it visible while open, and let its popover
    overflow the column instead of being clipped by overflow: hidden */
 .column-actions:has(.header-menu-popover) {
