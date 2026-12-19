@@ -89,4 +89,55 @@ describe('PollResults Component', () => {
     expect(screen.getByText('No votes have been submitted yet.')).toBeInTheDocument();
     expect(screen.getByText('Participants need to complete the poll phase first.')).toBeInTheDocument();
   });
+
+  describe('Response Rate', () => {
+    const stats = { average: 4, distribution: [0, 0, 0, 1, 0], totalVotes: 1 };
+    const renderWith = context => {
+      mockGetPollStats.mockReturnValue(stats);
+      useBoardContext.mockReturnValue({ ...defaultMockContext, ...context });
+      render(<PollResults />);
+      return screen.getByText('Response Rate').nextSibling;
+    };
+    const present = { a: {}, b: {}, c: {}, d: {} };
+
+    test('shows the share of people present who answered', () => {
+      expect(renderWith({ pollVotes: { a: 4 }, presenceData: present, activeUsers: 4 })).toHaveTextContent('25%');
+    });
+
+    test('shows 100% once everyone present has answered', () => {
+      expect(renderWith({
+        pollVotes: { a: 4, b: 3, c: 5, d: 2 }, presenceData: present, activeUsers: 4
+      })).toHaveTextContent('100%');
+    });
+
+    test('rounds down so it never shows 100% while someone has not answered', () => {
+      const votes = {};
+      const people = {};
+      for (let i = 0; i < 200; i++) {
+        people[`u${i}`] = {};
+        if (i < 199) votes[`u${i}`] = 3;
+      }
+      expect(renderWith({ pollVotes: votes, presenceData: people, activeUsers: 200 })).toHaveTextContent('99%');
+    });
+
+    test('shows an exact percentage without floating-point loss', () => {
+      const votes = {};
+      const people = {};
+      for (let i = 0; i < 50; i++) {
+        people[`u${i}`] = {};
+        if (i < 29) votes[`u${i}`] = 3;
+      }
+      expect(renderWith({ pollVotes: votes, presenceData: people, activeUsers: 50 })).toHaveTextContent('58%');
+    });
+
+    test('ignores answers from people no longer on the board', () => {
+      expect(renderWith({
+        pollVotes: { a: 4, gone: 5 }, presenceData: { a: {}, b: {} }, activeUsers: 2
+      })).toHaveTextContent('50%');
+    });
+
+    test('shows a dash when nobody is present', () => {
+      expect(renderWith({ pollVotes: { a: 4 }, presenceData: {}, activeUsers: 0 })).toHaveTextContent('—');
+    });
+  });
 });

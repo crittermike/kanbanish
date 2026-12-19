@@ -41,7 +41,7 @@ const CardEditor = ({
   deleteCard
 }) => {
   const textareaRef = useRef(null);
-  const emojiAC = useEmojiAutocomplete(editedContent, setEditedContent, textareaRef);
+  const emojiAC = useEmojiAutocomplete(editedContent, setEditedContent, textareaRef, { multiline: true });
 
   const onKeyDown = (e) => {
     if (emojiAC.isOpen) {
@@ -60,10 +60,12 @@ const CardEditor = ({
     <div className="card-edit" onClick={e => e.stopPropagation()}>
       <textarea
         ref={textareaRef}
+        {...emojiAC.inputAriaProps}
         value={editedContent}
         onChange={onChangeHandler}
         onKeyDown={onKeyDown}
         className="card-edit-textarea"
+        aria-label="Edit card content"
         autoFocus
       />
       <EmojiAutocomplete
@@ -73,6 +75,9 @@ const CardEditor = ({
         selectedIndex={emojiAC.selectedIndex}
         onSelect={emojiAC.onSelect}
         inputRef={textareaRef}
+        listboxId={emojiAC.listboxId}
+        getOptionId={emojiAC.getOptionId}
+        announcement={emojiAC.announcement}
       />
       <div className="card-edit-actions">
         <button className="btn danger-btn" onClick={deleteCard}>Delete</button>

@@ -116,7 +116,7 @@ describe('Card Component', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit card' }));
 
     // Check if textarea appears
-    const textarea = screen.getByRole('textbox');
+    const textarea = screen.getByRole('textbox', { name: 'Edit card content' });
     expect(textarea).toBeInTheDocument();
     expect(textarea).toHaveValue('Test card content');
 

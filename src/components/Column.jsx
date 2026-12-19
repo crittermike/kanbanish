@@ -56,7 +56,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
   const cancelingTitleEditRef = useRef(false);
   const newCardTextareaRef = useRef(null);
 
-  const emojiAC = useEmojiAutocomplete(newCardContent, setNewCardContent, newCardTextareaRef);
+  const emojiAC = useEmojiAutocomplete(newCardContent, setNewCardContent, newCardTextareaRef, { multiline: true });
 
   const clearNewGroupId = useCallback(() => setNewGroupId(null), []);
 
@@ -591,6 +591,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
         <div className="inline-card-form">
           <textarea
             ref={newCardTextareaRef}
+            {...emojiAC.inputAriaProps}
             placeholder="Enter card content..."
             value={newCardContent}
             onChange={handleNewCardChange}
@@ -607,6 +608,9 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
             selectedIndex={emojiAC.selectedIndex}
             onSelect={emojiAC.onSelect}
             inputRef={newCardTextareaRef}
+            listboxId={emojiAC.listboxId}
+            getOptionId={emojiAC.getOptionId}
+            announcement={emojiAC.announcement}
           />
           <div className="inline-card-actions">
             <button className="btn secondary-btn" onClick={hideAddCardForm}>Cancel</button>

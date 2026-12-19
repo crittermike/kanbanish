@@ -46,7 +46,7 @@ describe('PollVoting Component', () => {
     const group = screen.getByRole('group', { name: 'How useful was this?' });
     const starButtons = within(group).getAllByRole('button');
     expect(starButtons).toHaveLength(5);
-    expect(starButtons[2]).toHaveAccessibleName('3 out of 5: Moderately effective');
+    expect(starButtons[2]).toHaveAccessibleName('3 out of 5: Moderately useful');
     starButtons.forEach(button => expect(button).toHaveAttribute('aria-pressed', 'false'));
   });
 
@@ -85,7 +85,7 @@ describe('PollVoting Component', () => {
     fireEvent.mouseEnter(getStar(5));
 
     expect(screen.getByText('5/5')).toBeInTheDocument();
-    expect(screen.getByText('Extremely effective')).toBeInTheDocument();
+    expect(screen.getByText('Extremely useful')).toBeInTheDocument();
   });
 
   test('displays submitted vote status', () => {
@@ -104,19 +104,19 @@ describe('PollVoting Component', () => {
     render(<PollVoting />);
 
     fireEvent.mouseEnter(getStar(1));
-    expect(screen.getByText('Not effective at all')).toBeInTheDocument();
+    expect(screen.getByText('Not useful at all')).toBeInTheDocument();
 
     fireEvent.mouseEnter(getStar(2));
-    expect(screen.getByText('Slightly effective')).toBeInTheDocument();
+    expect(screen.getByText('Slightly useful')).toBeInTheDocument();
 
     fireEvent.mouseEnter(getStar(3));
-    expect(screen.getByText('Moderately effective')).toBeInTheDocument();
+    expect(screen.getByText('Moderately useful')).toBeInTheDocument();
 
     fireEvent.mouseEnter(getStar(4));
-    expect(screen.getByText('Very effective')).toBeInTheDocument();
+    expect(screen.getByText('Very useful')).toBeInTheDocument();
 
     fireEvent.mouseEnter(getStar(5));
-    expect(screen.getByText('Extremely effective')).toBeInTheDocument();
+    expect(screen.getByText('Extremely useful')).toBeInTheDocument();
   });
 
   test('allows changing vote', () => {
@@ -132,16 +132,14 @@ describe('PollVoting Component', () => {
     expect(mockSubmitPollVote).toHaveBeenCalledWith(5);
   });
 
-  test('displays voting progress indicator', () => {
-    mockGetPollStats.mockReturnValue({
-      average: 3.5,
-      distribution: [1, 0, 2, 1, 1],
-      totalVotes: 5
-    });
+  const presentUsers = (...uids) => Object.fromEntries(uids.map(uid => [uid, { uid }]));
 
+  test('displays voting progress indicator', () => {
     useBoardContext.mockReturnValue({
       ...defaultMockContext,
-      activeUsers: 8
+      activeUsers: 8,
+      presenceData: presentUsers('u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8'),
+      pollVotes: { u1: 4, u2: 3, u3: 5, u4: 1, u5: 5 }
     });
 
     render(<PollVoting />);
@@ -151,19 +149,46 @@ describe('PollVoting Component', () => {
   });
 
   test('shows completion message when all participants have voted', () => {
-    mockGetPollStats.mockReturnValue({
-      average: 4.0,
-      distribution: [0, 1, 2, 2, 0],
-      totalVotes: 5
-    });
-
     useBoardContext.mockReturnValue({
       ...defaultMockContext,
-      activeUsers: 5
+      activeUsers: 5,
+      presenceData: presentUsers('u1', 'u2', 'u3', 'u4', 'u5'),
+      pollVotes: { u1: 4, u2: 3, u3: 5, u4: 2, u5: 4 }
     });
 
     render(<PollVoting />);
 
+    expect(screen.getByText('✓ All participants have voted! Ready to view results.')).toBeInTheDocument();
+  });
+
+  test('does not show 100% or completion while one person has not answered', () => {
+    const uids = Array.from({ length: 200 }, (_, i) => `u${i}`);
+    useBoardContext.mockReturnValue({
+      ...defaultMockContext,
+      activeUsers: 200,
+      presenceData: presentUsers(...uids),
+      pollVotes: Object.fromEntries(uids.slice(0, 199).map(uid => [uid, 4]))
+    });
+
+    const { container } = render(<PollVoting />);
+
+    expect(screen.getByText('199 of 200 participants have voted (99%)')).toBeInTheDocument();
+    expect(container.querySelector('.progress-fill')).toHaveStyle({ width: '99%' });
+    expect(screen.queryByText('✓ All participants have voted! Ready to view results.')).not.toBeInTheDocument();
+  });
+
+  test('ignores answers from people who left the board', () => {
+    useBoardContext.mockReturnValue({
+      ...defaultMockContext,
+      activeUsers: 3,
+      presenceData: presentUsers('u1', 'u2', 'u3'),
+      pollVotes: { u1: 4, u2: 3, u3: 5, gone: 2 }
+    });
+
+    const { container } = render(<PollVoting />);
+
+    expect(screen.getByText('3 of 3 participants have voted (100%)')).toBeInTheDocument();
+    expect(container.querySelector('.progress-fill')).toHaveStyle({ width: '100%' });
     expect(screen.getByText('✓ All participants have voted! Ready to view results.')).toBeInTheDocument();
   });
 });

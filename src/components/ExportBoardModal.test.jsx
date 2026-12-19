@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { computeHealthCheckStats } from '../hooks/useHealthCheck';
 import ExportBoardModal from './modals/ExportBoardModal';
@@ -571,6 +571,16 @@ describe('ExportBoardModal - format selector UI', () => {
     expect(screen.getByRole('radio', { name: /plain text/i })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /csv/i })).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /json/i })).toBeInTheDocument();
+  });
+
+  test('format radios form one labelled group and the preview has a name', () => {
+    render(<ExportBoardModal {...mockProps} />);
+
+    const group = screen.getByRole('radiogroup', { name: /format/i });
+    const radios = within(group).getAllByRole('radio');
+    expect(radios).toHaveLength(4);
+    radios.forEach(radio => expect(radio).toHaveAttribute('name', 'export-format'));
+    expect(screen.getByRole('textbox', { name: /export preview/i })).toBeInTheDocument();
   });
 
   test('defaults to markdown format', () => {

@@ -6,6 +6,7 @@ import BoardActionsMenu from './BoardActionsMenu';
 import Timer from './Timer';
 
 const VOTE_PRESETS = [3, 5, 10];
+const MAX_VOTES_PER_USER = 99;
 
 const ToggleRow = ({ label, checked, onChange, ariaLabel, hint }) => (
   <div className="settings-row">
@@ -69,6 +70,72 @@ const SettingsPanel = ({
   // Voting is always on while the steps are running
   const votingActive = votingEnabled || retrospectiveMode;
   const isCustomVoteLimit = votesPerUser > 0 && !VOTE_PRESETS.includes(votesPerUser);
+  // Text typed into the custom vote limit; saved once on Enter or blur, not per keystroke
+  const [voteLimitDraft, setVoteLimitDraft] = useState(null);
+  const savedVoteLimitRef = useRef(null);
+  // True while the draft has edits that haven't been committed yet
+  const voteLimitDirtyRef = useRef(false);
+  // Whether the edit started from a custom limit, so clearing it means Unlimited
+  const voteLimitEditFromCustomRef = useRef(false);
+
+  useEffect(() => {
+    if (voteLimitDirtyRef.current) {
+      // Someone else changed the limit mid-edit: keep the typed value, and save it on commit
+      savedVoteLimitRef.current = null;
+      return;
+    }
+    if (savedVoteLimitRef.current !== null && savedVoteLimitRef.current !== votesPerUser) {
+      // Still waiting for this person's saved limit to come back
+      return;
+    }
+    setVoteLimitDraft(null);
+    savedVoteLimitRef.current = null;
+  }, [votesPerUser]);
+
+  const changeVoteLimitDraft = (value) => {
+    if (!voteLimitDirtyRef.current) {
+      voteLimitEditFromCustomRef.current = isCustomVoteLimit;
+      // A fresh edit always saves on commit, even a value an earlier edit already saved
+      savedVoteLimitRef.current = null;
+    }
+    voteLimitDirtyRef.current = true;
+    setVoteLimitDraft(value);
+  };
+
+  const selectVoteLimitPreset = (limit) => {
+    voteLimitDirtyRef.current = false;
+    savedVoteLimitRef.current = null;
+    setVoteLimitDraft(null);
+    updateVotesPerUser(limit);
+  };
+
+  const commitVoteLimitDraft = () => {
+    const clearsCustomLimit = voteLimitDirtyRef.current && voteLimitEditFromCustomRef.current;
+    voteLimitDirtyRef.current = false;
+    voteLimitEditFromCustomRef.current = false;
+    if (voteLimitDraft === null) {
+      return;
+    }
+    const val = parseInt(voteLimitDraft, 10);
+    if (isNaN(val) || val <= 0) {
+      setVoteLimitDraft(null);
+      if ((isCustomVoteLimit || clearsCustomLimit) && votesPerUser !== 0) {
+        updateVotesPerUser(0);
+      }
+      return;
+    }
+    const limit = Math.min(val, MAX_VOTES_PER_USER);
+    if (limit === votesPerUser) {
+      setVoteLimitDraft(null);
+      return;
+    }
+    // Keep showing the new value until the saved limit comes back
+    setVoteLimitDraft(String(limit));
+    if (savedVoteLimitRef.current !== limit) {
+      savedVoteLimitRef.current = limit;
+      updateVotesPerUser(limit);
+    }
+  };
   const hasBackground = !!backgroundId && backgroundId !== 'none';
   const [backgroundOpen, setBackgroundOpen] = useState(hasBackground);
 
@@ -157,7 +224,7 @@ const SettingsPanel = ({
                         <button
                           className={`vote-limit-preset ${votesPerUser === 0 ? 'active' : ''}`}
                           aria-pressed={votesPerUser === 0}
-                          onClick={() => updateVotesPerUser(0)}
+                          onClick={() => selectVoteLimitPreset(0)}
                         >
                           Unlimited
                         </button>
@@ -166,7 +233,7 @@ const SettingsPanel = ({
                             key={val}
                             className={`vote-limit-preset ${votesPerUser === val ? 'active' : ''}`}
                             aria-pressed={votesPerUser === val}
-                            onClick={() => updateVotesPerUser(val)}
+                            onClick={() => selectVoteLimitPreset(val)}
                           >
                             {val}
                           </button>
@@ -176,21 +243,20 @@ const SettingsPanel = ({
                             type="number"
                             className="vote-limit-input"
                             min="1"
-                            max="99"
+                            max={MAX_VOTES_PER_USER}
                             aria-label="Custom votes per person"
-                            value={isCustomVoteLimit ? votesPerUser : ''}
-                            onChange={e => {
-                              const val = parseInt(e.target.value, 10);
-                              if (!isNaN(val) && val > 0) {
-                                updateVotesPerUser(val);
+                            value={voteLimitDraft ?? (isCustomVoteLimit ? votesPerUser : '')}
+                            onChange={e => changeVoteLimitDraft(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                commitVoteLimitDraft();
+                              } else if (e.key === 'Escape') {
+                                // Escape closes Settings, which unmounts the input without a blur
+                                commitVoteLimitDraft();
                               }
                             }}
-                            onBlur={e => {
-                              const val = parseInt(e.target.value, 10);
-                              if ((isNaN(val) || val <= 0) && isCustomVoteLimit) {
-                                updateVotesPerUser(0);
-                              }
-                            }}
+                            onBlur={commitVoteLimitDraft}
                             placeholder="#"
                           />
                         </div>

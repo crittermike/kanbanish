@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef, useMemo } from 'react';
+import { useState, useCallback, useRef, useMemo, useId } from 'react';
 import { searchEmojiShortcodes } from '../utils/emojiShortcodes';
 import useEmojiData from './useEmojiData';
 
@@ -55,10 +55,16 @@ function getActiveToken(text, cursorPos) {
  * @param {string}   value       Controlled input value
  * @param {Function} setValue    State setter for the input value
  * @param {React.RefObject} inputRef  Ref to the textarea / input element
+ * @param {object}   [options]
+ * @param {boolean}  [options.multiline=false]  True for a textarea. A single-line
+ *   input uses the ARIA 1.2 combobox pattern; a textarea keeps its textbox role
+ *   (which doesn't support `aria-expanded`) and announces the suggestion count
+ *   through `announcement` instead.
  * @returns {object}
  */
-export default function useEmojiAutocomplete(value, setValue, inputRef) {
+export default function useEmojiAutocomplete(value, setValue, inputRef, { multiline = false } = {}) {
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const listboxId = `emoji-suggestions-${useId()}`;
   const [dismissedValue, setDismissedValue] = useState(null);
   const tokenRef = useRef(null); // caches the active token
   const token = inputRef?.current
@@ -165,10 +171,33 @@ export default function useEmojiAutocomplete(value, setValue, inputRef) {
     setSelectedIndex(0);
   }, []);
 
+  const getOptionId = useCallback(index => `${listboxId}-option-${index}`, [listboxId]);
+
+  // ARIA props for the textarea / input so screen readers announce the
+  // suggestions and the highlighted option while focus stays in the field.
+  const openProps = isOpen
+    ? { 'aria-controls': listboxId, 'aria-activedescendant': getOptionId(selectedIndex) }
+    : {};
+  const inputAriaProps = multiline
+    ? { 'aria-autocomplete': 'list', ...openProps }
+    : { role: 'combobox', 'aria-autocomplete': 'list', 'aria-expanded': isOpen, ...openProps };
+
+  let announcement;
+  if (multiline) {
+    const count = suggestions.length;
+    announcement = count
+      ? `${count} emoji suggestion${count === 1 ? '' : 's'} available. Use up and down arrows to choose.`
+      : '';
+  }
+
   return {
     suggestions,
     selectedIndex,
     isOpen,
+    listboxId,
+    getOptionId,
+    inputAriaProps,
+    announcement,
     onChange,
     onKeyDown,
     onSelect,

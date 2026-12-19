@@ -33,58 +33,139 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       const presenceRef = ref(database, `boards/${boardId}/presence/${user.uid}`);
       const presenceCountRef = ref(database, `boards/${boardId}/presence`);
 
-      // Set this user as active
-      set(presenceRef, {
-        lastSeen: Date.now(),
-        uid: user.uid,
-        displayName: displayName || '',
-        color: userColor || ''
-      });
+      // Firebase's estimate of (server clock - local clock). Writing and checking
+      // lastSeen in server-aligned time keeps presence working when people's
+      // computer clocks disagree.
+      const serverTimeOffsetRef = ref(database, '.info/serverTimeOffset');
+      let serverTimeOffset = 0;
+      let latestPresence = null;
+      const serverNow = () => Date.now() + serverTimeOffset;
+      let pendingWrites = 0;
+      // Presence is written only once the server has armed this connection's
+      // onDisconnect removal, so a drop right after a write can't leave the
+      // entry behind. Each (re)connect gets a new generation so a late answer
+      // from an earlier connection's registration is ignored.
+      let disconnectArmed = false;
+      let connectionGeneration = 0;
+      let unmounted = false;
+
+      const writePresence = () => {
+        if (!disconnectArmed) {
+          return;
+        }
+        pendingWrites++;
+        Promise.resolve(set(presenceRef, {
+          lastSeen: serverNow(),
+          uid: user.uid,
+          displayName: displayName || '',
+          color: userColor || ''
+        }))
+          .catch(error => {
+            console.error('Error writing presence:', error);
+          })
+          .finally(() => {
+            pendingWrites--;
+          });
+      };
+
+      const applyPresence = () => {
+        if (!latestPresence) {
+          setActiveUsers(0);
+          setPresenceData({});
+          return;
+        }
+        const now = serverNow();
+
+        // Build presence data map for active users
+        const activePresence = {};
+        let activeUserCount = 0;
+        Object.entries(latestPresence).forEach(([uid, userData]) => {
+          if (userData.lastSeen && (now - userData.lastSeen < ACTIVE_THRESHOLD_MS)) {
+            activeUserCount++;
+            activePresence[uid] = {
+              uid,
+              displayName: userData.displayName || '',
+              color: userData.color || '',
+              lastSeen: userData.lastSeen
+            };
+          }
+        });
+
+        setActiveUsers(activeUserCount);
+        setPresenceData(activePresence);
+      };
 
       // Listen to all active users
       const handlePresenceChange = snapshot => {
-        if (snapshot.exists()) {
-          const data = snapshot.val();
-          const now = Date.now();
-
-          // Build presence data map for active users
-          const activePresence = {};
-          let activeUserCount = 0;
-          Object.entries(data).forEach(([uid, userData]) => {
-            if (userData.lastSeen && (now - userData.lastSeen < ACTIVE_THRESHOLD_MS)) {
-              activeUserCount++;
-              activePresence[uid] = {
-                uid,
-                displayName: userData.displayName || '',
-                color: userData.color || '',
-                lastSeen: userData.lastSeen
-              };
-            }
-          });
-
-          setActiveUsers(activeUserCount);
-          setPresenceData(activePresence);
-        } else {
-          setActiveUsers(0);
-          setPresenceData({});
+        latestPresence = snapshot.exists() ? snapshot.val() : null;
+        // Tabs share one uid, so another tab closing or leaving removes this
+        // tab's entry too; put it back right away instead of at the next heartbeat.
+        // Skip while a write is pending: a rejected write reverts with an event
+        // missing our entry before it settles, and rewriting then would loop.
+        if (!latestPresence?.[user.uid] && pendingWrites === 0) {
+          writePresence();
         }
+        applyPresence();
       };
 
       onValue(presenceCountRef, handlePresenceChange);
 
+      // Once the offset is known (or changes), rewrite lastSeen and recheck
+      // everyone against server-aligned time
+      const handleServerTimeOffset = snapshot => {
+        const value = snapshot.val();
+        const nextOffset = typeof value === 'number' && Number.isFinite(value) ? value : 0;
+        if (nextOffset === serverTimeOffset) {
+          return;
+        }
+        serverTimeOffset = nextOffset;
+        writePresence();
+        applyPresence();
+      };
+
+      onValue(serverTimeOffsetRef, handleServerTimeOffset);
+
+      // Let the server remove the entry if this client disconnects without
+      // running the cleanup below (tab closed, crash, network lost). The server
+      // runs an onDisconnect op only once, so re-arm it on every (re)connect.
+      const connectedRef = ref(database, '.info/connected');
+      const handleConnected = snapshot => {
+        connectionGeneration++;
+        disconnectArmed = false;
+        if (snapshot.val() !== true) {
+          return;
+        }
+        const generation = connectionGeneration;
+        const armed = () => !unmounted && generation === connectionGeneration;
+        Promise.resolve(onDisconnect(presenceRef).remove())
+          .then(() => {
+            if (armed()) {
+              disconnectArmed = true;
+              writePresence();
+            }
+          }, error => {
+            // Still show this user as present; the entry then ages out of the
+            // 30 s window if the client drops instead of being removed
+            console.error('Error registering presence disconnect cleanup:', error);
+            if (armed()) {
+              disconnectArmed = true;
+              writePresence();
+            }
+          });
+      };
+
+      onValue(connectedRef, handleConnected);
+
       // Update presence every 10 seconds while user is active
-      const presenceInterval = setInterval(() => {
-        set(presenceRef, {
-          lastSeen: Date.now(),
-          uid: user.uid,
-          displayName: displayName || '',
-          color: userColor || ''
-        });
-      }, 10000);
+      const presenceInterval = setInterval(writePresence, 10000);
 
       // Clean up when user leaves
       return () => {
-        off(presenceCountRef, handlePresenceChange);
+        unmounted = true;
+        disconnectArmed = false;
+        off(presenceCountRef, 'value', handlePresenceChange);
+        off(serverTimeOffsetRef, 'value', handleServerTimeOffset);
+        off(connectedRef, 'value', handleConnected);
         clearInterval(presenceInterval);
         // Remove user from presence when they leave
         remove(presenceRef);
@@ -114,7 +195,7 @@ export const usePresence = ({ boardId, user, displayName, userColor, enabled = t
       onValue(cardCreationRef, handleCardCreationChange);
 
       return () => {
-        off(cardCreationRef, handleCardCreationChange);
+        off(cardCreationRef, 'value', handleCardCreationChange);
       };
     }
   }, [boardId, user]);

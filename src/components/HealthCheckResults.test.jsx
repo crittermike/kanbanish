@@ -217,7 +217,9 @@ describe('HealthCheckResults Component', () => {
 
     render(<HealthCheckResults />);
 
-    const dist = screen.getByLabelText('Teamwork vote distribution');
+    const dist = screen.getByRole('img', {
+      name: 'Teamwork vote distribution: 1: 1, 2: 0, 3: 1, 4: 1, 5: 2'
+    });
     expect(dist.querySelectorAll('.dist-bar')).toHaveLength(5);
     expect(dist.querySelector('[data-rating="5"]')).toHaveAttribute('title', '5: 2');
   });

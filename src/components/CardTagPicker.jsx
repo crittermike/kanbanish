@@ -1,6 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import ReactDOM from 'react-dom';
 
+const focusOpener = (opener) => {
+  if (opener && opener !== document.body && opener.isConnected && typeof opener.focus === 'function') {
+    opener.focus();
+  }
+};
+
 const CardTagPicker = React.memo(({
   position,
   onTagAdd,
@@ -12,8 +18,9 @@ const CardTagPicker = React.memo(({
 }) => {
   const [inputValue, setInputValue] = useState('');
   const pickerRef = useRef(null);
-  // The element that opened the picker (the Tags button), captured before the input takes focus
-  const openerRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
+  // Restore focus to the anchor (the Tags button); Safari doesn't focus buttons on click,
+  // so the active element is only a fallback, captured before the input takes focus
+  const openerRef = useRef(anchorRef?.current || (typeof document !== 'undefined' ? document.activeElement : null));
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -27,6 +34,23 @@ const CardTagPicker = React.memo(({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [onClose, anchorRef]);
 
+  useEffect(() => {
+    // The picker is portaled outside the card modal, so listen in the capture phase to
+    // close only the picker, wherever focus is in it, before the modal's Escape handlers run
+    const handleEscape = (e) => {
+      if (e.key !== 'Escape' || e.isComposing || e.keyCode === 229) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      focusOpener(openerRef.current);
+    };
+
+    document.addEventListener('keydown', handleEscape, true);
+    return () => document.removeEventListener('keydown', handleEscape, true);
+  }, [onClose]);
+
   const handleAddTag = (e) => {
     e.preventDefault();
     const newTag = inputValue.trim();
@@ -37,21 +61,9 @@ const CardTagPicker = React.memo(({
   };
 
   const handleKeyDown = (e) => {
-    // Enter or Escape during IME composition belongs to the IME
-    if ((e.key === 'Enter' || e.key === 'Escape') && (e.nativeEvent?.isComposing || e.keyCode === 229)) {
-      return;
-    }
-    if (e.key === 'Enter') {
+    // Enter during IME composition belongs to the IME
+    if (e.key === 'Enter' && !(e.nativeEvent?.isComposing || e.keyCode === 229)) {
       handleAddTag(e);
-    } else if (e.key === 'Escape') {
-      // Keep Escape from also closing the enclosing card modal
-      e.preventDefault();
-      e.stopPropagation();
-      const opener = openerRef.current;
-      onClose();
-      if (opener && opener !== document.body && opener.isConnected && typeof opener.focus === 'function') {
-        opener.focus();
-      }
     }
   };
 
@@ -83,6 +95,7 @@ const CardTagPicker = React.memo(({
         type="text"
         className="tag-picker-input"
         placeholder="Add a tag..."
+        aria-label="Add a tag"
         value={inputValue}
         onChange={(e) => setInputValue(e.target.value.slice(0, 20))}
         onKeyDown={handleKeyDown}
@@ -93,7 +106,9 @@ const CardTagPicker = React.memo(({
         {filteredBoardTags.map(tag => (
           <button
             key={tag}
+            type="button"
             className={`tag-picker-tag ${currentTags.includes(tag) ? 'active' : ''}`}
+            aria-pressed={currentTags.includes(tag)}
             onClick={(e) => {
               e.stopPropagation();
               toggleTag(tag);

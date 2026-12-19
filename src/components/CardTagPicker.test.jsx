@@ -18,7 +18,7 @@ const renderPicker = (props = {}) => {
       {...props}
     />
   );
-  return { ...handlers, input: screen.getByPlaceholderText('Add a tag...') };
+  return { ...handlers, input: screen.getByRole('textbox', { name: 'Add a tag' }) };
 };
 
 describe('CardTagPicker', () => {
@@ -93,6 +93,37 @@ describe('CardTagPicker', () => {
       document.removeEventListener('keydown', documentKeyDown);
       opener.remove();
     }
+  });
+
+  it('closes only the picker on Escape from a tag button and refocuses the Tags button', () => {
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    const modalKeyDown = vi.fn();
+    document.addEventListener('keydown', modalKeyDown);
+    try {
+      const { onClose } = renderPicker({ boardTags: ['bug'], anchorRef: { current: opener } });
+      const tagButton = screen.getByRole('button', { name: 'bug' });
+      tagButton.focus();
+      fireEvent.keyDown(tagButton, { key: 'Escape' });
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(modalKeyDown).not.toHaveBeenCalled();
+      expect(opener).toHaveFocus();
+    } finally {
+      document.removeEventListener('keydown', modalKeyDown);
+      opener.remove();
+    }
+  });
+
+  it('ignores an IME composition Escape from a tag button', () => {
+    const { onClose } = renderPicker({ boardTags: ['bug'] });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'bug' }), { key: 'Escape', isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('marks applied tags with aria-pressed', () => {
+    renderPicker({ currentTags: ['bug'], boardTags: ['bug', 'idea'] });
+    expect(screen.getByRole('button', { name: 'bug' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'idea' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('toggles board tags based on whether the card has them', () => {

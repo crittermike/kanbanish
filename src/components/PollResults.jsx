@@ -3,8 +3,15 @@ import { useBoardContext } from '../context/BoardContext';
 import { getScoreRatingLevel } from '../utils/ratingUtils';
 
 const PollResults = () => {
-  const { getPollStats } = useBoardContext();
+  const { getPollStats, pollVotes, presenceData, activeUsers } = useBoardContext();
   const stats = getPollStats();
+
+  // Counted like PollVoting: answers from people on the board now, over activeUsers.
+  // Rounded down so it never reads 100% while someone present hasn't answered.
+  const answeredCount = Object.keys(pollVotes || {}).filter(uid => presenceData?.[uid]).length;
+  const responseRate = activeUsers > 0
+    ? `${Math.min(100, Math.floor((answeredCount * 100) / activeUsers))}%`
+    : '—';
 
   const getBarWidth = count => {
     if (stats.totalVotes === 0) {
@@ -99,7 +106,7 @@ const PollResults = () => {
               </div>
               <div className="summary-card">
                 <h5>Response Rate</h5>
-                <div className="summary-value">100%</div>
+                <div className="summary-value">{responseRate}</div>
               </div>
             </div>
           </div>
