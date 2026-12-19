@@ -240,6 +240,21 @@ describe('ColumnsContainer', () => {
       expect(region).toHaveAttribute('aria-live', 'polite');
     });
 
+    test('changes the live region text when the same message is announced twice in a row', async () => {
+      mockMoveColumn.mockResolvedValue({ b_col2: 0, a_col1: 1, c_col3: 2 });
+      render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
+      const region = screen.getByTestId('move-announcement');
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+      await waitFor(() => expect(region.textContent).toBe('To Do moved to position 2 of 3'));
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+      await waitFor(() => expect(region.textContent).toBe('To Do moved to position 2 of 3\u00A0'));
+
+      fireEvent.click(screen.getByText('move-right-a_col1'));
+      await waitFor(() => expect(region.textContent).toBe('To Do moved to position 2 of 3'));
+    });
+
     test('announces an untitled column as "Column" and nothing when the move fails', async () => {
       const columns = { ...mockColumns, a_col1: { ...mockColumns.a_col1, title: '' } };
       mockMoveColumn.mockRejectedValueOnce(new Error('nope')).mockResolvedValueOnce({ b_col2: 0, a_col1: 1, c_col3: 2 });

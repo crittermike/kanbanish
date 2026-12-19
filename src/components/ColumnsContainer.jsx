@@ -75,7 +75,9 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
         redo: [{ type: 'setChildren', path, children: { columnOrder: orders } }]
       });
       if (orders?.[columnId] !== undefined) {
-        setMoveAnnouncement(`${title} moved to position ${orders[columnId] + 1} of ${Object.keys(orders).length}`);
+        const text = `${title} moved to position ${orders[columnId] + 1} of ${Object.keys(orders).length}`;
+        // A trailing non-breaking space makes a repeated message change the DOM, so it's announced again
+        setMoveAnnouncement(prev => (prev === text ? `${text}\u00A0` : text));
       }
     }, () => {
       showNotification('Could not move the column. Please try again.');
