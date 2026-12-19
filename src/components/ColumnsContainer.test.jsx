@@ -206,15 +206,13 @@ describe('ColumnsContainer', () => {
       expect(ids).toEqual(['column-c_col3', 'column-a_col1', 'column-b_col2']);
     });
 
-    test('moves a column through moveColumn with the board columnOrder', () => {
-      const columnOrder = { b_col2: 0, a_col1: 1, c_col3: 2 };
-      useBoardContext.mockReturnValue({ ...mockBoardContext, columnOrder });
+    test('moves a column through moveColumn', () => {
       mockMoveColumn.mockResolvedValue(undefined);
       render(<ColumnsContainer columns={mockColumns} sortByVotes={false} addNewColumn={mockAddNewColumn} />);
 
       fireEvent.click(screen.getByText('move-right-a_col1'));
 
-      expect(mockMoveColumn).toHaveBeenCalledWith('test-board', mockColumns, columnOrder, 'a_col1', 'right');
+      expect(mockMoveColumn).toHaveBeenCalledWith('test-board', 'a_col1', 'right');
     });
 
     test('shows an error toast when moving a column fails', async () => {

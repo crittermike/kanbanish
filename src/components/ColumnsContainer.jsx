@@ -60,10 +60,10 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
   }, []);
 
   const handleMoveColumn = useCallback((columnId, direction) => {
-    moveColumn(boardId, columns, columnOrder, columnId, direction).catch(() => {
+    moveColumn(boardId, columnId, direction).catch(() => {
       showNotification('Could not move the column. Please try again.');
     });
-  }, [boardId, columns, columnOrder, showNotification]);
+  }, [boardId, showNotification]);
 
   const sortedColumns = sortColumnEntries(columns, columnOrder);
 

@@ -516,9 +516,13 @@ describe('moveColumn', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     ref.mockImplementation((_db, path) => path);
-    serverBoard = { title: 'Board', columnOrder: { a_1: 0 } };
+    serverBoard = { title: 'Board', columns: { a_1: { title: 'A' }, b_2: { title: 'B' }, c_3: { title: 'C' } } };
     runTransaction.mockImplementation(async (_ref, update) => {
-      serverBoard = update(serverBoard);
+      const next = update(serverBoard);
+      if (next === undefined) {
+        return { committed: false, snapshot: { exists: () => serverBoard !== null } };
+      }
+      serverBoard = next;
       return { committed: true, snapshot: { exists: () => serverBoard !== null } };
     });
   });
@@ -528,38 +532,70 @@ describe('moveColumn', () => {
   });
 
   it('writes the complete ordering as one columnOrder value inside the board, never into column nodes', async () => {
-    const columns = { a_1: { title: 'A' }, b_2: { title: 'B' }, c_3: { title: 'C' } };
+    const columns = serverBoard.columns;
 
-    await moveColumn('board-1', columns, null, 'a_1', 'right');
+    await moveColumn('board-1', 'a_1', 'right');
 
     expect(runTransaction).toHaveBeenCalledTimes(1);
     expect(runTransaction.mock.calls[0][0]).toBe('boards/board-1');
-    expect(serverBoard).toEqual({ title: 'Board', columnOrder: { b_2: 0, a_1: 1, c_3: 2 } });
+    expect(serverBoard.columnOrder).toEqual({ b_2: 0, a_1: 1, c_3: 2 });
+    expect(serverBoard.columns).toBe(columns);
     expect(set).not.toHaveBeenCalled();
   });
 
-  it('drops columns that no longer exist from the written ordering', async () => {
-    const columns = { a_1: {}, c_3: {} };
+  it('computes the move from the server state, not a stale snapshot', async () => {
+    // Client still shows A,B,C but B was deleted on the server
+    serverBoard.columnOrder = { a_1: 0, b_2: 1, c_3: 2 };
+    delete serverBoard.columns.b_2;
 
-    await moveColumn('board-1', columns, { a_1: 0, b_2: 1, c_3: 2 }, 'c_3', 'left');
+    await moveColumn('board-1', 'a_1', 'right');
 
     expect(serverBoard.columnOrder).toEqual({ c_3: 0, a_1: 1 });
   });
 
+  it('keeps a move someone else made on the server', async () => {
+    serverBoard.columnOrder = { c_3: 0, a_1: 1, b_2: 2 };
+
+    await moveColumn('board-1', 'a_1', 'right');
+
+    expect(serverBoard.columnOrder).toEqual({ c_3: 0, b_2: 1, a_1: 2 });
+  });
+
+  it('rejects without writing when the column was deleted', async () => {
+    const before = serverBoard;
+
+    await expect(moveColumn('board-1', 'gone', 'right')).rejects.toThrow('Column cannot be moved');
+    expect(serverBoard).toBe(before);
+  });
+
   it('rejects without recreating a board that was deleted', async () => {
     serverBoard = null;
-    const columns = { a_1: {}, b_2: {} };
 
-    await expect(moveColumn('board-1', columns, null, 'a_1', 'right')).rejects.toThrow();
+    await expect(moveColumn('board-1', 'a_1', 'right')).rejects.toThrow('Column cannot be moved');
     expect(serverBoard).toBeNull();
     expect(set).not.toHaveBeenCalled();
   });
 
   it('rejects moves past either end without writing', async () => {
-    const columns = { a_1: {}, b_2: {} };
-    await expect(moveColumn('board-1', columns, null, 'a_1', 'left')).rejects.toThrow('Column cannot be moved');
-    await expect(moveColumn('board-1', columns, null, 'b_2', 'right')).rejects.toThrow('Column cannot be moved');
-    expect(runTransaction).not.toHaveBeenCalled();
-    expect(set).not.toHaveBeenCalled();
+    const before = serverBoard;
+    await expect(moveColumn('board-1', 'a_1', 'left')).rejects.toThrow('Column cannot be moved');
+    await expect(moveColumn('board-1', 'c_3', 'right')).rejects.toThrow('Column cannot be moved');
+    expect(serverBoard).toBe(before);
+  });
+
+  it('retries a transaction the SDK cancelled for an overlapping local write', async () => {
+    runTransaction.mockRejectedValueOnce(new Error('set'));
+
+    await moveColumn('board-1', 'a_1', 'right');
+
+    expect(runTransaction).toHaveBeenCalledTimes(2);
+    expect(serverBoard.columnOrder).toEqual({ b_2: 0, a_1: 1, c_3: 2 });
+  });
+
+  it('rejects other transaction errors without retrying', async () => {
+    runTransaction.mockRejectedValueOnce(new Error('permission_denied'));
+
+    await expect(moveColumn('board-1', 'a_1', 'right')).rejects.toThrow('permission_denied');
+    expect(runTransaction).toHaveBeenCalledTimes(1);
   });
 });
