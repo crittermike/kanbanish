@@ -1,4 +1,4 @@
-import { ref, set } from 'firebase/database';
+import { ref, runTransaction, set } from 'firebase/database';
 import { formatBoardDate } from './boardTitle';
 import { setChildrenOfExistingNode } from './cardEdit';
 import { getMovedColumnOrders, getNextColumnOrder } from './columnOrder';
@@ -34,29 +34,50 @@ export function addColumn(boardId, title = 'New Column', columns = {}) {
   return set(columnRef, columnData).then(() => columnId);
 }
 
+const MAX_CANCELLED_MOVE_RETRIES = 3;
+
+const COLUMN_MOVE_FAILED_MESSAGE = 'Column cannot be moved';
+
 /**
- * Moves a column one step left or right. The complete ordering is written as
- * one `columnOrder` value, never into the column nodes, so concurrent moves
- * can't leave a mixed ordering and a stale move can't recreate a deleted column.
- * It is written inside the existing board in one transaction, so a stale move
- * never recreates a deleted board as an empty ghost board.
+ * Moves a column one step left or right. The new ordering is computed in one
+ * transaction on the board from the server's current `columns` and
+ * `columnOrder`, so a stale snapshot can't swap with a deleted neighbour or
+ * revert someone else's move. Only `columnOrder` changes, never the column
+ * nodes, and a missing board is never recreated.
  *
  * @param {string} boardId - The ID of the board
- * @param {Object} columns - The board's current columns
- * @param {Object} columnOrder - The board's current columnId → rank map
  * @param {string} columnId - The column to move
  * @param {'left'|'right'} direction - Which way to move it
- * @returns {Promise} - Resolves when the ordering is written; rejects if the move isn't possible or the board is gone
+ * @returns {Promise} - Resolves when the ordering is written; rejects without writing if the board or column is gone or the column is already at that edge
  */
-export function moveColumn(boardId, columns, columnOrder, columnId, direction) {
+export async function moveColumn(boardId, columnId, direction) {
   if (!boardId) {
-    return Promise.reject(new Error('Board ID is required'));
+    throw new Error('Board ID is required');
   }
-  const orders = getMovedColumnOrders(columns, columnOrder, columnId, direction);
-  if (!orders) {
-    return Promise.reject(new Error('Column cannot be moved'));
+  const applyMove = board => {
+    if (board === null) {
+      // Committing null on a missing board is a no-op; if the server has it, it reruns with it
+      return null;
+    }
+    const orders = getMovedColumnOrders(board.columns, board.columnOrder, columnId, direction);
+    return orders ? { ...board, columnOrder: orders } : undefined;
+  };
+
+  // The SDK cancels a pending transaction with Error('set') when this client writes a path inside
+  // the board (e.g. a card edit); retry those instead of failing the move
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await runTransaction(ref(database, `boards/${boardId}`), applyMove);
+      if (!result.committed || !result.snapshot.exists()) {
+        throw new Error(COLUMN_MOVE_FAILED_MESSAGE);
+      }
+      return;
+    } catch (error) {
+      if (error?.message !== 'set' || attempt >= MAX_CANCELLED_MOVE_RETRIES) {
+        throw error;
+      }
+    }
   }
-  return setChildrenOfExistingNode(`boards/${boardId}`, { columnOrder: orders });
 }
 
 /**

@@ -216,7 +216,7 @@ boards/{boardId}/
   owner: string (uid)
   previousBoardId?: string (board series: link to the predecessor board)
   nextBoardId?: string     (board series: link to the successor board)
-  columnOrder?/{columnId}: number (display rank; Move left/right writes the whole map into the existing board in one runTransaction)
+  columnOrder?/{columnId}: number (display rank; Move left/right recomputes the whole map from server state in one runTransaction on the board)
   columns/{columnId}/
     title: string
     order?: number   (fallback position for columns not in columnOrder; set on new columns)
@@ -272,7 +272,7 @@ users/{userId}/preferences/
 ### Key Data Conventions
 
 - **Column IDs** are prefixed with an alphabet character for sort order: `a_xxx`, `b_xxx`, `c_xxx`
-- **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns in the board's `columnOrder` map come first by rank, then the rest by their optional `order`, with columns lacking both first in ID order (so older boards keep their layout). Moves write the whole `columnOrder` map into the existing board in one `runTransaction` (`setChildrenOfExistingNode`) so concurrent moves can't interleave, never touch column nodes (which would recreate a deleted column) and never recreate a deleted board. Use it anywhere columns are listed in display order.
+- **Column order** comes from `sortColumnEntries()` in `utils/columnOrder.js`: columns in the board's `columnOrder` map come first by rank, then the rest by their optional `order`, with columns lacking both first in ID order (so older boards keep their layout). Moves (`moveColumn` in `utils/boardUtils.js`) compute the new `columnOrder` map with `getMovedColumnOrders` inside one `runTransaction` on `boards/{id}` from the server's current `columns` and `columnOrder`, so a stale snapshot can't swap with a deleted neighbour or revert someone else's move; they write nothing and reject when the board or column is gone or the column is already at that edge, never touch column nodes (which would recreate a deleted column) and retry SDK-cancelled (`Error("set")`) transactions. Use it anywhere columns are listed in display order.
 - **Card/comment authorship** tracked via `createdBy` field (Firebase anonymous UID)
 - **Comment writes** (add, edit, and undo/redo that restores a comment, a `setChild` op in `useUndoRedo`) write `comments/{id}` inside the card or group in one `runTransaction` (`setChildOfExistingNode` in `utils/cardEdit.js`) and fail instead of recreating a card or group someone else deleted or moved
 - **Voting** uses a `voters` map with `+1`/`-1` values; `votes` field is the running total; card and group votes write both in one `runTransaction` on the card or group node so they stay in step, the total never goes below zero and the vote limit is rechecked against the latest entry; a transaction the SDK cancels for an overlapping local write (`Error("set")`) is retried; Reset all votes clears only `votes`/`voters` on each card and group in its own `runTransaction`, so it keeps concurrent edits and never recreates deleted or moved items
