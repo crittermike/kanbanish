@@ -542,6 +542,17 @@ describe('Timer Component', () => {
       expect(document.title).toBe('4:58 · Sprint 12 Retro - Kanbanish');
     });
 
+    test('keeps counting down while animation frames are paused in a background tab', () => {
+      vi.stubGlobal('requestAnimationFrame', () => 0);
+      try {
+        renderWith({ duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null });
+        act(() => { vi.advanceTimersByTime(3000); });
+        expect(document.title).toBe('4:57 · Sprint 12 Retro - Kanbanish');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     test('follows a board rename', () => {
       const { rerender } = renderWith({ duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null });
       useBoardContext.mockReturnValue({

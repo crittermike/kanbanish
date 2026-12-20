@@ -156,7 +156,7 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
   const hasTimer = timerData != null;
   const timerExpired = hasTimer && remaining <= 0 && (isRunning || (timerData?.pausedRemaining !== null && timerData?.pausedRemaining <= 0));
 
-  useTimerTabTitle(remaining, isRunning);
+  useTimerTabTitle(remaining, isRunning, updateRemaining);
 
   if (!hasTimer) {
     // Quick-start: if a default is set, clicking the clock icon starts immediately

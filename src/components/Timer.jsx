@@ -160,7 +160,7 @@ const Timer = () => {
   // Timer is expired when running timer reaches zero
   const timerExpired = hasTimer && remaining <= 0 && (isRunning || (timerData?.pausedRemaining !== null && timerData?.pausedRemaining <= 0));
 
-  useTimerTabTitle(remaining, isRunning);
+  useTimerTabTitle(remaining, isRunning, updateRemaining);
 
   // If no active timer, show setup UI for everyone
   if (!hasTimer) {
