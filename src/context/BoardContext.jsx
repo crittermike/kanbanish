@@ -13,12 +13,12 @@ import { useTimer } from '../hooks/useTimer';
 import { useUndoRedo } from '../hooks/useUndoRedo';
 import { useVoting } from '../hooks/useVoting';
 import { useWorkflow } from '../hooks/useWorkflow';
+import { DEFAULT_BOARD_TITLE } from '../utils/documentTitle';
 import { database, auth, signInAnonymously, get } from '../utils/firebase';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 import { useNotification } from './NotificationContext';
 
-// Default board title constant
-export const DEFAULT_BOARD_TITLE = 'Untitled Board';
+export { DEFAULT_BOARD_TITLE };
 
 // Create the context
 const BoardContext = createContext();

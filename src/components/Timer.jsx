@@ -4,7 +4,9 @@ import { Clock, Play, Pause, RotateCcw, Square } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { useOnClickOutside } from '../hooks/useOnClickOutside';
+import { useTimerTabTitle } from '../hooks/useTimerTabTitle';
 import { CUSTOM_TIMER_MAX_MINUTES, CUSTOM_TIMER_MIN_MINUTES, parseCustomTimerSeconds } from '../utils/customTimer';
+import { formatTime } from '../utils/formatTime';
 import { elapsedSecondsSince } from '../utils/serverTime';
 import { playDing } from '../utils/sound';
 
@@ -17,12 +19,6 @@ const PRESET_DURATIONS = [
 
 const RING_RADIUS = 46;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
-
-const formatTime = (totalSeconds) => {
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = Math.floor(totalSeconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-};
 
 const getUrgencyState = (remaining, total) => {
   if (total === 0) return 'normal';
@@ -163,6 +159,8 @@ const Timer = () => {
 
   // Timer is expired when running timer reaches zero
   const timerExpired = hasTimer && remaining <= 0 && (isRunning || (timerData?.pausedRemaining !== null && timerData?.pausedRemaining <= 0));
+
+  useTimerTabTitle(remaining, isRunning, updateRemaining);
 
   // If no active timer, show setup UI for everyone
   if (!hasTimer) {
