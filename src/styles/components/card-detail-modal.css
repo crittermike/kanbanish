@@ -472,6 +472,16 @@
   color: var(--accent);
 }
 
+/* Out of votes: still clickable so the limit message can explain */
+.card-detail-vote-btn.blocked {
+  opacity: 0.35;
+}
+
+.card-detail-vote-btn.blocked:hover {
+  background-color: transparent;
+  color: var(--text-color);
+}
+
 .card-detail-vote-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;

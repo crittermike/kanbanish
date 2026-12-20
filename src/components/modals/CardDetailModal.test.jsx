@@ -184,6 +184,43 @@ describe('CardDetailModal', () => {
     }
   });
 
+  describe('upvote at the vote limit', () => {
+    const atLimit = { ...baseContext, workflowPhase: 'INTERACTIONS', getUserVoteCount: vi.fn(() => 3) };
+
+    it('marks the upvote blocked and names it when the user has no votes left', () => {
+      useBoardContext.mockReturnValue(atLimit);
+      renderModal();
+
+      const upvote = screen.getByRole('button', { name: 'Upvote (no votes left)' });
+      expect(upvote).toHaveClass('blocked');
+      expect(upvote).toHaveAttribute('title', 'No votes left');
+      expect(upvote).toBeEnabled();
+    });
+
+    it('keeps a plain upvote when the user already voted on this card', () => {
+      useBoardContext.mockReturnValue({
+        ...atLimit,
+        columns: {
+          ...baseContext.columns,
+          'col-1': {
+            ...baseContext.columns['col-1'],
+            cards: { ...baseContext.columns['col-1'].cards, 'card-1': { ...baseContext.columns['col-1'].cards['card-1'], voters: { 'user-1': 1 } } }
+          }
+        }
+      });
+      renderModal();
+
+      expect(screen.getByRole('button', { name: 'Upvote' })).not.toHaveClass('blocked');
+    });
+
+    it('keeps a plain upvote when votes are left', () => {
+      useBoardContext.mockReturnValue({ ...atLimit, getUserVoteCount: vi.fn(() => 2) });
+      renderModal();
+
+      expect(screen.getByRole('button', { name: 'Upvote' })).not.toHaveClass('blocked');
+    });
+  });
+
   it('persists review-tip dismissal per board', () => {
     renderModal();
 

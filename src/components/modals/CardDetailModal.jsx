@@ -542,6 +542,10 @@ const CardDetailModal = ({
   const showObfuscated = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator && !cardData.carriedOver;
   const shouldHideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
   const displayCardData = filterVisibleInteractionData(cardData, user?.uid, shouldHideOthersInteractions);
+  const userVotes = (user?.uid && cardData?.voters?.[user.uid]) || 0;
+  // Same rule as Card's VotingControls: out of votes, and this upvote would need a new one
+  const upvoteBlocked = votingEnabled && interactionsVisible && !interactionsDisabled && votesPerUser > 0 &&
+    !!user?.uid && getUserVoteCount(user.uid) >= votesPerUser && (multipleVotesAllowed || userVotes === 0) && userVotes <= 0;
 
   return (
     <div className="modal-overlay" onClick={onClose} role="presentation">
@@ -767,11 +771,11 @@ const CardDetailModal = ({
                 <span className="card-detail-sidebar-votes-label">Votes</span>
                 <div className="card-detail-sidebar-votes-controls">
                   <button
-                    className="card-detail-vote-btn"
+                    className={`card-detail-vote-btn${upvoteBlocked ? ' blocked' : ''}`}
                     onClick={interactionsDisabled ? undefined : upvoteCard}
                     disabled={interactionsDisabled}
-                    aria-label="Upvote"
-                    title={interactionsDisabled ? disabledReason : 'Upvote'}
+                    aria-label={upvoteBlocked ? 'Upvote (no votes left)' : 'Upvote'}
+                    title={interactionsDisabled ? disabledReason : (upvoteBlocked ? 'No votes left' : 'Upvote')}
                   >
                     ▲
                   </button>
