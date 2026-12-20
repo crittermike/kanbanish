@@ -35,7 +35,16 @@ const DisplayNamePrompt = () => {
     }
   }, [name, color, updateDisplayName, updateUserColor]);
 
-  useFocusTrap(dialogRef, isOpen, { onClose: handleSubmit });
+  // Dismissing with an empty name closes without saving, so nobody gets stuck in the dialog
+  const handleDismiss = useCallback(() => {
+    if (name.trim()) {
+      handleSubmit();
+    } else {
+      setIsOpen(false);
+    }
+  }, [name, handleSubmit]);
+
+  useFocusTrap(dialogRef, isOpen, { onClose: handleDismiss });
 
   // Registered after useFocusTrap's initial-focus timer, so the name input wins
   useEffect(() => {
@@ -51,10 +60,9 @@ const DisplayNamePrompt = () => {
 
   const handleOverlayClick = useCallback((e) => {
     if (e.target.classList.contains('modal-overlay')) {
-      // Allow dismissing — use current values
-      handleSubmit();
+      handleDismiss();
     }
-  }, [handleSubmit]);
+  }, [handleDismiss]);
 
   const handleKeyDown = useCallback((e) => {
     // Enter that confirms an IME composition must not submit the name
@@ -75,7 +83,7 @@ const DisplayNamePrompt = () => {
       <div ref={dialogRef} className="modal-container display-name-modal" role="dialog" aria-modal="true" aria-labelledby="display-name-title" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
           <h2 id="display-name-title">Welcome!</h2>
-          <button className="close-button" onClick={handleSubmit} aria-label="Close">&times;</button>
+          <button className="close-button" onClick={handleDismiss} aria-label="Close">&times;</button>
         </div>
         <div className="modal-body">
           <p className="display-name-subtitle">Pick a name so others can identify you on this board.</p>
