@@ -400,6 +400,7 @@ function Board({ onNavigateToBoard }) {
             isFiltering={searchFilter.isFiltering}
             matchingCardIds={searchFilter.matchingCardIds}
             matchingGroupIds={searchFilter.matchingGroupIds}
+            searchHighlight={searchFilter.searchQuery.trim()}
             onExpandCard={handleExpandCard}
           />
         )}

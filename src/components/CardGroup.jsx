@@ -41,6 +41,7 @@ function CardGroup({
   dimmed = false,
   isFiltering = false,
   matchingCardIds = null,
+  searchHighlight = '',
   onExpandCard = null,
   autoEditName = false,
   onAutoEditName = null
@@ -409,6 +410,7 @@ function CardGroup({
                 columnId={columnId}
                 groupId={groupId}
                 dimmed={isFiltering && matchingCardIds && !matchingCardIds.has(card.id)}
+                searchHighlight={searchHighlight}
                 onExpandCard={onExpandCard}
               />
             ))
@@ -438,7 +440,7 @@ function CardGroup({
               </div>
             ) : (
               <div className="card-preview-content">
-                <MarkdownContent content={groupCards[0]?.content} />
+                <MarkdownContent content={groupCards[0]?.content} highlight={searchHighlight} />
               </div>
             )}
           </div>

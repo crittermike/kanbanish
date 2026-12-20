@@ -475,6 +475,14 @@
     transition: opacity var(--transition-speed) var(--transition-ease);
 }
 
+/* Search term inside matching card text */
+mark.search-highlight {
+    background-color: var(--accent-transparent);
+    color: inherit;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px var(--accent-transparent);
+}
+
 /* ============================================================
    RESPONSIVE
    ============================================================ */

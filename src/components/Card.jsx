@@ -108,6 +108,7 @@ const CardContent = ({
   retrospectiveMode,
   workflowPhase = 'CREATION',
   onOpen = null,
+  highlight = '',
   children
 }) => {
   // During Add, each person sees only their own cards (and cards carried over from the previous board)
@@ -145,7 +146,7 @@ const CardContent = ({
             onKeyDown: handleKeyDown
           })}
         >
-          <MarkdownContent content={cardData.content} />
+          <MarkdownContent content={cardData.content} highlight={highlight} />
         </div>
       )}
       {onOpen && !showObfuscatedText && (
@@ -163,6 +164,7 @@ function Card({
   groupId = null,
   onCardDropOnCard = null,
   dimmed = false,
+  searchHighlight = '',
   onExpandCard = null
 }) {
   const { 
@@ -428,6 +430,7 @@ function Card({
                 retrospectiveMode={retrospectiveMode}
                 workflowPhase={workflowPhase}
                 onOpen={canOpenDetails ? handleCardClick : null}
+                highlight={searchHighlight}
               >
                 {reviewToolsVisible && (
                   <CardHoverActions

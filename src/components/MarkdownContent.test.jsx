@@ -143,4 +143,34 @@ describe('MarkdownContent', () => {
     expect(screen.getByText('code').tagName).toBe('CODE');
     expect(screen.getByRole('link', { name: 'link' })).toHaveAttribute('href', 'https://example.com');
   });
+
+  describe('search highlight', () => {
+    test('wraps case-insensitive matches in <mark>', () => {
+      const { container } = render(<MarkdownContent content="Fix the Deploy and deploy again" highlight=" DEPLOY " />);
+      const marks = container.querySelectorAll('mark.search-highlight');
+      expect([...marks].map(mark => mark.textContent)).toEqual(['Deploy', 'deploy']);
+      expect(container.textContent).toBe('Fix the Deploy and deploy again');
+    });
+
+    test('keeps Markdown formatting and links while highlighting inside them', () => {
+      const { container } = render(<MarkdownContent content={'**bold term** and [a term](https://example.com)\nnext line'} highlight="term" />);
+      expect(container.querySelector('strong mark.search-highlight')).toHaveTextContent('term');
+      const link = screen.getByRole('link', { name: 'a term' });
+      expect(link).toHaveAttribute('href', 'https://example.com');
+      expect(link.querySelector('mark')).toHaveTextContent('term');
+    });
+
+    test('treats regex characters in the query literally', () => {
+      const { container } = render(<MarkdownContent content="Costs (a+b) here" highlight="(a+b)" />);
+      expect(container.querySelector('mark')).toHaveTextContent('(a+b)');
+    });
+
+    test('renders the same output as without highlight for an empty or blank query', () => {
+      const content = 'Some **bold** [link](https://example.com)';
+      const plain = render(<MarkdownContent content={content} />).container.innerHTML;
+      expect(render(<MarkdownContent content={content} highlight="" />).container.innerHTML).toBe(plain);
+      expect(render(<MarkdownContent content={content} highlight="   " />).container.innerHTML).toBe(plain);
+      expect(document.querySelector('mark')).toBeNull();
+    });
+  });
 });
