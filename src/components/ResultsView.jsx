@@ -310,13 +310,17 @@ const ResultsView = ({ onExpandCard = null }) => {
     });
   };
 
+  const atFirst = currentIndex === 0;
+  const atLast = currentIndex === totalItems - 1;
+
   return (
     <div className="results-view">
       <div className="results-navigation">
+        {/* aria-disabled, not disabled, so keyboard focus stays on the button at the ends */}
         <button
           className="btn navigation-btn"
-          onClick={() => navigateResults('prev')}
-          disabled={currentIndex === 0}
+          onClick={() => !atFirst && navigateResults('prev')}
+          aria-disabled={atFirst}
           title="Previous result (←)"
         >
           <ChevronLeft size={20} />
@@ -332,8 +336,8 @@ const ResultsView = ({ onExpandCard = null }) => {
 
         <button
           className="btn navigation-btn"
-          onClick={() => navigateResults('next')}
-          disabled={currentIndex === totalItems - 1}
+          onClick={() => !atLast && navigateResults('next')}
+          aria-disabled={atLast}
           title="Next result (→)"
         >
           Next
