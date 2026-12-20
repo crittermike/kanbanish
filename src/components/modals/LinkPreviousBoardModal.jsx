@@ -4,6 +4,7 @@ import { useNotification } from '../../context/NotificationContext';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useRecentBoards } from '../../hooks/useRecentBoards';
 import { extractBoardId } from '../../utils/boardLink';
+import { formatCardCount } from '../../utils/cardCount';
 
 /**
  * Modal for linking the current board to a previously-created board as the
@@ -141,7 +142,7 @@ const LinkPreviousBoardDialog = ({ onClose, currentBoardId, onLink }) => {
                     <span className="link-previous-item-title">
                       {board.title || 'Untitled Board'}
                     </span>
-                    <span className="link-previous-item-meta">{board.cardCount || 0} cards</span>
+                    <span className="link-previous-item-meta">{formatCardCount(board.cardCount || 0)}</span>
                   </button>
                 ))}
               </div>

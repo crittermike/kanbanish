@@ -309,6 +309,16 @@ describe('Dashboard Component', () => {
     expect(screen.getByText('Recent Board')).toBeInTheDocument();
   });
 
+  test('uses the singular for a board with one card', async () => {
+    await renderRecentBoards([
+      { id: 'board-1', title: 'One Card Board', lastVisited: Date.now(), cardCount: 1, pinned: false },
+      { id: 'board-2', title: 'Two Card Board', lastVisited: Date.now() - 1000, cardCount: 2, pinned: false }
+    ]);
+
+    expect(screen.getByText('1 card')).toBeInTheDocument();
+    expect(screen.getByText('2 cards')).toBeInTheDocument();
+  });
+
   test('calls onOpenBoard when board card is clicked', async () => {
     await renderRecentBoards([
       { id: 'board-1', title: 'Click Me', lastVisited: Date.now(), cardCount: 0, pinned: false }

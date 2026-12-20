@@ -793,6 +793,15 @@ const mockProps = {
   });
 
   describe('Column - Collapsed State', () => {
+    test('labels a collapsed column with one card in the singular', () => {
+      const columnData = { ...mockProps.columnData, cards: { card1: mockProps.columnData.cards.card1 } };
+      render(<Column {...mockProps} columnData={columnData} collapsed />);
+
+      const columnEl = document.querySelector('.column.collapsed');
+      expect(columnEl).toHaveAttribute('aria-label', 'Expand Test Column column (1 card)');
+      expect(columnEl).toHaveAttribute('title', 'Test Column — 1 card. Click to expand.');
+    });
+
     test('renders collapsed view when collapsed prop is true', () => {
       const collapsedProps = { ...mockProps, collapsed: true };
       render(<Column {...collapsedProps} />);

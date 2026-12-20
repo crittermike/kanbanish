@@ -6,6 +6,7 @@ import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import useEmojiAutocomplete from '../hooks/useEmojiAutocomplete';
 import { addCardsWithData } from '../utils/boardUtils';
+import { formatCardCount } from '../utils/cardCount';
 import { patchExistingNode } from '../utils/cardEdit';
 import { database } from '../utils/firebase';
 import { getDefaultGroupName } from '../utils/groupName';
@@ -502,8 +503,8 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
         role="button"
         tabIndex={0}
         onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggleCollapse(columnId); } }}
-        aria-label={`Expand ${title} column (${getCardCount()} cards)`}
-        title={`${title} — ${getCardCount()} cards. Click to expand.`}
+        aria-label={`Expand ${title} column (${formatCardCount(getCardCount())})`}
+        title={`${title} — ${formatCardCount(getCardCount())}. Click to expand.`}
       >
         <div className="column-header">
           <span className="collapsed-card-count">{getCardCount()}</span>
