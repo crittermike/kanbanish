@@ -542,6 +542,8 @@ const CardDetailModal = ({
   const showObfuscated = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator && !cardData.carriedOver;
   const shouldHideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
   const displayCardData = filterVisibleInteractionData(cardData, user?.uid, shouldHideOthersInteractions);
+  const voteCount = displayCardData.votes || 0;
+  const userVotes = displayCardData.voters?.[user?.uid] || 0;
 
   return (
     <div className="modal-overlay" onClick={onClose} role="presentation">
@@ -771,17 +773,20 @@ const CardDetailModal = ({
                     onClick={interactionsDisabled ? undefined : upvoteCard}
                     disabled={interactionsDisabled}
                     aria-label="Upvote"
+                    aria-pressed={userVotes > 0}
                     title={interactionsDisabled ? disabledReason : 'Upvote'}
                   >
                     ▲
                   </button>
-                  <span className="card-detail-sidebar-vote-count">{displayCardData.votes || 0}</span>
+                  <span className="card-detail-sidebar-vote-count" aria-hidden="true">{voteCount}</span>
+                  <span className="visually-hidden">{voteCount === 1 ? '1 vote' : `${voteCount} votes`}</span>
                   {downvotingEnabled && (
                     <button
                       className="card-detail-vote-btn"
                       onClick={interactionsDisabled ? undefined : downvoteCard}
                       disabled={interactionsDisabled}
                       aria-label="Downvote"
+                      aria-pressed={userVotes < 0}
                       title={interactionsDisabled ? disabledReason : 'Downvote'}
                     >
                       ▼
