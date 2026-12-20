@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Layers, Edit2, MessageSquare } from 'react-f
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { useGroupOperations } from '../hooks/useGroupOperations';
+import { formatCardCount } from '../utils/cardCount';
 import { getStoredGroupExpanded, storeGroupExpanded } from '../utils/groupCollapse';
 import {
   filterVisibleInteractionData,
@@ -195,7 +196,7 @@ function CardGroup({
   };
 
   const handleKeyPress = e => {
-    // Keep typing (e.g. spaces) from toggling the header's expand/collapse
+    // Keep typing from reaching ancestor key handlers
     e.stopPropagation();
     // Enter or Escape during IME composition belongs to the IME
     if ((e.key === 'Enter' || e.key === 'Escape') && (e.nativeEvent?.isComposing || e.keyCode === 229)) {
@@ -219,6 +220,7 @@ function CardGroup({
   // Count only cards that still exist: a deleted card's ID stays in cardIds so Undo can restore it
   const groupCards = sortedCards();
   const cardCount = groupCards.length;
+  const groupName = groupData.name || 'Unnamed Group';
 
   return (
     <div
@@ -228,22 +230,24 @@ function CardGroup({
       <div
         className="card-group-header"
         onClick={toggleExpanded}
-        onKeyDown={e => {
-          // Let nested controls (rename, ungroup, hover actions) handle their own keys.
-          if (e.target !== e.currentTarget) return;
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpanded(); }
-        }}
-        role="button"
-        tabIndex={0}
-        aria-expanded={isExpanded}
-        aria-label={`${groupData.name || 'Unnamed Group'} group, ${isExpanded ? 'collapse' : 'expand'}`}
       >
         <div className="card-group-title-section">
-          {isExpanded ? (
-            <ChevronDown size={16} className="expand-icon" />
-          ) : (
-            <ChevronRight size={16} className="expand-icon" />
-          )}
+          <button
+            type="button"
+            className="group-toggle-btn"
+            onClick={e => {
+              e.stopPropagation();
+              toggleExpanded();
+            }}
+            aria-expanded={isExpanded}
+            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${groupName} group (${formatCardCount(cardCount)})`}
+          >
+            {isExpanded ? (
+              <ChevronDown size={16} className="expand-icon" aria-hidden="true" />
+            ) : (
+              <ChevronRight size={16} className="expand-icon" aria-hidden="true" />
+            )}
+          </button>
 
           {isEditingName ? (
             <input
@@ -268,18 +272,9 @@ function CardGroup({
                     setIsEditingName(true);
                   }
                 }}
-                onKeyDown={e => {
-                  if ((e.key === 'Enter' || e.key === ' ') && isGroupingAllowed(workflowPhase, retrospectiveMode)) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setIsEditingName(true);
-                  }
-                }}
-                role={isGroupingAllowed(workflowPhase, retrospectiveMode) ? 'button' : undefined}
-                tabIndex={isGroupingAllowed(workflowPhase, retrospectiveMode) ? 0 : undefined}
-                title={isGroupingAllowed(workflowPhase, retrospectiveMode) ? 'Click to edit group name' : groupData.name}
+                title={isGroupingAllowed(workflowPhase, retrospectiveMode) ? 'Click to edit group name' : groupName}
               >
-                {groupData.name || 'Unnamed Group'}
+                {groupName}
               </h3>
               {isGroupingAllowed(workflowPhase, retrospectiveMode) && (
                 <button
@@ -297,7 +292,7 @@ function CardGroup({
             </div>
           )}
 
-          <span className="card-count-badge" title={`${cardCount} card${cardCount !== 1 ? 's' : ''}`}>
+          <span className="card-count-badge" title={formatCardCount(cardCount)}>
             {cardCount}
           </span>
         </div>
