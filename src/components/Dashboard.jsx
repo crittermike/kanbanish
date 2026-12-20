@@ -218,6 +218,57 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
   const pinnedBoards = recentBoards.filter(b => b.pinned);
   const unpinnedBoards = recentBoards.filter(b => !b.pinned);
 
+  const renderBoardRow = board => {
+    const title = board.title || 'Untitled Board';
+    const pinLabel = board.pinned ? 'Unpin' : 'Pin';
+    return (
+      <div key={board.id} className="dashboard-board-card">
+        <div className="dashboard-board-info">
+          <h3 className="dashboard-board-title">
+            <button
+              type="button"
+              className="dashboard-board-open"
+              onClick={() => handleOpenBoard(board.id)}
+            >
+              {title}
+            </button>
+          </h3>
+          <div className="dashboard-board-meta">
+            {loadingMeta.has(board.id) ? (
+              <span className="dashboard-board-meta-loading" />
+            ) : (
+              <>
+                <span>{board.cardCount || 0} cards</span>
+                <span className="dashboard-board-meta-separator">·</span>
+                <span>{formatRelativeTime(board.lastVisited)}</span>
+              </>
+            )}
+          </div>
+        </div>
+        <div className="dashboard-board-actions">
+          <button
+            type="button"
+            className={board.pinned ? 'pin-active' : undefined}
+            title={`${pinLabel} board`}
+            aria-label={`${pinLabel} ${title}`}
+            onClick={() => togglePin(board.id)}
+          >
+            <Star size={14} />
+          </button>
+          <button
+            type="button"
+            className="remove-btn"
+            title="Remove from list"
+            aria-label={`Remove ${title} from list`}
+            onClick={() => { if (window.confirm('Remove this board from your list?')) removeBoard(board.id); }}
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="dashboard">
       <div className="dashboard-header">
@@ -313,49 +364,7 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
               <h2>Pinned</h2>
             </div>
             <div className="dashboard-board-list">
-              {pinnedBoards.map(board => (
-                <div
-                  key={board.id}
-                  className="dashboard-board-card"
-                  onClick={() => handleOpenBoard(board.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); handleOpenBoard(board.id); } }}
-                >
-                  <div className="dashboard-board-info">
-                    <h3 className="dashboard-board-title">{board.title || 'Untitled Board'}</h3>
-                    <div className="dashboard-board-meta">
-                      {loadingMeta.has(board.id) ? (
-                        <span className="dashboard-board-meta-loading" />
-                      ) : (
-                        <>
-                          <span>{board.cardCount || 0} cards</span>
-                          <span className="dashboard-board-meta-separator">·</span>
-                          <span>{formatRelativeTime(board.lastVisited)}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <div className="dashboard-board-actions">
-                    <button
-                      className="pin-active"
-                      title="Unpin board"
-                      aria-label="Unpin board"
-                      onClick={e => { e.stopPropagation(); togglePin(board.id); }}
-                    >
-                      <Star size={14} />
-                    </button>
-                    <button
-                      className="remove-btn"
-                      title="Remove from list"
-                      aria-label="Remove board from list"
-                      onClick={e => { e.stopPropagation(); if (window.confirm('Remove this board from your list?')) removeBoard(board.id); }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+              {pinnedBoards.map(renderBoardRow)}
             </div>
           </div>
         )}
@@ -370,48 +379,7 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
               </button>
             </div>
             <div className="dashboard-board-list">
-              {unpinnedBoards.map(board => (
-                <div
-                  key={board.id}
-                  className="dashboard-board-card"
-                  onClick={() => handleOpenBoard(board.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); handleOpenBoard(board.id); } }}
-                >
-                  <div className="dashboard-board-info">
-                    <h3 className="dashboard-board-title">{board.title || 'Untitled Board'}</h3>
-                    <div className="dashboard-board-meta">
-                      {loadingMeta.has(board.id) ? (
-                        <span className="dashboard-board-meta-loading" />
-                      ) : (
-                        <>
-                          <span>{board.cardCount || 0} cards</span>
-                          <span className="dashboard-board-meta-separator">·</span>
-                          <span>{formatRelativeTime(board.lastVisited)}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <div className="dashboard-board-actions">
-                    <button
-                      title="Pin board"
-                      aria-label="Pin board"
-                      onClick={e => { e.stopPropagation(); togglePin(board.id); }}
-                    >
-                      <Star size={14} />
-                    </button>
-                    <button
-                      className="remove-btn"
-                      title="Remove from list"
-                      aria-label="Remove board from list"
-                      onClick={e => { e.stopPropagation(); if (window.confirm('Remove this board from your list?')) removeBoard(board.id); }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+              {unpinnedBoards.map(renderBoardRow)}
             </div>
           </div>
         )}
