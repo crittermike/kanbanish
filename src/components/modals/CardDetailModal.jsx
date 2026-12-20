@@ -544,6 +544,7 @@ const CardDetailModal = ({
   const displayCardData = filterVisibleInteractionData(cardData, user?.uid, shouldHideOthersInteractions);
   const voteCount = displayCardData.votes || 0;
   const userVotes = displayCardData.voters?.[user?.uid] || 0;
+  const downvoteLabel = downvotingEnabled ? 'Downvote' : 'Remove vote';
 
   return (
     <div className="modal-overlay" onClick={onClose} role="presentation">
@@ -780,14 +781,14 @@ const CardDetailModal = ({
                   </button>
                   <span className="card-detail-sidebar-vote-count" aria-hidden="true">{voteCount}</span>
                   <span className="visually-hidden">{voteCount === 1 ? '1 vote' : `${voteCount} votes`}</span>
-                  {downvotingEnabled && (
+                  {(downvotingEnabled || (multipleVotesAllowed && userVotes > 0)) && (
                     <button
                       className="card-detail-vote-btn"
                       onClick={interactionsDisabled ? undefined : downvoteCard}
                       disabled={interactionsDisabled}
-                      aria-label="Downvote"
-                      aria-pressed={userVotes < 0}
-                      title={interactionsDisabled ? disabledReason : 'Downvote'}
+                      aria-label={downvoteLabel}
+                      aria-pressed={downvotingEnabled ? userVotes < 0 : undefined}
+                      title={interactionsDisabled ? disabledReason : downvoteLabel}
                     >
                       ▼
                     </button>
