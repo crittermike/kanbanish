@@ -19,7 +19,7 @@ const STORAGE_KEY_PREFIX = 'kanbanish-collapsed-';
  * @param {boolean} props.sortByVotes - Whether cards within columns are sorted by votes
  * @param {Function} props.addNewColumn - Callback to add a new column
  */
-const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard }) => {
+const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, matchingCardIds, matchingGroupIds, searchHighlight, onExpandCard }) => {
   const { retrospectiveMode, workflowPhase, boardId, columnOrder, recordAction } = useBoardContext();
   const { showNotification } = useNotification();
   const [moveAnnouncement, setMoveAnnouncement] = useState({ text: '', id: 0 });
@@ -101,6 +101,7 @@ const ColumnsContainer = ({ columns, sortByVotes, addNewColumn, isFiltering, mat
             isFiltering={isFiltering}
             matchingCardIds={matchingCardIds}
             matchingGroupIds={matchingGroupIds}
+            searchHighlight={searchHighlight}
             onExpandCard={onExpandCard}
             onMoveColumn={shouldShowAddColumn ? handleMoveColumn : undefined}
             isFirstColumn={index === 0}

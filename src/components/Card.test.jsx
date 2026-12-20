@@ -840,6 +840,21 @@ describe('Card Component', () => {
       expect(screen.queryByRole('button', { description: 'Open card details' })).not.toBeInTheDocument();
     });
 
+    test('highlights the search term in card text', () => {
+      render(<Card {...mockProps} cardData={{ ...mockCardData, content: 'Ship the Release' }} searchHighlight="release" />);
+
+      expect(screen.getByTestId('card-content').querySelector('mark.search-highlight')).toHaveTextContent('Release');
+    });
+
+    test('hidden cards during Add never show a search highlight', () => {
+      useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'CREATION' });
+      const { container } = render(<Card {...mockProps} cardData={{ ...mockCardData, content: 'Secret release', createdBy: 'someone-else' }} searchHighlight="release" />);
+
+      expect(screen.getByRole('img', { name: 'Hidden card' })).toBeInTheDocument();
+      expect(container.querySelector('mark')).toBeNull();
+      expect(container).not.toHaveTextContent('release');
+    });
+
     test("cards carried over from the previous board stay readable to everyone during Add", () => {
       useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'CREATION' });
       render(<Card {...mockProps} cardData={{ ...mockCardData, content: 'Carried', createdBy: 'someone-else', carriedOver: true }} />);
