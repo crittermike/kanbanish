@@ -495,7 +495,7 @@ describe('CardGroup Component', () => {
 
     render(<CardGroup {...mockProps} groupData={groupDataWithComments} />);
 
-    expect(screen.getByLabelText('Toggle group comments')).toBeInTheDocument();
+    expect(screen.getByLabelText('Show comments (1 comment)')).toBeInTheDocument();
   });
 
   test('calls upvoteGroup when upvote button is clicked', () => {
@@ -631,7 +631,7 @@ describe('CardGroup Component', () => {
     render(<CardGroup {...mockProps} groupData={groupWithComments} />);
 
     // The comment badge shows the count; the hover action toggles comments too
-    expect(screen.getByRole('button', { name: 'Toggle group comments' })).toHaveTextContent('2');
+    expect(screen.getByRole('button', { name: 'Show comments (2 comments)' })).toHaveTextContent('2');
     expect(screen.getByRole('button', { name: 'Toggle comments' })).toBeInTheDocument();
   });
 
@@ -670,7 +670,7 @@ describe('CardGroup Component', () => {
     expect(screen.queryByText('Comments')).not.toBeInTheDocument();
 
     // Click the comments toggle button
-    const commentsButton = screen.getByRole('button', { name: 'Toggle group comments' });
+    const commentsButton = screen.getByRole('button', { name: 'Show comments (1 comment)' });
     fireEvent.click(commentsButton);
 
     // Verify toggleComments was called
@@ -699,6 +699,7 @@ describe('CardGroup Component', () => {
     // Comments section should now be visible
     expect(screen.getByText('Comments')).toBeInTheDocument();
     expect(screen.getByText('Test comment')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide comments (1 comment)' })).toBeInTheDocument();
   });
 
   test('displays reactions when they exist', () => {
@@ -734,7 +735,7 @@ describe('CardGroup Component', () => {
     expect(commentsButton).toBeInTheDocument();
     
     // When there are no comments, the count badge should not be rendered
-    expect(screen.queryByRole('button', { name: 'Toggle group comments' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Show|Hide) comments \(/ })).not.toBeInTheDocument();
   });
 
   test('does not enforce vote limit for groups when not in retrospective mode', () => {
