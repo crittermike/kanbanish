@@ -4,6 +4,7 @@ import BOARD_TEMPLATES from '../data/boardTemplates';
 import { useRecentBoards } from '../hooks/useRecentBoards';
 import { extractBoardId } from '../utils/boardLink';
 import { createBoardFromTemplate } from '../utils/boardUtils';
+import { formatCardCount } from '../utils/cardCount';
 import { database, auth, signInAnonymously, get, ref } from '../utils/firebase';
 import { getLastTemplateId, getTemplateBoardOptions, setLastTemplateId } from '../utils/templateUtils';
 import NewBoardTemplateModal from './modals/NewBoardTemplateModal';
@@ -238,7 +239,7 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
               <span className="dashboard-board-meta-loading" />
             ) : (
               <>
-                <span>{board.cardCount || 0} cards</span>
+                <span>{formatCardCount(board.cardCount || 0)}</span>
                 <span className="dashboard-board-meta-separator">·</span>
                 <span>{formatRelativeTime(board.lastVisited)}</span>
               </>

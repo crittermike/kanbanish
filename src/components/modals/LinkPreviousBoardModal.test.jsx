@@ -52,6 +52,12 @@ describe('LinkPreviousBoardModal', () => {
     expect(screen.queryByRole('button', { name: /Current Board/ })).not.toBeInTheDocument();
   });
 
+  test('uses the singular for a board with one card', () => {
+    renderModal();
+    expect(screen.getByText('1 card')).toBeInTheDocument();
+    expect(screen.getByText('5 cards')).toBeInTheDocument();
+  });
+
   test('shows a notification when nothing is entered or selected', () => {
     renderModal();
     clickLink();
