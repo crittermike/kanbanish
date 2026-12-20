@@ -37,7 +37,7 @@ const ColumnMenuItem = ({ icon: Icon, label, onSelect, close, danger, disabled, 
   </button>
 );
 
-function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse, isFiltering, matchingCardIds, matchingGroupIds, onExpandCard, onMoveColumn, isFirstColumn, isLastColumn }) {
+function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse, isFiltering, matchingCardIds, matchingGroupIds, searchHighlight, onExpandCard, onMoveColumn, isFirstColumn, isLastColumn }) {
   const { 
     boardId, 
     moveCard, 
@@ -595,6 +595,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
                 dimmed={isFiltering && matchingGroupIds && !matchingGroupIds.has(item.data.id)}
                 isFiltering={isFiltering}
                 matchingCardIds={matchingCardIds}
+                searchHighlight={searchHighlight}
                 onExpandCard={onExpandCard}
                 autoEditName={item.data.id === newGroupId}
                 onAutoEditName={clearNewGroupId}
@@ -609,6 +610,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
                 columnId={columnId}
                 onCardDropOnCard={handleCardDropOnCard}
                 dimmed={isFiltering && matchingCardIds && !matchingCardIds.has(item.data.id)}
+                searchHighlight={searchHighlight}
                 onExpandCard={onExpandCard}
               />
             );

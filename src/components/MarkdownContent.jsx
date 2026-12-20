@@ -1,4 +1,4 @@
-import Markdown from 'markdown-to-jsx';
+import Markdown, { RuleType } from 'markdown-to-jsx';
 import { memo, useMemo } from 'react';
 
 /**
@@ -45,6 +45,23 @@ const markdownOptions = {
   },
 };
 
+const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Wraps the matches of `regex` (one capturing group) in `text` with <mark> elements.
+ */
+const highlightText = (text, regex, keyPrefix) => {
+  const parts = text.split(regex);
+  if (parts.length === 1) {
+    return text;
+  }
+  return parts.map((part, i) => (
+    i % 2 === 1
+      ? <mark key={`${keyPrefix}-${i}`} className="search-highlight">{part}</mark>
+      : part
+  ));
+};
+
 /**
  * Renders Markdown content as React components.
  * Supports: **bold**, *italic*, `code`, ```code blocks```, [links], - lists,
@@ -52,7 +69,7 @@ const markdownOptions = {
  *
  * Uses markdown-to-jsx for component-based rendering (no dangerouslySetInnerHTML).
  */
-const MarkdownContent = ({ content, className = '' }) => {
+const MarkdownContent = ({ content, className = '', highlight = '' }) => {
   // Memoize the content to avoid re-parsing on every render
   const normalizedContent = useMemo(() => {
     if (!content || typeof content !== 'string') {
@@ -61,13 +78,31 @@ const MarkdownContent = ({ content, className = '' }) => {
     return content;
   }, [content]);
 
+  const query = typeof highlight === 'string' ? highlight.trim() : '';
+
+  // Only text nodes are highlighted, so Markdown formatting and links render as usual
+  const options = useMemo(() => {
+    if (!query) {
+      return markdownOptions;
+    }
+    const regex = new RegExp(`(${escapeRegExp(query)})`, 'gi');
+    return {
+      ...markdownOptions,
+      renderRule: (next, node, _renderChildren, state) => (
+        node.type === RuleType.text
+          ? highlightText(node.text, regex, state.key ?? 'h')
+          : next()
+      ),
+    };
+  }, [query]);
+
   if (!normalizedContent) {
     return null;
   }
 
   return (
     <div className={`markdown-content ${className}`.trim()}>
-      <Markdown options={markdownOptions}>
+      <Markdown options={options}>
         {normalizedContent}
       </Markdown>
     </div>
