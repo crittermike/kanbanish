@@ -3,7 +3,6 @@ import { Check, ChevronDown, Clock, Pause, Play, RotateCcw, Square, X } from 're
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { useOnClickOutside } from '../hooks/useOnClickOutside';
-import { useTimerTabTitle } from '../hooks/useTimerTabTitle';
 import { CUSTOM_TIMER_MAX_MINUTES, CUSTOM_TIMER_MIN_MINUTES, parseCustomTimerSeconds } from '../utils/customTimer';
 import { formatTime } from '../utils/formatTime';
 import { elapsedSecondsSince } from '../utils/serverTime';
@@ -100,15 +99,19 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
 
     updateRemaining();
 
+    let intervalId = null;
     if (timerData?.isRunning) {
       const loop = () => {
         updateRemaining();
         animationRef.current = requestAnimationFrame(loop);
       };
       animationRef.current = requestAnimationFrame(loop);
+      // Animation frames pause in background tabs; keep checking for expiry once a second.
+      intervalId = setInterval(updateRemaining, 1000);
     }
 
     return () => {
+      clearInterval(intervalId);
       if (animationRef.current) {
         cancelAnimationFrame(animationRef.current);
       }
@@ -155,8 +158,6 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
   const isPaused = timerData && !timerData.isRunning && timerData.pausedRemaining > 0;
   const hasTimer = timerData != null;
   const timerExpired = hasTimer && remaining <= 0 && (isRunning || (timerData?.pausedRemaining !== null && timerData?.pausedRemaining <= 0));
-
-  useTimerTabTitle(remaining, isRunning, updateRemaining);
 
   if (!hasTimer) {
     // Quick-start: if a default is set, clicking the clock icon starts immediately

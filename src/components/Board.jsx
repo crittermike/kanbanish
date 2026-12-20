@@ -6,6 +6,7 @@ import { getBackgroundById } from '../data/boardBackgrounds';
 import { useAddCardShortcut } from '../hooks/useAddCardShortcut';
 import { useKeyboardShortcutsHelp } from '../hooks/useKeyboardShortcutsHelp';
 import { useSearchFilter } from '../hooks/useSearchFilter';
+import { useTimerTabTitle } from '../hooks/useTimerTabTitle';
 import { addColumn } from '../utils/boardUtils';
 import { copyText } from '../utils/clipboard';
 import { getNextColumnOrder } from '../utils/columnOrder';
@@ -54,6 +55,7 @@ function Board({ onNavigateToBoard }) {
     setBoardTitle,
     columns,
     columnOrder,
+    timerData,
     sortByVotes,
     setSortByVotes,
     votingEnabled,
@@ -118,6 +120,8 @@ function Board({ onNavigateToBoard }) {
   useEffect(() => {
     document.title = getBoardDocumentTitle(boardTitle);
   }, [boardTitle]);
+
+  useTimerTabTitle(timerData, columns);
 
   /**
    * BOARD MANAGEMENT HANDLERS

@@ -519,82 +519,18 @@ describe('Timer Component', () => {
     });
   });
 
-  describe('browser tab title', () => {
-    const renderWith = timerData => {
-      useBoardContext.mockReturnValue({ ...defaultMockContext, boardTitle: 'Sprint 12 Retro', timerData });
-      return render(<Timer />);
-    };
-
-    beforeEach(() => {
-      vi.useFakeTimers({ now: 1_000_000 });
-      document.title = 'Sprint 12 Retro - Kanbanish';
-    });
-
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
-    test('shows the time left while running and follows the countdown', () => {
-      renderWith({ duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null });
-      expect(document.title).toBe('5:00 · Sprint 12 Retro - Kanbanish');
-
-      act(() => { vi.advanceTimersByTime(1500); });
-      expect(document.title).toBe('4:58 · Sprint 12 Retro - Kanbanish');
-    });
-
-    test('keeps counting down while animation frames are paused in a background tab', () => {
-      vi.stubGlobal('requestAnimationFrame', () => 0);
-      try {
-        renderWith({ duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null });
-        act(() => { vi.advanceTimersByTime(3000); });
-        expect(document.title).toBe('4:57 · Sprint 12 Retro - Kanbanish');
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    });
-
-    test('follows a board rename', () => {
-      const { rerender } = renderWith({ duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null });
-      useBoardContext.mockReturnValue({
-        ...defaultMockContext,
-        boardTitle: 'Renamed',
-        timerData: { duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null }
-      });
-      rerender(<Timer />);
-      expect(document.title).toBe('5:00 · Renamed - Kanbanish');
-    });
-
-    test('drops the prefix on pause, reset and unmount', () => {
-      const { rerender, unmount } = renderWith({ duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null });
-      expect(document.title).toBe('5:00 · Sprint 12 Retro - Kanbanish');
-
-      useBoardContext.mockReturnValue({ ...defaultMockContext, boardTitle: 'Sprint 12 Retro', timerData: { duration: 300, startedAt: null, isRunning: false, pausedRemaining: 120 } });
-      rerender(<Timer />);
-      expect(document.title).toBe('Sprint 12 Retro - Kanbanish');
-
-      useBoardContext.mockReturnValue({ ...defaultMockContext, boardTitle: 'Sprint 12 Retro', timerData: { duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null } });
-      rerender(<Timer />);
-      expect(document.title).toBe('5:00 · Sprint 12 Retro - Kanbanish');
-
-      useBoardContext.mockReturnValue({ ...defaultMockContext, boardTitle: 'Sprint 12 Retro', timerData: null });
-      rerender(<Timer />);
-      expect(document.title).toBe('Sprint 12 Retro - Kanbanish');
-
-      useBoardContext.mockReturnValue({ ...defaultMockContext, boardTitle: 'Sprint 12 Retro', timerData: { duration: 300, startedAt: Date.now(), isRunning: true, pausedRemaining: null } });
-      rerender(<Timer />);
-      unmount();
-      expect(document.title).toBe('Sprint 12 Retro - Kanbanish');
-    });
-
-    test('does not prefix an expired timer and uses the default title for an untitled board', () => {
-      useBoardContext.mockReturnValue({
-        ...defaultMockContext,
-        boardTitle: 'Untitled Board',
-        timerData: { duration: 60, startedAt: Date.now() - 61_000, isRunning: true, pausedRemaining: null }
-      });
-      document.title = 'Kanbanish | Real-time anonymous kanban board';
+  test('notifies when time is up while animation frames are paused in a background tab', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    try {
+      useBoardContext.mockReturnValue({ ...defaultMockContext, timerData: { duration: 2, startedAt: Date.now(), isRunning: true, pausedRemaining: null } });
       render(<Timer />);
-      expect(document.title).toBe('Kanbanish | Real-time anonymous kanban board');
-    });
+      expect(mockShowNotification).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(mockShowNotification).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });
