@@ -99,15 +99,19 @@ const ColumnTimer = ({ columnId, timerData, defaultTimerSeconds }) => {
 
     updateRemaining();
 
+    let intervalId = null;
     if (timerData?.isRunning) {
       const loop = () => {
         updateRemaining();
         animationRef.current = requestAnimationFrame(loop);
       };
       animationRef.current = requestAnimationFrame(loop);
+      // Animation frames pause in background tabs; keep checking for expiry once a second.
+      intervalId = setInterval(updateRemaining, 1000);
     }
 
     return () => {
+      clearInterval(intervalId);
       if (animationRef.current) {
         cancelAnimationFrame(animationRef.current);
       }

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { set } from 'firebase/database';
 import { DndProvider } from 'react-dnd';
@@ -484,21 +484,38 @@ describe('Board Component', () => {
     expect(document.title).toBe('Updated Board Title - Kanbanish');
   });
 
-  test('keeps the running column timer countdown in the tab title from board state', () => {
-    useBoardContext.mockReturnValue({
-      ...mockContextValue,
-      columns: {
-        col1: { title: 'To Do', cards: {}, timer: { duration: 180, startedAt: Date.now(), isRunning: true, pausedRemaining: null } }
-      }
-    });
+  test('keeps the running column timer countdown in the tab title while its column is collapsed or hidden by a step', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const context = {
+        ...mockContextValue,
+        columns: {
+          col1: { title: 'To Do', cards: {}, timer: { duration: 180, startedAt: Date.now(), isRunning: true, pausedRemaining: null } }
+        }
+      };
+      useBoardContext.mockReturnValue(context);
+      const view = (
+        <DndProvider backend={HTML5Backend}>
+          <Board />
+        </DndProvider>
+      );
+      const { rerender } = render(view);
+      expect(document.title).toBe('3:00 · Test Board - Kanbanish');
 
-    render(
-      <DndProvider backend={HTML5Backend}>
-        <Board />
-      </DndProvider>
-    );
+      fireEvent.click(screen.getByRole('button', { name: /column actions/i }));
+      fireEvent.click(screen.getByRole('menuitem', { name: /collapse column/i }));
+      expect(screen.queryByRole('timer')).not.toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(document.title).toBe('2:58 · Test Board - Kanbanish');
 
-    expect(document.title).toMatch(/^[23]:\d\d · Test Board - Kanbanish$/);
+      useBoardContext.mockReturnValue({ ...context, workflowPhase: 'POLL' });
+      rerender(view);
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(document.title).toBe('2:57 · Test Board - Kanbanish');
+    } finally {
+      vi.useRealTimers();
+      window.localStorage.clear();
+    }
   });
 
   test('uses SEO-friendly default title for "Untitled Board"', () => {

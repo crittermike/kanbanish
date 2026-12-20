@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import ColumnTimer from './ColumnTimer';
@@ -713,5 +713,19 @@ describe('ColumnTimer Component', () => {
         expect(screen.queryByTitle('Clear default timer')).not.toBeInTheDocument();
       });
     });
+  });
+
+  test('notifies when time is up while animation frames are paused in a background tab', () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    try {
+      render(<ColumnTimer columnId="col1" timerData={{ duration: 2, startedAt: Date.now(), isRunning: true, pausedRemaining: null }} />);
+      expect(mockShowNotification).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(mockShowNotification).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

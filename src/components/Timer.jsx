@@ -4,7 +4,6 @@ import { Clock, Play, Pause, RotateCcw, Square } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { useOnClickOutside } from '../hooks/useOnClickOutside';
-import { useTimerTabTitle } from '../hooks/useTimerTabTitle';
 import { CUSTOM_TIMER_MAX_MINUTES, CUSTOM_TIMER_MIN_MINUTES, parseCustomTimerSeconds } from '../utils/customTimer';
 import { formatTime } from '../utils/formatTime';
 import { elapsedSecondsSince } from '../utils/serverTime';
@@ -105,8 +104,11 @@ const Timer = () => {
         animationRef.current = requestAnimationFrame(tick);
       };
       animationRef.current = requestAnimationFrame(tick);
+      // Animation frames pause in background tabs; keep checking for expiry once a second.
+      const intervalId = setInterval(updateRemaining, 1000);
 
       return () => {
+        clearInterval(intervalId);
         if (animationRef.current) {
           cancelAnimationFrame(animationRef.current);
         }
@@ -159,8 +161,6 @@ const Timer = () => {
 
   // Timer is expired when running timer reaches zero
   const timerExpired = hasTimer && remaining <= 0 && (isRunning || (timerData?.pausedRemaining !== null && timerData?.pausedRemaining <= 0));
-
-  useTimerTabTitle(remaining, isRunning, updateRemaining);
 
   // If no active timer, show setup UI for everyone
   if (!hasTimer) {
