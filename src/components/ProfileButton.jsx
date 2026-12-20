@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from 'react-feather';
-import { AVATAR_COLORS, generateRandomName, getInitials } from '../utils/avatarColors';
+import { AVATAR_COLORS, generateRandomName, getAvatarColorName, getInitials } from '../utils/avatarColors';
 
 /**
  * Header button that opens a popover for editing display name and color.
@@ -147,7 +147,7 @@ const ProfileButton = ({
                   className={`display-name-color-swatch ${userColor === color ? 'selected' : ''}`}
                   style={{ backgroundColor: color }}
                   onClick={() => updateUserColor(color)}
-                  aria-label={`Select color ${color}`}
+                  aria-label={`Select color ${getAvatarColorName(color)}`}
                   aria-pressed={userColor === color}
                 />
               ))}

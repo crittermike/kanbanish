@@ -2,18 +2,23 @@
  * Predefined avatar colors for user display names.
  * Each color has good contrast against both dark and light backgrounds.
  */
-export const AVATAR_COLORS = [
-  '#f87171', // red
-  '#fb923c', // orange
-  '#fbbf24', // amber
-  '#a3e635', // lime
-  '#34d399', // emerald
-  '#22d3ee', // cyan
-  '#60a5fa', // blue
-  '#a78bfa', // violet
-  '#f472b6', // pink
-  '#e879f9', // fuchsia
-];
+const AVATAR_COLOR_NAMES = {
+  '#f87171': 'Red',
+  '#fb923c': 'Orange',
+  '#fbbf24': 'Amber',
+  '#a3e635': 'Lime',
+  '#34d399': 'Emerald',
+  '#22d3ee': 'Cyan',
+  '#60a5fa': 'Blue',
+  '#a78bfa': 'Violet',
+  '#f472b6': 'Pink',
+  '#e879f9': 'Fuchsia',
+};
+
+export const AVATAR_COLORS = Object.keys(AVATAR_COLOR_NAMES);
+
+/** Human-readable name for an avatar color hex, falling back to the value itself. */
+export const getAvatarColorName = (color) => AVATAR_COLOR_NAMES[color] || color;
 
 /**
  * Generate a random display name from adjective + animal combinations.
