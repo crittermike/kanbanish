@@ -705,7 +705,7 @@ const mockProps = {
       render(<Column {...mockProps} collapsed onMoveColumn={vi.fn()} />);
 
       expect(screen.queryByRole('button', { name: /column actions/ })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Expand Test Column column' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Expand Test Column column (2 cards)' })).toBeInTheDocument();
     });
   });
 
@@ -815,9 +815,18 @@ const mockProps = {
       const cardCountBadge = screen.getByText('2');
       expect(cardCountBadge).toHaveClass('collapsed-card-count');
       
-      const expandButton = document.querySelector('.collapse-toggle');
-      expect(expandButton).toBeInTheDocument();
-      expect(expandButton).toHaveAttribute('aria-label', expect.stringMatching(/expand.*column/i));
+      const chevron = document.querySelector('.collapse-toggle');
+      expect(chevron).toBeInTheDocument();
+      expect(chevron).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    test('is a single button with no nested buttons', () => {
+      render(<Column {...mockProps} collapsed />);
+
+      const buttons = screen.getAllByRole('button');
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0]).toHaveAccessibleName('Expand Test Column column (2 cards)');
+      expect(buttons[0].querySelector('button, [role="button"], [tabindex]')).toBeNull();
     });
 
     test('calls onToggleCollapse when collapsed column is clicked', () => {
@@ -829,6 +838,26 @@ const mockProps = {
       fireEvent.click(columnEl);
       
       expect(onToggleCollapseMock).toHaveBeenCalledWith('col1');
+    });
+
+    test('expands once when the chevron is clicked', () => {
+      const onToggleCollapse = vi.fn();
+      render(<Column {...mockProps} collapsed onToggleCollapse={onToggleCollapse} />);
+
+      fireEvent.click(document.querySelector('.collapse-toggle'));
+
+      expect(onToggleCollapse).toHaveBeenCalledTimes(1);
+      expect(onToggleCollapse).toHaveBeenCalledWith('col1');
+    });
+
+    test.each(['Enter', ' '])('expands once on %j', key => {
+      const onToggleCollapse = vi.fn();
+      render(<Column {...mockProps} collapsed onToggleCollapse={onToggleCollapse} />);
+
+      fireEvent.keyDown(screen.getByRole('button'), { key });
+
+      expect(onToggleCollapse).toHaveBeenCalledTimes(1);
+      expect(onToggleCollapse).toHaveBeenCalledWith('col1');
     });
 
     test('renders expanded view when collapsed prop is false', () => {
