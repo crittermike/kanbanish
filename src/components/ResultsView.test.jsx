@@ -166,12 +166,32 @@ describe('ResultsView', () => {
     expect(screen.queryByText('Invalid result index.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cluster' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Item 2 of 2/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Next/ })).toBeDisabled();
+    const next = screen.getByRole('button', { name: /Next/ });
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(next);
+    expect(navigateResults).not.toHaveBeenCalled();
 
     const previous = screen.getByRole('button', { name: /Previous/ });
-    expect(previous).toBeEnabled();
+    expect(previous).toHaveAttribute('aria-disabled', 'false');
     fireEvent.click(previous);
     expect(navigateResults).toHaveBeenCalledWith('prev');
+  });
+
+  it('keeps focus on Next after it reaches the last item', () => {
+    const navigateResults = vi.fn();
+    useBoardContext.mockReturnValue({ ...baseContext, navigateResults, goToResult: vi.fn() });
+
+    const { rerender } = render(<ResultsView onExpandCard={vi.fn()} />);
+    const next = screen.getByRole('button', { name: /Next/ });
+    next.focus();
+    fireEvent.click(next);
+    expect(navigateResults).toHaveBeenCalledWith('next');
+
+    useBoardContext.mockReturnValue({ ...baseContext, resultsViewIndex: 1, navigateResults, goToResult: vi.fn() });
+    rerender(<ResultsView onExpandCard={vi.fn()} />);
+
+    expect(next).toHaveAttribute('aria-disabled', 'true');
+    expect(next).toHaveFocus();
   });
 
   it('keeps the empty state when there are no items, whatever the index', () => {
