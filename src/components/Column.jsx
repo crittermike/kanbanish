@@ -511,13 +511,9 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
           <div className="collapsed-title-wrapper">
             <span className="collapsed-title">{title}</span>
           </div>
-          <button
-            className="collapse-toggle"
-            aria-label={`Expand ${title} column`}
-            onClick={e => { e.stopPropagation(); onToggleCollapse(columnId); }}
-          >
+          <span className="collapse-toggle" aria-hidden="true">
             <ChevronRight size={16} />
-          </button>
+          </span>
         </div>
       </div>
     );
