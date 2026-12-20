@@ -77,6 +77,7 @@ src/
 │   ├── useGroupOperations.jsx       # Group-level reactions and comments
 │   ├── useVoteCounterVisibility.jsx # Whether "Vote · N" (votes left) shows in StepSwitcher
 │   ├── useKeyboardShortcutsHelp.js  # `?` key opens the keyboard shortcuts dialog
+│   ├── useTimerTabTitle.js          # Prefixes the tab title with a running timer's time left (Timer, ColumnTimer)
 │   ├── useAddCardShortcut.js        # `N` key opens the focused (or first) column's add-card form (can be turned off in the shortcuts dialog)
 │   └── useRecentBoards.js           # localStorage-backed recent boards list (add, remove, pin)
 │
@@ -94,6 +95,8 @@ src/
 │   ├── cssUrl.js                # toCssUrl() — quoted, escaped CSS url("...") for custom background URLs
 │   ├── clipboard.js             # copyText() — clipboard write that rejects (never throws) when unavailable or denied
 │   ├── columnOrder.js           # sortColumnEntries(), getNextColumnOrder(), getMovedColumnOrders() — column display order
+│   ├── documentTitle.js         # DEFAULT_BOARD_TITLE, getBoardDocumentTitle() — base tab title shared by Board and the timers
+│   ├── formatTime.js            # formatTime() — m:ss countdown text shared by Timer, ColumnTimer and the tab title
 │   ├── customTimer.js           # parseCustomTimerSeconds() — shared custom-minutes validation for Timer/ColumnTimer
 │   ├── exclusiveTimer.js        # startExclusiveTimer() — sets one timer and clears the others in one board transaction
 │   ├── timerPause.js            # pauseRunningTimer() — pauses the global or a column timer from current server state

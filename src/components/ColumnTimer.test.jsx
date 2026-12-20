@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import ColumnTimer from './ColumnTimer';
@@ -712,6 +712,41 @@ describe('ColumnTimer Component', () => {
         fireEvent.click(screen.getByTitle('Set column timer'));
         expect(screen.queryByTitle('Clear default timer')).not.toBeInTheDocument();
       });
+    });
+  });
+
+  describe('browser tab title', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ now: 1_000_000 });
+      useBoardContext.mockReturnValue({ ...defaultMockContext, boardTitle: 'Planning' });
+      document.title = 'Planning - Kanbanish';
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test('shows the time left while running, follows the countdown and drops it on pause and unmount', () => {
+      const running = { duration: 180, startedAt: Date.now(), isRunning: true, pausedRemaining: null };
+      const { rerender, unmount } = render(<ColumnTimer columnId="col1" timerData={running} />);
+      expect(document.title).toBe('3:00 · Planning - Kanbanish');
+
+      act(() => { vi.advanceTimersByTime(2000); });
+      expect(document.title).toBe('2:58 · Planning - Kanbanish');
+
+      rerender(<ColumnTimer columnId="col1" timerData={{ duration: 180, startedAt: null, isRunning: false, pausedRemaining: 178 }} />);
+      expect(document.title).toBe('Planning - Kanbanish');
+
+      rerender(<ColumnTimer columnId="col1" timerData={{ ...running, startedAt: Date.now() }} />);
+      expect(document.title).toBe('3:00 · Planning - Kanbanish');
+      unmount();
+      expect(document.title).toBe('Planning - Kanbanish');
+    });
+
+    test('drops the prefix when reset', () => {
+      const { rerender } = render(<ColumnTimer columnId="col1" timerData={{ duration: 180, startedAt: Date.now(), isRunning: true, pausedRemaining: null }} />);
+      rerender(<ColumnTimer columnId="col1" timerData={null} />);
+      expect(document.title).toBe('Planning - Kanbanish');
     });
   });
 });

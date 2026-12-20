@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search } from 'react-feather';
-import { useBoardContext, DEFAULT_BOARD_TITLE } from '../context/BoardContext';
+import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { getBackgroundById } from '../data/boardBackgrounds';
 import { useAddCardShortcut } from '../hooks/useAddCardShortcut';
@@ -9,6 +9,7 @@ import { useSearchFilter } from '../hooks/useSearchFilter';
 import { addColumn } from '../utils/boardUtils';
 import { copyText } from '../utils/clipboard';
 import { getNextColumnOrder } from '../utils/columnOrder';
+import { getBoardDocumentTitle } from '../utils/documentTitle';
 import { parseUrlSettings } from '../utils/urlSettings';
 import { isCardCreationAllowed, WORKFLOW_PHASES } from '../utils/workflowUtils';
 import BoardHeader from './BoardHeader';
@@ -115,9 +116,7 @@ function Board({ onNavigateToBoard }) {
 
   // Update document title when board title changes
   useEffect(() => {
-    // Don't set document.title to "Untitled Board" for SEO purposes
-    // Keep the default HTML title instead when board is untitled
-    document.title = boardTitle && boardTitle !== DEFAULT_BOARD_TITLE ? `${boardTitle} - Kanbanish` : 'Kanbanish | Real-time anonymous kanban board';
+    document.title = getBoardDocumentTitle(boardTitle);
   }, [boardTitle]);
 
   /**
