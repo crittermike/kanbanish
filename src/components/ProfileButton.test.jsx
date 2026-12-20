@@ -188,12 +188,13 @@ describe('ProfileButton', () => {
     const { updateUserColor } = renderButton();
     openPopover();
 
-    expect(screen.getByRole('button', { name: 'Select color #60a5fa' })).toHaveClass('selected');
-    expect(screen.getByRole('button', { name: 'Select color #f87171' })).not.toHaveClass('selected');
-    expect(screen.getByRole('button', { name: 'Select color #60a5fa' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Select color #f87171' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('button', { name: /#[0-9a-f]{6}/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select color Blue' })).toHaveClass('selected');
+    expect(screen.getByRole('button', { name: 'Select color Red' })).not.toHaveClass('selected');
+    expect(screen.getByRole('button', { name: 'Select color Blue' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Select color Red' })).toHaveAttribute('aria-pressed', 'false');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Select color #f87171' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select color Red' }));
 
     expect(updateUserColor).toHaveBeenCalledWith('#f87171');
   });
