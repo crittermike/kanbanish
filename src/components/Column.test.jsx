@@ -202,6 +202,15 @@ const mockProps = {
       return input;
     };
 
+    test('names the title control with its edit purpose and card count', () => {
+      const { rerender } = render(<Column {...mockProps} />);
+      expect(screen.getByRole('button', { name: 'Edit column title: Test Column (2 cards)' })).toBeInTheDocument();
+
+      rerender(<Column {...mockProps} columnData={{ ...mockProps.columnData, cards: { card1: mockProps.columnData.cards.card1 } }} />);
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Edit column title: Test Column (1 card)' }), { key: 'Enter' });
+      expect(screen.getByRole('textbox', { name: 'Column title' })).toBeInTheDocument();
+    });
+
     test('does not save a whitespace-only title and restores the original', () => {
       render(<Column {...mockProps} />);
       fireEvent.keyDown(startEditing('   '), { key: 'Enter' });
