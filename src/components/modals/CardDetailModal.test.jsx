@@ -240,6 +240,90 @@ describe('CardDetailModal', () => {
     expect(screen.queryByText(/use ← and → to review cards/i)).not.toBeInTheDocument();
   });
 
+  describe('down vote button', () => {
+    const renderWithVotes = (overrides, ownVotes) => {
+      const downvoteCard = vi.fn();
+      const defaultImplementation = useCardOperations.getMockImplementation();
+      useCardOperations.mockImplementation((...args) => ({ ...defaultImplementation(...args), downvoteCard }));
+      useBoardContext.mockReturnValue({
+        ...baseContext,
+        workflowPhase: 'INTERACTIONS',
+        ...overrides,
+        columns: {
+          ...baseContext.columns,
+          'col-1': {
+            ...baseContext.columns['col-1'],
+            cards: {
+              ...baseContext.columns['col-1'].cards,
+              'card-1': {
+                ...baseContext.columns['col-1'].cards['card-1'],
+                voters: ownVotes ? { 'user-1': ownVotes } : {}
+              }
+            }
+          }
+        }
+      });
+      renderModal();
+      useCardOperations.mockImplementation(defaultImplementation);
+      return downvoteCard;
+    };
+
+    it('is hidden with downvotes off and no own votes', () => {
+      renderWithVotes({ downvotingEnabled: false, multipleVotesAllowed: true }, 0);
+
+      expect(screen.queryByRole('button', { name: 'Remove vote' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Downvote' })).not.toBeInTheDocument();
+    });
+
+    it('shows Remove vote with downvotes off once you have voted', () => {
+      const downvoteCard = renderWithVotes({ downvotingEnabled: false, multipleVotesAllowed: true }, 2);
+
+      const button = screen.getByRole('button', { name: 'Remove vote' });
+      expect(button).toHaveAttribute('title', 'Remove vote');
+      fireEvent.click(button);
+      expect(downvoteCard).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays Downvote with downvotes on', () => {
+      renderWithVotes({ downvotingEnabled: true, multipleVotesAllowed: true }, 1);
+
+      expect(screen.getByRole('button', { name: 'Downvote' })).toHaveAttribute('title', 'Downvote');
+      expect(screen.queryByRole('button', { name: 'Remove vote' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('votes row', () => {
+    const renderWithCard = (card) => {
+      useBoardContext.mockReturnValue({
+        ...baseContext,
+        columns: { ...baseContext.columns, 'col-1': { ...baseContext.columns['col-1'], cards: { 'card-1': card } } }
+      });
+      return renderModal();
+    };
+
+    it.each([
+      [3, '3 votes'],
+      [1, '1 vote'],
+      [0, '0 votes']
+    ])('reads a count of %i as "%s"', (votes, label) => {
+      renderWithCard({ content: 'First card', votes, createdBy: 'user-1' });
+
+      expect(screen.getByText(label)).toHaveClass('visually-hidden');
+      expect(screen.getByText(String(votes), { selector: '.card-detail-sidebar-vote-count' })).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it.each([
+      [{ 'user-1': 1 }, 'true', 'false'],
+      [{ 'user-1': -1 }, 'false', 'true'],
+      [{ 'user-2': 2 }, 'false', 'false']
+    ])('reports pressed state from the user\'s own voter entry (%o)', (voters, upPressed, downPressed) => {
+      renderWithCard({ content: 'First card', votes: 1, voters, createdBy: 'user-1' });
+
+      expect(screen.getByRole('button', { name: 'Upvote' })).toHaveAttribute('aria-pressed', upPressed);
+      expect(screen.getByRole('button', { name: 'Downvote' })).toHaveAttribute('aria-pressed', downPressed);
+    });
+  });
+
   describe('previous/next order with sort by votes', () => {
     // card-1 leads on total votes, all from another user; user-1 voted only on card-2
     const votedColumns = {

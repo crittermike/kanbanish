@@ -542,7 +542,9 @@ const CardDetailModal = ({
   const showObfuscated = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator && !cardData.carriedOver;
   const shouldHideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
   const displayCardData = filterVisibleInteractionData(cardData, user?.uid, shouldHideOthersInteractions);
-  const userVotes = (user?.uid && cardData?.voters?.[user.uid]) || 0;
+  const voteCount = displayCardData.votes || 0;
+  const userVotes = displayCardData.voters?.[user?.uid] || 0;
+  const downvoteLabel = downvotingEnabled ? 'Downvote' : 'Remove vote';
   // Same rule as Card's VotingControls: out of votes, and this upvote would need a new one
   const upvoteBlocked = votingEnabled && interactionsVisible && !interactionsDisabled && votesPerUser > 0 &&
     !!user?.uid && getUserVoteCount(user.uid) >= votesPerUser && (multipleVotesAllowed || userVotes === 0) && userVotes <= 0;
@@ -775,18 +777,21 @@ const CardDetailModal = ({
                     onClick={interactionsDisabled ? undefined : upvoteCard}
                     disabled={interactionsDisabled}
                     aria-label={upvoteBlocked ? 'Upvote (no votes left)' : 'Upvote'}
+                    aria-pressed={userVotes > 0}
                     title={interactionsDisabled ? disabledReason : (upvoteBlocked ? 'No votes left' : 'Upvote')}
                   >
                     ▲
                   </button>
-                  <span className="card-detail-sidebar-vote-count">{displayCardData.votes || 0}</span>
-                  {downvotingEnabled && (
+                  <span className="card-detail-sidebar-vote-count" aria-hidden="true">{voteCount}</span>
+                  <span className="visually-hidden">{voteCount === 1 ? '1 vote' : `${voteCount} votes`}</span>
+                  {(downvotingEnabled || (multipleVotesAllowed && userVotes > 0)) && (
                     <button
                       className="card-detail-vote-btn"
                       onClick={interactionsDisabled ? undefined : downvoteCard}
                       disabled={interactionsDisabled}
-                      aria-label="Downvote"
-                      title={interactionsDisabled ? disabledReason : 'Downvote'}
+                      aria-label={downvoteLabel}
+                      aria-pressed={downvotingEnabled ? userVotes < 0 : undefined}
+                      title={interactionsDisabled ? disabledReason : downvoteLabel}
                     >
                       ▼
                     </button>
