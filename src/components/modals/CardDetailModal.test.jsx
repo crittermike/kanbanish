@@ -255,6 +255,38 @@ describe('CardDetailModal', () => {
     });
   });
 
+  describe('votes row', () => {
+    const renderWithCard = (card) => {
+      useBoardContext.mockReturnValue({
+        ...baseContext,
+        columns: { ...baseContext.columns, 'col-1': { ...baseContext.columns['col-1'], cards: { 'card-1': card } } }
+      });
+      return renderModal();
+    };
+
+    it.each([
+      [3, '3 votes'],
+      [1, '1 vote'],
+      [0, '0 votes']
+    ])('reads a count of %i as "%s"', (votes, label) => {
+      renderWithCard({ content: 'First card', votes, createdBy: 'user-1' });
+
+      expect(screen.getByText(label)).toHaveClass('visually-hidden');
+      expect(screen.getByText(String(votes), { selector: '.card-detail-sidebar-vote-count' })).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it.each([
+      [{ 'user-1': 1 }, 'true', 'false'],
+      [{ 'user-1': -1 }, 'false', 'true'],
+      [{ 'user-2': 2 }, 'false', 'false']
+    ])('reports pressed state from the user\'s own voter entry (%o)', (voters, upPressed, downPressed) => {
+      renderWithCard({ content: 'First card', votes: 1, voters, createdBy: 'user-1' });
+
+      expect(screen.getByRole('button', { name: 'Upvote' })).toHaveAttribute('aria-pressed', upPressed);
+      expect(screen.getByRole('button', { name: 'Downvote' })).toHaveAttribute('aria-pressed', downPressed);
+    });
+  });
+
   describe('previous/next order with sort by votes', () => {
     // card-1 leads on total votes, all from another user; user-1 voted only on card-2
     const votedColumns = {
