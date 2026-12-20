@@ -4,6 +4,7 @@ import { setChildrenOfExistingNode } from './cardEdit';
 import { getMovedColumnOrders, getNextColumnOrder, sortColumnEntries } from './columnOrder';
 import { database } from './firebase';
 import { generateId } from './ids';
+import { serverNow } from './serverTime';
 import { parseUrlSettings } from './urlSettings';
 import { WORKFLOW_PHASES } from './workflowUtils';
 
@@ -149,7 +150,8 @@ export function addCardsWithData(boardId, columnId, contents, user = null, displ
     return Promise.reject(new Error('Card content is required'));
   }
 
-  const now = Date.now();
+  // Server-aligned, so comparing it with flowStartedAt from another device isn't thrown off by clock skew
+  const now = serverNow();
   const cards = items.map((content, index) => ({
     id: generateId(),
     data: buildCardData(content, now - index, user, displayName, userColor)

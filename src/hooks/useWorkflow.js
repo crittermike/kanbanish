@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { sortColumnEntries } from '../utils/columnOrder';
+import { serverNow } from '../utils/serverTime';
 import { WORKFLOW_PHASES, hasCardAddedSince } from '../utils/workflowUtils';
 
 const isHealthOrPoll = phase => [
@@ -44,7 +45,7 @@ export const useWorkflow = ({
       votingEnabled: true,
       workflowPhase: phase,
       resultsViewIndex: 0,
-      flowStartedAt: Date.now()
+      flowStartedAt: serverNow()
     });
   }, [updateBoardSettings, resetHealthCheck, resetPoll, resetDiscussedItems]);
 
@@ -68,7 +69,7 @@ export const useWorkflow = ({
           votingEnabled: true,
           workflowPhase: phase,
           resultsViewIndex: 0,
-          flowStartedAt: Date.now()
+          flowStartedAt: serverNow()
         });
       } else {
         startFlow(phase);

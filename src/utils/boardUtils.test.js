@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { addColumn, addCard, addCards, addCardsWithData, createBoardFromTemplate, moveColumn } from './boardUtils';
 import { supersedeChildWrites } from './cardEdit';
 import { generateId } from './ids';
+import { serverNow } from './serverTime';
 import { parseUrlSettings } from './urlSettings';
 // Mock Firebase
 vi.mock('./firebase', () => ({ database: {} }));
@@ -12,6 +13,10 @@ vi.mock('firebase/database', () => ({
   set: vi.fn(() => Promise.resolve()),
   remove: vi.fn(() => Promise.resolve()),
   runTransaction: vi.fn()
+}));
+
+vi.mock('./serverTime', () => ({
+  serverNow: vi.fn(() => Date.now())
 }));
 
 vi.mock('./ids', () => ({
@@ -176,6 +181,14 @@ describe('addCards', () => {
     expect(cards.every(card => card.createdBy === 'u1')).toBe(true);
     expect(cards[0].created).toBeGreaterThan(cards[1].created);
     expect(cards[1].created).toBeGreaterThan(cards[2].created);
+  });
+
+  it('stamps cards with server-aligned time, so other devices compare it with the run start', async () => {
+    vi.mocked(serverNow).mockReturnValueOnce(61_000);
+
+    await addCards('board-1', 'col-1', ['First', 'Second'], { uid: 'u1' });
+
+    expect(serverCards().map(card => card.created)).toEqual([61_000, 60_999]);
   });
 
   it('retries a transaction the SDK cancelled for an overlapping local write', async () => {
