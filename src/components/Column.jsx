@@ -544,6 +544,7 @@ function Column({ columnId, columnData, sortByVotes, collapsed, onToggleCollapse
             role="button"
             tabIndex={0}
             title="Click to edit column title"
+            aria-label={`Edit column title: ${title} (${formatCardCount(getCardCount())})`}
           >
             {title}
             <span className="column-card-count">{getCardCount()}</span>
