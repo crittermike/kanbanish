@@ -484,6 +484,23 @@ describe('Board Component', () => {
     expect(document.title).toBe('Updated Board Title - Kanbanish');
   });
 
+  test('keeps the running column timer countdown in the tab title from board state', () => {
+    useBoardContext.mockReturnValue({
+      ...mockContextValue,
+      columns: {
+        col1: { title: 'To Do', cards: {}, timer: { duration: 180, startedAt: Date.now(), isRunning: true, pausedRemaining: null } }
+      }
+    });
+
+    render(
+      <DndProvider backend={HTML5Backend}>
+        <Board />
+      </DndProvider>
+    );
+
+    expect(document.title).toMatch(/^[23]:\d\d · Test Board - Kanbanish$/);
+  });
+
   test('uses SEO-friendly default title for "Untitled Board"', () => {
     // Set up with "Untitled Board" as the title
     useBoardContext.mockReturnValue({

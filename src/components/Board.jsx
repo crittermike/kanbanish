@@ -4,6 +4,7 @@ import { useBoardContext } from '../context/BoardContext';
 import { useNotification } from '../context/NotificationContext';
 import { getBackgroundById } from '../data/boardBackgrounds';
 import { useAddCardShortcut } from '../hooks/useAddCardShortcut';
+import { useColumnTimerTabTitle } from '../hooks/useColumnTimerTabTitle';
 import { useKeyboardShortcutsHelp } from '../hooks/useKeyboardShortcutsHelp';
 import { useSearchFilter } from '../hooks/useSearchFilter';
 import { addColumn } from '../utils/boardUtils';
@@ -118,6 +119,8 @@ function Board({ onNavigateToBoard }) {
   useEffect(() => {
     document.title = getBoardDocumentTitle(boardTitle);
   }, [boardTitle]);
+
+  useColumnTimerTabTitle(columns);
 
   /**
    * BOARD MANAGEMENT HANDLERS

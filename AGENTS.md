@@ -77,7 +77,8 @@ src/
 │   ├── useGroupOperations.jsx       # Group-level reactions and comments
 │   ├── useVoteCounterVisibility.jsx # Whether "Vote · N" (votes left) shows in StepSwitcher
 │   ├── useKeyboardShortcutsHelp.js  # `?` key opens the keyboard shortcuts dialog
-│   ├── useTimerTabTitle.js          # Prefixes the tab title with a running timer's time left (Timer, ColumnTimer)
+│   ├── useTimerTabTitle.js          # Prefixes the tab title with a running timer's time left (Timer)
+│   ├── useColumnTimerTabTitle.js    # Same for the running column timer, from board state in Board (stays while its column is collapsed or hidden)
 │   ├── useAddCardShortcut.js        # `N` key opens the focused (or first) column's add-card form (can be turned off in the shortcuts dialog)
 │   └── useRecentBoards.js           # localStorage-backed recent boards list (add, remove, pin)
 │
