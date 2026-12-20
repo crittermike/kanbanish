@@ -542,6 +542,8 @@ const CardDetailModal = ({
   const showObfuscated = shouldObfuscateCards(workflowPhase, retrospectiveMode) && !isCreator && !cardData.carriedOver;
   const shouldHideOthersInteractions = retrospectiveMode && !areOthersInteractionsVisible(workflowPhase, retrospectiveMode);
   const displayCardData = filterVisibleInteractionData(cardData, user?.uid, shouldHideOthersInteractions);
+  const userVotes = displayCardData.voters?.[user?.uid] || 0;
+  const downvoteLabel = downvotingEnabled ? 'Downvote' : 'Remove vote';
 
   return (
     <div className="modal-overlay" onClick={onClose} role="presentation">
@@ -776,13 +778,13 @@ const CardDetailModal = ({
                     ▲
                   </button>
                   <span className="card-detail-sidebar-vote-count">{displayCardData.votes || 0}</span>
-                  {downvotingEnabled && (
+                  {(downvotingEnabled || (multipleVotesAllowed && userVotes > 0)) && (
                     <button
                       className="card-detail-vote-btn"
                       onClick={interactionsDisabled ? undefined : downvoteCard}
                       disabled={interactionsDisabled}
-                      aria-label="Downvote"
-                      title={interactionsDisabled ? disabledReason : 'Downvote'}
+                      aria-label={downvoteLabel}
+                      title={interactionsDisabled ? disabledReason : downvoteLabel}
                     >
                       ▼
                     </button>

@@ -203,6 +203,58 @@ describe('CardDetailModal', () => {
     expect(screen.queryByText(/use ← and → to review cards/i)).not.toBeInTheDocument();
   });
 
+  describe('down vote button', () => {
+    const renderWithVotes = (overrides, ownVotes) => {
+      const downvoteCard = vi.fn();
+      const defaultImplementation = useCardOperations.getMockImplementation();
+      useCardOperations.mockImplementation((...args) => ({ ...defaultImplementation(...args), downvoteCard }));
+      useBoardContext.mockReturnValue({
+        ...baseContext,
+        workflowPhase: 'INTERACTIONS',
+        ...overrides,
+        columns: {
+          ...baseContext.columns,
+          'col-1': {
+            ...baseContext.columns['col-1'],
+            cards: {
+              ...baseContext.columns['col-1'].cards,
+              'card-1': {
+                ...baseContext.columns['col-1'].cards['card-1'],
+                voters: ownVotes ? { 'user-1': ownVotes } : {}
+              }
+            }
+          }
+        }
+      });
+      renderModal();
+      useCardOperations.mockImplementation(defaultImplementation);
+      return downvoteCard;
+    };
+
+    it('is hidden with downvotes off and no own votes', () => {
+      renderWithVotes({ downvotingEnabled: false, multipleVotesAllowed: true }, 0);
+
+      expect(screen.queryByRole('button', { name: 'Remove vote' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Downvote' })).not.toBeInTheDocument();
+    });
+
+    it('shows Remove vote with downvotes off once you have voted', () => {
+      const downvoteCard = renderWithVotes({ downvotingEnabled: false, multipleVotesAllowed: true }, 2);
+
+      const button = screen.getByRole('button', { name: 'Remove vote' });
+      expect(button).toHaveAttribute('title', 'Remove vote');
+      fireEvent.click(button);
+      expect(downvoteCard).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays Downvote with downvotes on', () => {
+      renderWithVotes({ downvotingEnabled: true, multipleVotesAllowed: true }, 1);
+
+      expect(screen.getByRole('button', { name: 'Downvote' })).toHaveAttribute('title', 'Downvote');
+      expect(screen.queryByRole('button', { name: 'Remove vote' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('previous/next order with sort by votes', () => {
     // card-1 leads on total votes, all from another user; user-1 voted only on card-2
     const votedColumns = {
