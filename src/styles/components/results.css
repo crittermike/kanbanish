@@ -47,7 +47,7 @@
   justify-content: center;
 }
 
-.navigation-btn:disabled {
+.navigation-btn[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
 }
