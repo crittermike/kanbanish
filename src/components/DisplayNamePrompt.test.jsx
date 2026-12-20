@@ -95,13 +95,13 @@ describe('DisplayNamePrompt', () => {
   it('marks the clicked color swatch as pressed and submits that color', () => {
     renderPrompt();
 
-    const blue = screen.getByRole('button', { name: 'Select color #60a5fa' });
+    const blue = screen.getByRole('button', { name: 'Select color Blue' });
     expect(blue).toHaveAttribute('aria-pressed', 'false');
 
     fireEvent.click(blue);
 
     expect(blue).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Select color #f87171' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Select color Red' })).toHaveAttribute('aria-pressed', 'false');
 
     fireEvent.click(joinButton());
 
@@ -120,7 +120,7 @@ describe('DisplayNamePrompt', () => {
   });
 
   it.each([
-    ['a color swatch', () => screen.getByRole('button', { name: 'Select color #34d399' })],
+    ['a color swatch', () => screen.getByRole('button', { name: 'Select color Emerald' })],
     ['the randomize button', () => screen.getByRole('button', { name: 'Generate random name' })]
   ])('submits the current values once when Escape is pressed on %s', (_label, getControl) => {
     renderPrompt();
@@ -183,7 +183,7 @@ describe('DisplayNamePrompt', () => {
   it('submits the current values when the overlay is clicked', () => {
     const { container } = renderPrompt();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Select color #34d399' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select color Emerald' }));
     fireEvent.click(container.querySelector('.modal-overlay'));
 
     expect(updateDisplayName).toHaveBeenCalledWith('Happy Panda');

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBoardContext } from '../context/BoardContext';
 import { useFocusTrap } from '../hooks/useFocusTrap';
-import { AVATAR_COLORS, generateRandomName, getInitials, getRandomColor } from '../utils/avatarColors';
+import { AVATAR_COLORS, generateRandomName, getAvatarColorName, getInitials, getRandomColor } from '../utils/avatarColors';
 
 /**
  * Lightweight modal prompt for picking a display name and color when first joining a board.
@@ -114,7 +114,7 @@ const DisplayNamePrompt = () => {
                   className={`display-name-color-swatch ${c === color ? 'selected' : ''}`}
                   style={{ backgroundColor: c }}
                   onClick={() => setColor(c)}
-                  aria-label={`Select color ${c}`}
+                  aria-label={`Select color ${getAvatarColorName(c)}`}
                   aria-pressed={c === color}
                 />
               ))}
