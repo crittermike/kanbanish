@@ -767,6 +767,23 @@ describe('Card Component', () => {
     expect(onExpandCard).toHaveBeenCalledWith('card123', 'column1');
   });
 
+  test('announces the comment count as words, not a bare number', () => {
+    const { container, rerender } = render(<Card {...mockProps} />);
+
+    expect(screen.getByText('1 comment')).toHaveClass('visually-hidden');
+    expect(container.querySelector('.comment-badge svg')).toHaveAttribute('aria-hidden', 'true');
+
+    const comments = {
+      c1: { content: 'One', timestamp: 1 },
+      c2: { content: 'Two', timestamp: 2 },
+      c3: { content: 'Three', timestamp: 3 }
+    };
+    rerender(<Card {...mockProps} cardData={{ ...mockCardData, comments }} />);
+
+    expect(screen.getByText('3 comments')).toHaveClass('visually-hidden');
+    expect(screen.getByText('3')).toHaveAttribute('aria-hidden', 'true');
+  });
+
   test('no hover actions during Add, even when the card can open details', () => {
     useBoardContext.mockReturnValue({ ...mockBoardContext, retrospectiveMode: true, workflowPhase: 'CREATION' });
     const { container } = render(<Card {...mockProps} onExpandCard={vi.fn()} />);

@@ -339,7 +339,7 @@ function CardGroup({
                 groupOperations.toggleComments();
               }}
               title="Toggle comments"
-              aria-label="Toggle group comments"
+              aria-label={`${groupOperations.showComments ? 'Hide' : 'Show'} comments (${commentCount === 1 ? '1 comment' : `${commentCount} comments`})`}
             >
               <MessageSquare size={12} aria-hidden="true" />
               <span>{commentCount}</span>

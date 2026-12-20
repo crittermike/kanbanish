@@ -279,6 +279,7 @@ function Card({
   const reactionsDisabled = !areReactionsAllowed(workflowPhase, retrospectiveMode);
   const reactionDisabledReason = reactionsDisabled ? 'cards-not-revealed' : null;
   const showCommentBadge = !groupId && commentCount > 0 && reviewToolsVisible;
+  const commentCountLabel = commentCount === 1 ? '1 comment' : `${commentCount} comments`;
   const votesVisible = votingEnabled && !groupId && areInteractionsVisible(workflowPhase, retrospectiveMode);
   const votingDisabled = !areInteractionsAllowed(workflowPhase, retrospectiveMode);
   const userVotes = (user?.uid && cardData.voters?.[user.uid]) || 0;
@@ -472,8 +473,9 @@ function Card({
 
               {showCommentBadge && (
                 <div className="card-inline-badges">
-                  <span className="card-inline-badge comment-badge" title={`${commentCount} comment${commentCount === 1 ? '' : 's'}`}>
-                    <MessageSquare size={11} /> {commentCount}
+                  <span className="card-inline-badge comment-badge" title={commentCountLabel}>
+                    <MessageSquare size={11} aria-hidden="true" /> <span aria-hidden="true">{commentCount}</span>
+                    <span className="visually-hidden">{commentCountLabel}</span>
                   </span>
                 </div>
               )}
