@@ -471,6 +471,8 @@
   flex-shrink: 0;
   opacity: 0;
   transition: opacity var(--transition-speed) var(--transition-ease);
+  /* Gaps between the buttons fall through to the open-board overlay */
+  pointer-events: none;
 }
 
 .dashboard-board-card:hover .dashboard-board-actions,
@@ -479,6 +481,7 @@
 }
 
 .dashboard-board-actions button {
+  pointer-events: auto;
   background: transparent;
   border: none;
   color: var(--text-muted);
