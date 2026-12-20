@@ -1,5 +1,6 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import userEvent from '@testing-library/user-event';
 import { vi, describe, test, expect, beforeEach } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
 import CardGroup from './CardGroup';
@@ -228,36 +229,69 @@ describe('CardGroup Component', () => {
     expect(screen.queryByTestId('card-content')).not.toBeInTheDocument();
   });
 
-  test('toggles expanded state with Enter and Space on the header itself', () => {
+  test('header is not a button; the chevron toggle reports state and card count', () => {
+    const { container } = render(<CardGroup {...mockProps} />);
+
+    const header = container.querySelector('.card-group-header');
+    expect(header).not.toHaveAttribute('role');
+    expect(header).not.toHaveAttribute('tabindex');
+    expect(header).not.toHaveAttribute('aria-label');
+
+    const toggle = screen.getByRole('button', { name: 'Collapse Test Group group (2 cards)' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole('button', { name: 'Expand Test Group group (2 cards)' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('card-content')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('toggle button responds to Enter and Space', () => {
     render(<CardGroup {...mockProps} />);
-    const header = screen.getByRole('button', { name: /Test Group group, collapse/ });
+    const toggle = screen.getByRole('button', { name: /^Collapse Test Group group/ });
 
-    fireEvent.keyDown(header, { key: 'Enter' });
-    expect(header).toHaveAttribute('aria-expanded', 'false');
+    toggle.focus();
+    userEvent.keyboard('{Enter}');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
-    fireEvent.keyDown(header, { key: ' ' });
-    expect(header).toHaveAttribute('aria-expanded', 'true');
+    userEvent.keyboard(' ');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('group name is a heading, not a button, and clicking it opens rename', () => {
+    useBoardContext.mockReturnValue({ ...mockBoardContext, workflowPhase: 'GROUPING', retrospectiveMode: true });
+    render(<CardGroup {...mockProps} />);
+
+    const heading = screen.getByRole('heading', { name: 'Test Group' });
+    expect(heading).not.toHaveAttribute('tabindex');
+    expect(screen.queryByRole('button', { name: 'Test Group' })).not.toBeInTheDocument();
+
+    fireEvent.click(heading);
+    expect(screen.getByRole('textbox', { name: 'Group name' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Collapse Test Group group/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('Enter on a nested header button does not toggle the group', () => {
     useBoardContext.mockReturnValue({ ...mockBoardContext, workflowPhase: 'GROUPING', retrospectiveMode: true });
     render(<CardGroup {...mockProps} />);
-    const header = screen.getByRole('button', { name: /Test Group group, collapse/ });
+    const toggle = screen.getByRole('button', { name: /^Collapse Test Group group/ });
 
     const editButton = screen.getByRole('button', { name: 'Edit group name' });
     const notCanceled = fireEvent.keyDown(editButton, { key: 'Enter' });
 
     expect(notCanceled).toBe(true);
-    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('remembers a collapsed group across remounts without touching Firebase', () => {
     const { unmount } = render(<CardGroup {...mockProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Test Group group, collapse/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Collapse Test Group group/ }));
     unmount();
 
     render(<CardGroup {...mockProps} />);
-    expect(screen.getByRole('button', { name: /Test Group group, expand/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: /^Expand Test Group group/ })).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('card-content')).not.toBeInTheDocument();
     expect(mockBoardContext.updateGroupName).not.toHaveBeenCalled();
   });
@@ -265,25 +299,25 @@ describe('CardGroup Component', () => {
   test('remembers an expanded group even when the group data says collapsed', () => {
     const collapsed = { ...mockGroupData, expanded: false };
     const { unmount } = render(<CardGroup {...mockProps} groupData={collapsed} />);
-    fireEvent.click(screen.getByRole('button', { name: /Test Group group, expand/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Expand Test Group group/ }));
     unmount();
 
     render(<CardGroup {...mockProps} groupData={collapsed} />);
-    expect(screen.getByRole('button', { name: /Test Group group, collapse/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: /^Collapse Test Group group/ })).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('keeps collapsed state separate per group and per board', () => {
     const { unmount } = render(<CardGroup {...mockProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Test Group group, collapse/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Collapse Test Group group/ }));
     unmount();
 
     const { unmount: unmountOther } = render(<CardGroup {...mockProps} groupId="other-group" />);
-    expect(screen.getByRole('button', { name: /Test Group group, collapse/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Collapse Test Group group/ })).toBeInTheDocument();
     unmountOther();
 
     useBoardContext.mockReturnValue({ ...mockBoardContext, boardId: 'another-board' });
     render(<CardGroup {...mockProps} />);
-    expect(screen.getByRole('button', { name: /Test Group group, collapse/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Collapse Test Group group/ })).toBeInTheDocument();
   });
 
   test.each([
@@ -293,15 +327,15 @@ describe('CardGroup Component', () => {
   ])('falls back to expanded when stored state is %s', (_label, stored) => {
     localStorage.setItem('kanbanish-group-expanded-test-board-123', stored);
     render(<CardGroup {...mockProps} />);
-    expect(screen.getByRole('button', { name: /Test Group group, collapse/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Collapse Test Group group/ })).toBeInTheDocument();
   });
 
   test('ignores unavailable storage', () => {
     const getItem = vi.spyOn(window.Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
     const setItem = vi.spyOn(window.Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('denied'); });
     render(<CardGroup {...mockProps} />);
-    fireEvent.click(screen.getByRole('button', { name: /Test Group group, collapse/ }));
-    expect(screen.getByRole('button', { name: /Test Group group, expand/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Collapse Test Group group/ }));
+    expect(screen.getByRole('button', { name: /^Expand Test Group group/ })).toBeInTheDocument();
     getItem.mockRestore();
     setItem.mockRestore();
   });
