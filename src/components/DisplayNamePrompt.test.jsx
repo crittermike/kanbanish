@@ -191,6 +191,21 @@ describe('DisplayNamePrompt', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['Close is clicked', () => fireEvent.click(screen.getByRole('button', { name: 'Close' }))],
+    ['Escape is pressed', () => fireEvent.keyDown(nameInput(), { key: 'Escape' })],
+    ['the overlay is clicked', container => fireEvent.click(container.querySelector('.modal-overlay'))]
+  ])('closes without saving when the name is empty and %s', (_label, dismiss) => {
+    const { container } = renderPrompt();
+
+    fireEvent.change(nameInput(), { target: { value: '   ' } });
+    dismiss(container);
+
+    expect(updateDisplayName).not.toHaveBeenCalled();
+    expect(updateUserColor).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('does not submit when clicking inside the dialog', () => {
     renderPrompt();
 
