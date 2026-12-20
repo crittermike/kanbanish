@@ -450,21 +450,17 @@ describe('BoardProvider user preference saves', () => {
     expect(showNotification).toHaveBeenCalledWith(message);
   });
 
-  it('handles a failed presence write when clearing the name', async () => {
+  it('leaves the presence entry to usePresence when clearing the name', async () => {
     await renderProvider();
-    const presenceWrite = Promise.reject(new Error('denied'));
-    const catchSpy = vi.spyOn(presenceWrite, 'catch');
-    set.mockImplementation(path => (path === 'boards/board-1/presence/user-1'
-      ? presenceWrite
-      : Promise.resolve()));
 
     act(() => {
       contextValue.clearDisplayName();
     });
     await settle();
 
-    expect(catchSpy).toHaveBeenCalled();
-    expect(showNotification).not.toHaveBeenCalled();
+    expect(set.mock.calls.filter(([path]) => path.startsWith('boards/'))).toEqual([]);
+    expect(contextValue.displayName).toBe('');
+    expect(contextValue.userColor).toBe('');
   });
 
   it('keeps every field when name, color and theme are saved together', async () => {

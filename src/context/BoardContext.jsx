@@ -341,20 +341,8 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
         console.error('Error clearing display name:', error);
         showNotification('Could not save your name. Please try again.');
       });
-      // Also clear from presence
-      if (boardId) {
-        const presenceRef = ref(database, `boards/${boardId}/presence/${user.uid}`);
-        set(presenceRef, {
-          lastSeen: Date.now(),
-          uid: user.uid,
-          displayName: '',
-          color: ''
-        }).catch(error => {
-          console.error('Error clearing presence name:', error);
-        });
-      }
     }
-  }, [user, boardId, showNotification]);
+  }, [user, showNotification]);
 
   // Undo/redo system
   const {
