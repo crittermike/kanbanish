@@ -225,7 +225,7 @@ boards/{boardId}/
     cards/{cardId}/
       content: string
       votes: number
-      created: timestamp
+      created: timestamp (server-aligned via serverNow(), compared with flowStartedAt)
       createdBy: string (uid)
       carriedOver?: true (copied from the previous board by Start next board; readable to everyone during Add)
       groupId?: string
@@ -255,7 +255,7 @@ boards/{boardId}/
     retrospectiveMode: boolean   (true while the steps are running)
     workflowPhase: string
     resultsViewIndex: number
-    flowStartedAt: timestamp     (when the current run started)
+    flowStartedAt: timestamp     (when the current run started; server-aligned via serverNow())
   presence/{userId}/             (removed on unmount, and by the server via onDisconnect when the client drops; re-armed on every .info/connected reconnect, and written only once that connection's onDisconnect registration has settled (a failed registration is logged and presence is still written); tabs share a uid, so a live tab rewrites its entry as soon as it sees it removed)
     lastSeen: timestamp (server-aligned: local time + `.info/serverTimeOffset`, checked against a 30 s window in the same time base)
     uid: string

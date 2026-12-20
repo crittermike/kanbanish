@@ -3,6 +3,11 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 import { useWorkflow } from './useWorkflow';
 
+// Server-aligned time is a minute ahead of this device's clock
+vi.mock('../utils/serverTime', () => ({
+  serverNow: () => Date.now() + 60_000
+}));
+
 const createMockProps = (overrides = {}) => ({
   updateBoardSettings: vi.fn(),
   columns: {},
@@ -20,7 +25,7 @@ describe('useWorkflow', () => {
   });
 
   describe('startFlow / endFlow', () => {
-    it('starts at Add with voting on, clears earlier answers, and records the start time', () => {
+    it('starts at Add with voting on, clears earlier answers, and records the server-aligned start time', () => {
       vi.spyOn(Date, 'now').mockReturnValue(1000);
       mockProps = createMockProps({
         resetPoll: vi.fn(), resetHealthCheck: vi.fn(), resetDiscussedItems: vi.fn()
@@ -36,7 +41,7 @@ describe('useWorkflow', () => {
         votingEnabled: true,
         workflowPhase: WORKFLOW_PHASES.CREATION,
         resultsViewIndex: 0,
-        flowStartedAt: 1000
+        flowStartedAt: 61_000
       });
       expect(mockProps.resetPoll).toHaveBeenCalled();
       expect(mockProps.resetHealthCheck).toHaveBeenCalled();
@@ -76,6 +81,7 @@ describe('useWorkflow', () => {
     });
 
     it('keeps a template health check\'s answers when moving on to the steps', () => {
+      vi.spyOn(Date, 'now').mockReturnValue(1000);
       mockProps = createMockProps({
         workflowPhase: WORKFLOW_PHASES.HEALTH_CHECK_RESULTS,
         resetPoll: vi.fn(),
@@ -92,8 +98,10 @@ describe('useWorkflow', () => {
       expect(mockProps.resetDiscussedItems).toHaveBeenCalled();
       expect(mockProps.updateBoardSettings).toHaveBeenCalledWith(expect.objectContaining({
         retrospectiveMode: true,
-        workflowPhase: WORKFLOW_PHASES.CREATION
+        workflowPhase: WORKFLOW_PHASES.CREATION,
+        flowStartedAt: 61_000
       }));
+      Date.now.mockRestore();
     });
 
     it('jumps straight to a later step', () => {
