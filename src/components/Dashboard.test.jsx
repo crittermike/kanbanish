@@ -334,7 +334,7 @@ describe('Dashboard Component', () => {
     ]);
 
     window.confirm = vi.fn().mockReturnValue(true);
-    const removeBtn = screen.getByLabelText('Remove board from list');
+    const removeBtn = screen.getByRole('button', { name: 'Remove Board One from list' });
     fireEvent.click(removeBtn);
     expect(window.confirm).toHaveBeenCalled();
     expect(mockRemoveBoard).toHaveBeenCalledWith('board-1');
@@ -377,32 +377,46 @@ describe('Dashboard Component', () => {
       { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned: false }
     ]);
 
-    const pinBtn = screen.getByLabelText('Pin board');
+    const pinBtn = screen.getByRole('button', { name: 'Pin Board One' });
     fireEvent.click(pinBtn);
     expect(mockTogglePin).toHaveBeenCalledWith('board-1');
   });
 
-  test('opens a board tile with Enter or Space on the tile itself', async () => {
+  test('opens a board with its title button, and Pin/Remove are named by the title', async () => {
     await renderRecentBoards([
-      { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned: false }
+      { id: 'board-pinned', title: 'Pinned One', lastVisited: Date.now(), cardCount: 0, pinned: true },
+      { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned: false },
+      { id: 'board-2', title: '', lastVisited: Date.now(), cardCount: 0, pinned: false }
     ]);
 
-    const tile = screen.getByText('Board One').closest('.dashboard-board-card');
-    expect(fireEvent.keyDown(tile, { key: 'Enter' })).toBe(false);
-    fireEvent.keyDown(tile, { key: ' ' });
-    expect(mockOnOpenBoard).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Board One' }));
+    expect(mockOnOpenBoard).toHaveBeenCalledTimes(1);
     expect(mockOnOpenBoard).toHaveBeenCalledWith('board-1');
+
+    expect(screen.getByRole('button', { name: 'Unpin Pinned One' })).toHaveAttribute('title', 'Unpin board');
+    expect(screen.getByRole('button', { name: 'Remove Pinned One from list' })).toHaveAttribute('title', 'Remove from list');
+    expect(screen.getByRole('button', { name: 'Pin Untitled Board' })).toHaveAttribute('title', 'Pin board');
+    expect(screen.getByRole('button', { name: 'Remove Untitled Board from list' })).toBeInTheDocument();
+
+    const row = screen.getByRole('button', { name: 'Board One' }).closest('.dashboard-board-card');
+    expect(row).not.toHaveAttribute('role');
+    expect(row).not.toHaveAttribute('tabindex');
+    expect(Array.from(row.querySelectorAll('button')).map(b => b.getAttribute('aria-label') || b.textContent))
+      .toEqual(['Board One', 'Pin Board One', 'Remove Board One from list']);
+    document.querySelectorAll('button, [role="button"]').forEach(el => {
+      expect(el.querySelector('button, [role="button"]')).toBeNull();
+    });
   });
 
   test.each([
-    ['recent', false, 'Pin board', '{enter}'],
-    ['recent', false, 'Pin board', '{space}'],
-    ['recent', false, 'Remove board from list', '{enter}'],
-    ['recent', false, 'Remove board from list', '{space}'],
-    ['pinned', true, 'Unpin board', '{enter}'],
-    ['pinned', true, 'Unpin board', '{space}'],
-    ['pinned', true, 'Remove board from list', '{enter}'],
-    ['pinned', true, 'Remove board from list', '{space}']
+    ['recent', false, 'Pin Board One', '{enter}'],
+    ['recent', false, 'Pin Board One', '{space}'],
+    ['recent', false, 'Remove Board One from list', '{enter}'],
+    ['recent', false, 'Remove Board One from list', '{space}'],
+    ['pinned', true, 'Unpin Board One', '{enter}'],
+    ['pinned', true, 'Unpin Board One', '{space}'],
+    ['pinned', true, 'Remove Board One from list', '{enter}'],
+    ['pinned', true, 'Remove Board One from list', '{space}']
   ])('%s tile (pinned: %s): %s activates with %s without opening the board', async (_list, pinned, label, key) => {
     await renderRecentBoards([
       { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned }
@@ -414,7 +428,7 @@ describe('Dashboard Component', () => {
     // user-event only performs the native button click if keydown is not default-prevented.
     userEvent.keyboard(key);
 
-    if (label === 'Remove board from list') {
+    if (label.startsWith('Remove')) {
       expect(window.confirm).toHaveBeenCalledTimes(1);
       expect(mockRemoveBoard).toHaveBeenCalledTimes(1);
       expect(mockRemoveBoard).toHaveBeenCalledWith('board-1');
@@ -520,7 +534,7 @@ describe('Dashboard Component', () => {
     ]);
 
     window.confirm = vi.fn().mockReturnValue(false);
-    const removeBtn = screen.getByLabelText('Remove board from list');
+    const removeBtn = screen.getByRole('button', { name: 'Remove Board One from list' });
     fireEvent.click(removeBtn);
     expect(window.confirm).toHaveBeenCalled();
     expect(mockRemoveBoard).not.toHaveBeenCalled();

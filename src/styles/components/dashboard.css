@@ -385,6 +385,7 @@
 }
 
 .dashboard-board-card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-md);
@@ -399,7 +400,7 @@
 }
 
 .dashboard-board-card:hover,
-.dashboard-board-card:focus-visible {
+.dashboard-board-card:has(.dashboard-board-open:focus-visible) {
   background-color: var(--hover-bg);
   outline: none;
 }
@@ -420,6 +421,32 @@
   text-overflow: ellipsis;
 }
 
+/* Opens the board; its ::after stretches over the row so the whole row stays clickable */
+.dashboard-board-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.dashboard-board-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.dashboard-board-open:focus-visible {
+  outline: none;
+}
+
 .dashboard-board-meta {
   display: flex;
   align-items: center;
@@ -436,19 +463,25 @@
 
 /* Board card actions */
 .dashboard-board-actions {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: var(--space-xs);
   flex-shrink: 0;
   opacity: 0;
   transition: opacity var(--transition-speed) var(--transition-ease);
+  /* Gaps between the buttons fall through to the open-board overlay */
+  pointer-events: none;
 }
 
-.dashboard-board-card:hover .dashboard-board-actions {
+.dashboard-board-card:hover .dashboard-board-actions,
+.dashboard-board-actions:focus-within {
   opacity: 1;
 }
 
 .dashboard-board-actions button {
+  pointer-events: auto;
   background: transparent;
   border: none;
   color: var(--text-muted);
