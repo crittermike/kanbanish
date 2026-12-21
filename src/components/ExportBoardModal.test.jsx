@@ -738,6 +738,7 @@ describe('ExportBoardModal - download', () => {
     ['  --Sprint 3!!  ', 'sprint-3.md'],
     ['!!! 🎉 ???', 'my-board.md'],
     ['', 'my-board.md'],
+    ['\u0301\u0308', 'my-board.md'],
   ])('download filename for title %j is %s', (boardTitle, expected) => {
     global.URL.createObjectURL = vi.fn().mockReturnValue('blob:test');
     global.URL.revokeObjectURL = vi.fn();
