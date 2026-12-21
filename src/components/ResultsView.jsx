@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
+import { useNotification } from '../context/NotificationContext';
+import { addCardsWithData } from '../utils/boardUtils';
+import { sortColumnEntries } from '../utils/columnOrder';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 import Card from './Card';
 import CardGroup from './CardGroup';
@@ -18,6 +21,72 @@ const getItemLabel = item => {
     ? (item.data?.name || 'Unnamed Group')
     : (item.data?.content || 'Untitled card');
   return String(text).replace(/\s+/g, ' ').trim();
+};
+
+const ActionItemInput = ({ columnId, columnTitle }) => {
+  const { boardId, user, displayName, userColor, recordAction, discardAction } = useBoardContext();
+  const { showNotification } = useNotification();
+  const [text, setText] = useState('');
+
+  const save = () => {
+    if (!boardId || !text.trim()) {
+      return;
+    }
+    const submitted = text;
+    let action = null;
+    // Same "Card added" history as adding a card in the column itself
+    const recordAdd = cards => {
+      if (!recordAction) {
+        return;
+      }
+      const columnPath = `boards/${boardId}/columns/${columnId}`;
+      action = {
+        description: 'Card added',
+        undo: cards.map(card => ({ type: 'remove', path: `${columnPath}/cards/${card.id}` })),
+        redo: [{
+          type: 'setChildren',
+          path: columnPath,
+          children: Object.fromEntries(cards.map(card => [`cards/${card.id}`, card.data]))
+        }]
+      };
+      recordAction(action);
+    };
+    setText('');
+    addCardsWithData(boardId, columnId, [submitted], user, displayName, userColor, recordAdd)
+      .catch(error => {
+        if (action) {
+          discardAction?.(action);
+        }
+        console.error('Error adding card:', error);
+        // Keep the text unless something new was typed meanwhile
+        setText(current => (current ? current : submitted));
+        showNotification('Error adding card');
+      });
+  };
+
+  const handleKeyDown = e => {
+    if (e.key !== 'Enter' || e.nativeEvent?.isComposing || e.keyCode === 229) {
+      return;
+    }
+    e.preventDefault();
+    save();
+  };
+
+  const placeholder = `Add an action item to ${columnTitle || 'Untitled'}…`;
+
+  return (
+    <div className="results-action-item">
+      <input
+        type="text"
+        className="results-action-item-input"
+        value={text}
+        onChange={e => setText(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder={placeholder}
+        aria-label={placeholder}
+      />
+    </div>
+  );
 };
 
 const ResultsJumpList = ({ items, currentIndex, discussedItems = {}, onSelect }) => {
@@ -202,7 +271,8 @@ const ResultsView = ({ onExpandCard = null }) => {
     columns,
     discussedItems,
     markItemDiscussed,
-    flowStartedAt
+    flowStartedAt,
+    columnOrder
   } = useBoardContext();
   // Marks this client already tried to write, so a rejected write is not retried in a loop
   const attemptedMarksRef = useRef(new Set());
@@ -310,6 +380,9 @@ const ResultsView = ({ onExpandCard = null }) => {
     });
   };
 
+  const actionColumn = sortColumnEntries(columns, columnOrder)
+    .find(([, column]) => /action/i.test(column?.title || ''));
+
   const atFirst = currentIndex === 0;
   const atLast = currentIndex === totalItems - 1;
 
@@ -362,6 +435,14 @@ const ResultsView = ({ onExpandCard = null }) => {
           cardData={currentItem.data}
           columnId={currentItem.columnId}
           onExpandCard={handleExpandResultCard}
+        />
+      )}
+
+      {actionColumn && (
+        <ActionItemInput
+          key={actionColumn[0]}
+          columnId={actionColumn[0]}
+          columnTitle={actionColumn[1].title}
         />
       )}
     </div>
