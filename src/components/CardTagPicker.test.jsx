@@ -57,6 +57,20 @@ describe('CardTagPicker', () => {
     expect(input).toHaveValue('bug');
   });
 
+  it('reuses the board label spelling when the typed tag matches ignoring case', () => {
+    const { onTagAdd, input } = renderPicker({ boardTags: ['Bug'] });
+    fireEvent.change(input, { target: { value: ' bug ' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onTagAdd).toHaveBeenCalledWith('Bug');
+  });
+
+  it('ignores a tag the card already has under a different case', () => {
+    const { onTagAdd, input } = renderPicker({ currentTags: ['Bug'], boardTags: ['Bug'] });
+    fireEvent.change(input, { target: { value: 'BUG' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onTagAdd).not.toHaveBeenCalled();
+  });
+
   it('caps typed tags at 20 characters', () => {
     const { onTagAdd, input } = renderPicker();
     fireEvent.change(input, { target: { value: 'a'.repeat(25) } });

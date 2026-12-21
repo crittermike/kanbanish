@@ -53,8 +53,11 @@ const CardTagPicker = React.memo(({
 
   const handleAddTag = (e) => {
     e.preventDefault();
-    const newTag = inputValue.trim();
-    if (newTag && newTag.length <= 20 && !currentTags.includes(newTag)) {
+    const typedTag = inputValue.trim();
+    const lowerTag = typedTag.toLowerCase();
+    const matchesTyped = tag => tag.toLowerCase() === lowerTag;
+    const newTag = boardTags.find(matchesTyped) || typedTag;
+    if (newTag && newTag.length <= 20 && !currentTags.some(matchesTyped)) {
       onTagAdd(newTag);
       setInputValue('');
     }
