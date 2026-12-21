@@ -95,6 +95,16 @@ describe('ExportBoardModal with Card Grouping', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  test('backdrop click closes it, a click inside does not', () => {
+    render(<ExportBoardModal {...mockProps} />);
+
+    fireEvent.click(screen.getByRole('dialog'));
+    expect(mockProps.onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('dialog').parentElement);
+    expect(mockProps.onClose).toHaveBeenCalledTimes(1);
+  });
+
   test('default markdown preview has the board title and column headings', () => {
     render(<ExportBoardModal {...mockProps} />);
 

@@ -649,8 +649,8 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
   }
 
   return (
-    <div className="modal-overlay" role="presentation">
-      <div ref={modalRef} className="modal-container export-modal" role="dialog" aria-modal="true" aria-labelledby="export-board-title">
+    <div className="modal-overlay" onClick={onClose} role="presentation">
+      <div ref={modalRef} className="modal-container export-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="export-board-title">
         <div className="modal-header">
           <h2 id="export-board-title">Export Board</h2>
           <button className="close-button" onClick={onClose} aria-label="Close">&times;</button>
