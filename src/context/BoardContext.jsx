@@ -132,6 +132,9 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
         signInAnonymously(auth)
           .catch(error => {
             console.error('Error signing in:', error);
+            // The board listener waits for a user, so without one the board would load forever
+            setBoardStatus('error');
+            showNotificationRef.current('Could not load this board');
           });
       }
     });
