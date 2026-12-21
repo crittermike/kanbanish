@@ -22,6 +22,8 @@ const FORMAT_OPTIONS = [
   { value: 'json', label: 'JSON', icon: Code, ext: '.json' },
 ];
 
+const formatVotes = votes => `(${votes} ${Math.abs(votes) === 1 ? 'vote' : 'votes'})`;
+
 const ExportBoardModal = ({ isOpen, onClose }) => {
   const [format, setFormat] = useState('markdown');
   const [exportedContent, setExportedContent] = useState('');
@@ -295,7 +297,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         column.groups.forEach(group => {
           // Group heading with vote count
           const groupVoteCount = group.votes;
-          markdown += `### 📁 ${group.name} ${groupVoteCount ? `(${groupVoteCount} votes)` : ''}\n\n`;
+          markdown += `### 📁 ${group.name} ${groupVoteCount ? formatVotes(groupVoteCount) : ''}\n\n`;
 
           // Group comments
           if (group.comments.length > 0) {
@@ -322,7 +324,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
             // Bold only the first line so `**` never spans a line break
             const [firstLine, moreLines] = splitLines(card.content);
             // Trim so the bold never ends in whitespace, which Markdown won't close
-            const cardItem = [`**${firstLine.trim()}** ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`, ...moreLines].join('\n');
+            const cardItem = [`**${firstLine.trim()}** ${voteCount ? formatVotes(voteCount) : ''}${tagsStr}`, ...moreLines].join('\n');
             markdown += `${indentedListItem('- ', cardItem)}\n`;
 
             // Comments - indented under the list item
@@ -357,7 +359,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 
         // The first line is the heading; any further lines follow as body text
         const [firstLine, moreLines] = splitLines(card.content);
-        markdown += `### ${firstLine} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n\n`;
+        markdown += `### ${firstLine} ${voteCount ? formatVotes(voteCount) : ''}${tagsStr}\n\n`;
         if (moreLines.length > 0) {
           markdown += `${moreLines.join('\n')}\n\n`;
         }
@@ -405,7 +407,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         column.groups.forEach(group => {
           // Group heading with vote count
           const groupVoteCount = group.votes;
-          const groupTitle = `📁 ${group.name} ${groupVoteCount ? `(${groupVoteCount} votes)` : ''}`;
+          const groupTitle = `📁 ${group.name} ${groupVoteCount ? formatVotes(groupVoteCount) : ''}`;
           text += `${groupTitle}\n${'-'.repeat(groupTitle.length)}\n\n`;
 
           // Group comments
@@ -432,7 +434,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
             const tagsStr = card.tags && card.tags.length > 0 ? ` (tags: ${card.tags.join(', ')})` : '';
             // Votes and tags go on the first line; further lines stay indented under the bullet
             const [firstLine, moreLines] = splitLines(card.content);
-            const cardItem = [`${firstLine} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}`, ...moreLines].join('\n');
+            const cardItem = [`${firstLine} ${voteCount ? formatVotes(voteCount) : ''}${tagsStr}`, ...moreLines].join('\n');
             text += `${indentedListItem('  • ', cardItem)}\n`;
 
             // Comments
@@ -466,7 +468,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
         const tagsStr = card.tags && card.tags.length > 0 ? ` (tags: ${card.tags.join(', ')})` : '';
         // The first line is the underlined heading; any further lines follow below it
         const [firstLine, moreLines] = splitLines(card.content);
-        text += `${firstLine} ${voteCount ? `(${voteCount} votes)` : ''}${tagsStr}\n${'-'.repeat(firstLine.length)}\n\n`;
+        text += `${firstLine} ${voteCount ? formatVotes(voteCount) : ''}${tagsStr}\n${'-'.repeat(firstLine.length)}\n\n`;
         if (moreLines.length > 0) {
           text += `${moreLines.join('\n')}\n\n`;
         }
