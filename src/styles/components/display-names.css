@@ -141,6 +141,16 @@
   padding: var(--space-xs, 8px) 0;
 }
 
+.user-counter-voting-progress {
+  margin: 0;
+  padding: 4px 16px 8px;
+  border-bottom: 1px solid var(--border-color);
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm, 14px);
+  white-space: nowrap;
+}
+
 .user-counter-list {
   list-style: none;
   margin: 0;
