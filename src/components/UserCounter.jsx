@@ -2,11 +2,22 @@ import { useState, useRef, useEffect, useId } from 'react';
 import { Users } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
 import { getInitials } from '../utils/avatarColors';
+import { WORKFLOW_PHASES } from '../utils/workflowUtils';
+
 /**
  * UserCounter component displays the number of active users viewing the board
  */
 function UserCounter() {
-  const { activeUsers, boardId, presenceData } = useBoardContext();
+  const {
+    activeUsers,
+    boardId,
+    presenceData,
+    retrospectiveMode,
+    workflowPhase,
+    votingEnabled,
+    votesPerUser,
+    getUserVoteCount
+  } = useBoardContext();
   const [showPopover, setShowPopover] = useState(false);
   const containerRef = useRef(null);
   const buttonRef = useRef(null);
@@ -46,6 +57,15 @@ function UserCounter() {
 
   const usersList = Object.values(presenceData || {});
 
+  const showVotingProgress = Boolean(retrospectiveMode)
+    && workflowPhase === WORKFLOW_PHASES.INTERACTIONS
+    && Boolean(votingEnabled)
+    && votesPerUser > 0
+    && typeof getUserVoteCount === 'function';
+  const doneVotingCount = showVotingProgress
+    ? Object.keys(presenceData || {}).filter(uid => getUserVoteCount(uid) >= votesPerUser).length
+    : 0;
+
   const label = `${activeUsers} ${activeUsers === 1 ? 'user' : 'users'} viewing this board`;
   const hasUsers = usersList.length > 0;
   const isOpen = showPopover && hasUsers;
@@ -68,6 +88,11 @@ function UserCounter() {
 
       {isOpen && (
         <div className="user-counter-popover" id={popoverId}>
+          {showVotingProgress && (
+            <p className="user-counter-voting-progress">
+              {doneVotingCount} of {usersList.length} done voting
+            </p>
+          )}
           <ul className="user-counter-list">
             {usersList.map((user) => {
               const displayName = user.displayName || 'Anonymous';

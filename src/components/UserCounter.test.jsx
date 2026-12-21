@@ -126,4 +126,49 @@ describe('UserCounter Component', () => {
       expect(screen.getByText('Alice')).toBeInTheDocument();
     });
   });
+  describe('Vote step progress', () => {
+    const presenceData = {
+      u1: { uid: 'u1', displayName: 'Alice' },
+      u2: { uid: 'u2', displayName: 'Bob' }
+    };
+
+    const renderOpen = (overrides = {}) => {
+      const votes = { u1: 3, u2: 1, gone: 3, ...overrides.votes };
+      useBoardContext.mockReturnValue({
+        activeUsers: 2,
+        boardId: 'test-board-id',
+        presenceData,
+        retrospectiveMode: true,
+        workflowPhase: 'INTERACTIONS',
+        votingEnabled: true,
+        votesPerUser: 3,
+        getUserVoteCount: uid => votes[uid] || 0,
+        ...overrides.context
+      });
+      const utils = render(<UserCounter />);
+      fireEvent.click(screen.getByRole('button', { name: '2 users viewing this board' }));
+      return utils;
+    };
+
+    it('counts present people who used all their votes, ignoring absent voters', () => {
+      renderOpen();
+      expect(screen.getByText('1 of 2 done voting')).toBeInTheDocument();
+    });
+
+    it('updates when the last person uses their final vote', () => {
+      renderOpen({ votes: { u2: 3 } });
+      expect(screen.getByText('2 of 2 done voting')).toBeInTheDocument();
+    });
+
+    it.each([
+      ['outside the Vote step', { workflowPhase: 'GROUPING' }],
+      ['when the steps are not running', { retrospectiveMode: false }],
+      ['when voting is disabled', { votingEnabled: false }],
+      ['with unlimited votes', { votesPerUser: 0 }]
+    ])('is not shown %s', (_label, context) => {
+      renderOpen({ context });
+      expect(screen.getByText('Alice')).toBeInTheDocument();
+      expect(screen.queryByText(/done voting/)).not.toBeInTheDocument();
+    });
+  });
 });
