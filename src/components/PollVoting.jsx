@@ -71,7 +71,7 @@ const PollVoting = () => {
             <span>Voting Progress</span>
           </div>
           <div className="progress-stats">
-            {votedCount} of {activeUsers} participants have voted ({progressPercentage}%)
+            {votedCount} of {activeUsers} voted ({progressPercentage}%)
           </div>
         </div>
         <div className="progress-bar">
