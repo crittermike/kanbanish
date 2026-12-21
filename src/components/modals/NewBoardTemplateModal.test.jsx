@@ -87,4 +87,14 @@ describe('NewBoardTemplateModal', () => {
     fireEvent.click(screen.getByLabelText('Close'));
     expect(onClose).toHaveBeenCalled();
   });
+
+  test('backdrop click closes it, a click inside does not', () => {
+    renderModal();
+
+    fireEvent.click(screen.getByPlaceholderText('Search templates'));
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('dialog').parentElement);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

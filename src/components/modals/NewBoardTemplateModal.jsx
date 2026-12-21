@@ -92,8 +92,8 @@ const NewBoardTemplateModal = ({ isOpen, onClose, onSelectTemplate, disabled = f
   }
 
   return (
-    <div className="modal-overlay" role="presentation">
-      <div ref={modalRef} className="modal-container template-modal" role="dialog" aria-modal="true" aria-labelledby="template-modal-title">
+    <div className="modal-overlay" onClick={handleClose} role="presentation">
+      <div ref={modalRef} className="modal-container template-modal" onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="template-modal-title">
         <div className="modal-header">
           <h2 id="template-modal-title">Templates</h2>
           <button className="close-button" onClick={handleClose} aria-label="Close">&times;</button>
