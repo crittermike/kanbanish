@@ -161,8 +161,8 @@ const { updateBoardSettings, ... } = useBoardSettings({ boardId, user, ... });
 const { submitPollVote, getPollStats } = usePoll({ boardId, user, ... });
 // 4. useHealthCheck — no hook dependencies
 const { submitHealthCheckVote, ... } = useHealthCheck({ boardId, user, ... });
-// 5. useVoting — depends on activeUsers from usePresence
-const { resetAllVotes, ... } = useVoting({ boardId, user, columns, activeUsers, ... });
+// 5. useVoting — no hook dependencies
+const { resetAllVotes, ... } = useVoting({ boardId, user, columns, ... });
 // 6. useGroups — no hook dependencies
 const { moveCard, ..., removeAllGrouping } = useGroups({ boardId, user, columns });
 // 7. useWorkflow — depends on updateBoardSettings AND removeAllGrouping
@@ -175,7 +175,7 @@ const { startFlow, endFlow, ... } = useWorkflow({ updateBoardSettings, columns, 
 | `useBoardSettings` | Board settings CRUD | `updateBoardSettings` + 6 setting-specific wrappers |
 | `usePoll` | Poll voting | `submitPollVote`, `getPollStats` |
 | `useHealthCheck` | Health check voting | `submitHealthCheckVote`, `getHealthCheckStats` |
-| `useVoting` | Vote operations and counting | `resetAllVotes`, `getTotalVotes`, `getUserVoteCount`, `upvoteGroup`, `downvoteGroup` |
+| `useVoting` | Vote operations and counting | `resetAllVotes`, `getUserVoteCount`, `upvoteGroup`, `downvoteGroup` |
 | `useGroups` | Card grouping | `moveCard`, `createCardGroup`, `ungroupCards`, `removeAllGrouping` |
 | `useWorkflow` | Starting/ending the steps, phase transitions | `startFlow`, `endFlow`, `goToPhase` |
 

@@ -49,7 +49,6 @@ const createMockProps = (overrides = {}) => ({
   boardId: 'board-123',
   user: { uid: 'user1' },
   columns: {},
-  activeUsers: 3,
   votesPerUser: 5,
   multipleVotesAllowed: false,
   retrospectiveMode: false,
@@ -64,83 +63,6 @@ describe('useVoting', () => {
     serverData = {};
     runTransaction.mockImplementation(runServerTransaction);
     mockProps = createMockProps();
-  });
-
-  describe('getTotalVotes', () => {
-    it('should return 0 for empty columns', () => {
-      const { result } = renderHook(() => useVoting(mockProps));
-      expect(result.current.getTotalVotes()).toBe(0);
-    });
-
-    it('should sum votes from cards', () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            cards: {
-              card1: { votes: 3 },
-              card2: { votes: 2 }
-            }
-          }
-        }
-      });
-      const { result } = renderHook(() => useVoting(props));
-      expect(result.current.getTotalVotes()).toBe(5);
-    });
-
-    it('should sum votes from groups', () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            groups: {
-              group1: { votes: 4 },
-              group2: { votes: 1 }
-            }
-          }
-        }
-      });
-      const { result } = renderHook(() => useVoting(props));
-      expect(result.current.getTotalVotes()).toBe(5);
-    });
-
-    it('should sum votes from both cards and groups across columns', () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            cards: { card1: { votes: 2 } },
-            groups: { group1: { votes: 3 } }
-          },
-          col2: {
-            cards: { card2: { votes: 1 } },
-            groups: { group2: { votes: 4 } }
-          }
-        }
-      });
-      const { result } = renderHook(() => useVoting(props));
-      expect(result.current.getTotalVotes()).toBe(10);
-    });
-
-    it('should treat missing votes as 0', () => {
-      const props = createMockProps({
-        columns: {
-          col1: {
-            cards: { card1: {} },
-            groups: { group1: {} }
-          }
-        }
-      });
-      const { result } = renderHook(() => useVoting(props));
-      expect(result.current.getTotalVotes()).toBe(0);
-    });
-
-    it('should handle columns with no cards or groups', () => {
-      const props = createMockProps({
-        columns: {
-          col1: {}
-        }
-      });
-      const { result } = renderHook(() => useVoting(props));
-      expect(result.current.getTotalVotes()).toBe(0);
-    });
   });
 
   describe('getUserVoteCount', () => {
@@ -248,61 +170,6 @@ describe('useVoting', () => {
       });
       const { result } = renderHook(() => useVoting(props));
       expect(result.current.getUserVoteCount('user1')).toBe(0);
-    });
-  });
-
-  describe('getTotalVotesRemaining', () => {
-    it('should return 0 when activeUsers is 0', () => {
-      const props = createMockProps({ activeUsers: 0 });
-      const { result } = renderHook(() => useVoting(props));
-      expect(result.current.getTotalVotesRemaining()).toBe(0);
-    });
-
-    it('should return 0 when activeUsers is null', () => {
-      const props = createMockProps({ activeUsers: null });
-      const { result } = renderHook(() => useVoting(props));
-      expect(result.current.getTotalVotesRemaining()).toBe(0);
-    });
-
-    it('should calculate remaining votes correctly', () => {
-      const props = createMockProps({
-        activeUsers: 3,
-        votesPerUser: 5,
-        columns: {}
-      });
-      const { result } = renderHook(() => useVoting(props));
-      // 3 users * 5 votes = 15 total, 0 cast = 15 remaining
-      expect(result.current.getTotalVotesRemaining()).toBe(15);
-    });
-
-    it('should subtract cast votes from total', () => {
-      const props = createMockProps({
-        activeUsers: 2,
-        votesPerUser: 5,
-        columns: {
-          col1: {
-            cards: { card1: { votes: 3 } }
-          }
-        }
-      });
-      const { result } = renderHook(() => useVoting(props));
-      // 2 users * 5 votes = 10 total, 3 cast = 7 remaining
-      expect(result.current.getTotalVotesRemaining()).toBe(7);
-    });
-
-    it('should never return negative remaining votes', () => {
-      const props = createMockProps({
-        activeUsers: 1,
-        votesPerUser: 2,
-        columns: {
-          col1: {
-            cards: { card1: { votes: 10 } }
-          }
-        }
-      });
-      const { result } = renderHook(() => useVoting(props));
-      // 1 * 2 = 2 total, 10 cast => max(0, -8) = 0
-      expect(result.current.getTotalVotesRemaining()).toBe(0);
     });
   });
 
