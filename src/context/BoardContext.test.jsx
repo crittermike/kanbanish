@@ -1,7 +1,7 @@
 import { render, screen, act } from '@testing-library/react';
 import { ref, onValue, remove, set } from 'firebase/database';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { auth, get } from '../utils/firebase';
+import { auth, get, signInAnonymously } from '../utils/firebase';
 import { BoardProvider, useBoardContext } from './BoardContext';
 
 const { showNotification, recordAction, discardAction } = vi.hoisted(() => ({
@@ -175,6 +175,29 @@ describe('BoardProvider board listener', () => {
 
       expect(contextValue.boardStatus).toBe('error');
       expect(showNotification).toHaveBeenCalledWith('Could not load this board');
+    });
+
+    it('shows an error when anonymous sign-in fails', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const signInError = new Error('auth/network-request-failed');
+      signInAnonymously.mockRejectedValueOnce(signInError);
+      auth.onAuthStateChanged.mockImplementation(cb => {
+        Promise.resolve().then(() => cb(null));
+        return () => {};
+      });
+
+      render(
+        <BoardProvider initialBoardId="board-1">
+          <TitleProbe />
+        </BoardProvider>
+      );
+      await act(async () => {});
+
+      expect(signInAnonymously).toHaveBeenCalledWith(auth);
+      expect(contextValue.boardStatus).toBe('error');
+      expect(showNotification).toHaveBeenCalledWith('Could not load this board');
+      expect(consoleError).toHaveBeenCalledWith('Error signing in:', signInError);
+      expect(onValue).not.toHaveBeenCalledWith('boards/board-1', expect.anything(), expect.anything());
     });
   });
 
