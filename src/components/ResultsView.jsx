@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight } from 'react-feather';
 import { useBoardContext } from '../context/BoardContext';
+import { useNotification } from '../context/NotificationContext';
+import { addCardsWithData } from '../utils/boardUtils';
+import { sortColumnEntries } from '../utils/columnOrder';
 import { WORKFLOW_PHASES } from '../utils/workflowUtils';
 import Card from './Card';
 import CardGroup from './CardGroup';
@@ -18,6 +21,73 @@ const getItemLabel = item => {
     ? (item.data?.name || 'Unnamed Group')
     : (item.data?.content || 'Untitled card');
   return String(text).replace(/\s+/g, ' ').trim();
+};
+
+const ActionItemInput = ({ columnId, columnTitle, onCardsAdded }) => {
+  const { boardId, user, displayName, userColor, recordAction, discardAction } = useBoardContext();
+  const { showNotification } = useNotification();
+  const [text, setText] = useState('');
+
+  const save = () => {
+    if (!boardId || !text.trim()) {
+      return;
+    }
+    const submitted = text;
+    let action = null;
+    // Same "Card added" history as adding a card in the column itself
+    const recordAdd = cards => {
+      onCardsAdded?.(cards);
+      if (!recordAction) {
+        return;
+      }
+      const columnPath = `boards/${boardId}/columns/${columnId}`;
+      action = {
+        description: 'Card added',
+        undo: cards.map(card => ({ type: 'remove', path: `${columnPath}/cards/${card.id}` })),
+        redo: [{
+          type: 'setChildren',
+          path: columnPath,
+          children: Object.fromEntries(cards.map(card => [`cards/${card.id}`, card.data]))
+        }]
+      };
+      recordAction(action);
+    };
+    setText('');
+    addCardsWithData(boardId, columnId, [submitted], user, displayName, userColor, recordAdd)
+      .catch(error => {
+        if (action) {
+          discardAction?.(action);
+        }
+        console.error('Error adding card:', error);
+        // Keep the failed text, next to anything typed (or restored by another failed save) meanwhile
+        setText(current => (current.trim() ? `${submitted} ${current}` : submitted));
+        showNotification('Error adding card');
+      });
+  };
+
+  const handleKeyDown = e => {
+    if (e.key !== 'Enter' || e.nativeEvent?.isComposing || e.keyCode === 229) {
+      return;
+    }
+    e.preventDefault();
+    save();
+  };
+
+  const placeholder = `Add an action item to ${columnTitle || 'Untitled'}…`;
+
+  return (
+    <div className="results-action-item">
+      <input
+        type="text"
+        className="results-action-item-input"
+        value={text}
+        onChange={e => setText(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder={placeholder}
+        aria-label={placeholder}
+      />
+    </div>
+  );
 };
 
 const ResultsJumpList = ({ items, currentIndex, discussedItems = {}, onSelect }) => {
@@ -202,16 +272,38 @@ const ResultsView = ({ onExpandCard = null }) => {
     columns,
     discussedItems,
     markItemDiscussed,
-    flowStartedAt
+    flowStartedAt,
+    columnOrder
   } = useBoardContext();
   // Marks this client already tried to write, so a rejected write is not retried in a loop
   const attemptedMarksRef = useRef(new Set());
+  // An added action item joins the sorted list and can shift the item under discussion,
+  // so that item stays current until the shared index is moved to its new position
+  const [keptItem, setKeptItem] = useState(null);
 
   const isResults = workflowPhase === WORKFLOW_PHASES.RESULTS;
   const resultItems = isResults ? getSortedItemsForResults() : [];
-  const currentItemId = resultItems.length
-    ? resultItems[Math.max(0, Math.min(resultsViewIndex, resultItems.length - 1))].id
-    : null;
+  const sharedIndex = Math.max(0, Math.min(resultsViewIndex, resultItems.length - 1));
+  const keptIndex = keptItem && resultsViewIndex === keptItem.fromIndex
+    ? resultItems.findIndex(item => item.id === keptItem.itemId)
+    : -1;
+  const shownIndex = keptIndex >= 0 ? keptIndex : sharedIndex;
+  const currentItemId = resultItems.length ? resultItems[shownIndex].id : null;
+  const keptCardsShown = !!keptItem && keptItem.cardIds.every(cardId => resultItems.some(item => item.id === cardId));
+
+  useEffect(() => {
+    if (!keptItem) {
+      return;
+    }
+    if (keptIndex < 0) {
+      // Someone navigated meanwhile, or the item is gone
+      setKeptItem(null);
+    } else if (keptIndex !== sharedIndex) {
+      goToResult(keptIndex);
+    } else if (keptCardsShown) {
+      setKeptItem(null);
+    }
+  }, [keptItem, keptIndex, sharedIndex, keptCardsShown, goToResult]);
   const currentAlreadyDiscussed = !!(currentItemId && discussedItems?.[currentItemId]);
 
   // Whoever sees an item as current records it, so the mark is shared with the whole board
@@ -265,7 +357,7 @@ const ResultsView = ({ onExpandCard = null }) => {
   const sortedItems = resultItems;
   const totalItems = sortedItems.length;
   // The shared index can outlive a shrinking item list; show the last item instead of getting stuck
-  const currentIndex = Math.max(0, Math.min(resultsViewIndex, totalItems - 1));
+  const currentIndex = shownIndex;
   const currentItem = sortedItems[currentIndex];
 
   if (totalItems === 0) {
@@ -309,6 +401,9 @@ const ResultsView = ({ onExpandCard = null }) => {
       contextLabel: 'Discuss'
     });
   };
+
+  const actionColumn = sortColumnEntries(columns, columnOrder)
+    .find(([, column]) => /action/i.test(column?.title || ''));
 
   const atFirst = currentIndex === 0;
   const atLast = currentIndex === totalItems - 1;
@@ -362,6 +457,19 @@ const ResultsView = ({ onExpandCard = null }) => {
           cardData={currentItem.data}
           columnId={currentItem.columnId}
           onExpandCard={handleExpandResultCard}
+        />
+      )}
+
+      {actionColumn && (
+        <ActionItemInput
+          key={actionColumn[0]}
+          columnId={actionColumn[0]}
+          columnTitle={actionColumn[1].title}
+          onCardsAdded={cards => setKeptItem({
+            itemId: currentItem.id,
+            fromIndex: resultsViewIndex,
+            cardIds: cards.map(card => card.id)
+          })}
         />
       )}
     </div>

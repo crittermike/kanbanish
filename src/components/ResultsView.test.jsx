@@ -1,7 +1,18 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { useBoardContext } from '../context/BoardContext';
+import { addCardsWithData } from '../utils/boardUtils';
 import ResultsView from './ResultsView';
+
+const showNotification = vi.fn();
+
+vi.mock('../context/NotificationContext', () => ({
+  useNotification: () => ({ showNotification })
+}));
+
+vi.mock('../utils/boardUtils', () => ({
+  addCardsWithData: vi.fn()
+}));
 
 vi.mock('../context/BoardContext', () => ({
   useBoardContext: vi.fn()
@@ -430,6 +441,179 @@ describe('ResultsView', () => {
       fireEvent.keyDown(screen.getByLabelText('typing'), { key: 'Home' });
 
       expect(goToResult).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('action item input', () => {
+    const actionContext = {
+      ...baseContext,
+      boardId: 'board-1',
+      user: { uid: 'user-1' },
+      displayName: 'Ana',
+      userColor: '#fff',
+      recordAction: vi.fn(),
+      discardAction: vi.fn(),
+      columnOrder: null,
+      columns: {
+        ...baseContext.columns,
+        'col-3': { title: 'Action Items', cards: {} }
+      }
+    };
+    const placeholder = 'Add an action item to Action Items…';
+
+    it('is hidden when no column title contains "action"', () => {
+      useBoardContext.mockReturnValue(baseContext);
+
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    it('adds the text as a card to the action column on Enter and clears', async () => {
+      const recordAction = vi.fn();
+      addCardsWithData.mockReset();
+      addCardsWithData.mockImplementation((boardId, columnId, contents, user, name, color, onCards) => {
+        const cards = [{ id: 'new-card', data: { content: contents[0] } }];
+        onCards(cards);
+        return Promise.resolve(cards);
+      });
+      useBoardContext.mockReturnValue({ ...actionContext, recordAction });
+
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const input = screen.getByRole('textbox', { name: placeholder });
+      expect(input).toHaveAttribute('placeholder', placeholder);
+      fireEvent.change(input, { target: { value: 'Fix the build' } });
+      fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+      expect(addCardsWithData).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(addCardsWithData).toHaveBeenCalledWith(
+        'board-1', 'col-3', ['Fix the build'], { uid: 'user-1' }, 'Ana', '#fff', expect.any(Function)
+      );
+      expect(input).toHaveValue('');
+      expect(recordAction).toHaveBeenCalledWith(expect.objectContaining({ description: 'Card added' }));
+      expect(actionContext.navigateResults).not.toHaveBeenCalled();
+    });
+
+    it('ignores whitespace-only input', () => {
+      addCardsWithData.mockReset();
+      useBoardContext.mockReturnValue(actionContext);
+
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const input = screen.getByRole('textbox', { name: placeholder });
+      fireEvent.change(input, { target: { value: '   ' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      expect(addCardsWithData).not.toHaveBeenCalled();
+    });
+
+    it('keeps the text and shows an error toast when the save fails', async () => {
+      const discardAction = vi.fn();
+      addCardsWithData.mockReset();
+      addCardsWithData.mockImplementation((boardId, columnId, contents, user, name, color, onCards) => {
+        onCards([{ id: 'new-card', data: { content: contents[0] } }]);
+        return Promise.reject(new Error('denied'));
+      });
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      showNotification.mockClear();
+      useBoardContext.mockReturnValue({ ...actionContext, discardAction });
+
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const input = screen.getByRole('textbox', { name: placeholder });
+      fireEvent.change(input, { target: { value: 'Fix the build' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      await waitFor(() => expect(showNotification).toHaveBeenCalledWith('Error adding card'));
+      expect(input).toHaveValue('Fix the build');
+      expect(discardAction).toHaveBeenCalled();
+      console.error.mockRestore();
+    });
+
+    it('keeps every failed draft when overlapping saves fail', async () => {
+      const rejects = [];
+      addCardsWithData.mockReset();
+      addCardsWithData.mockImplementation(() => new Promise((_, reject) => rejects.push(reject)));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      useBoardContext.mockReturnValue(actionContext);
+
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const input = screen.getByRole('textbox', { name: placeholder });
+      fireEvent.change(input, { target: { value: 'First' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.change(input, { target: { value: 'Second' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      rejects[0](new Error('denied'));
+      await waitFor(() => expect(input).toHaveValue('First'));
+      rejects[1](new Error('denied'));
+      await waitFor(() => expect(input).toHaveValue('Second First'));
+      console.error.mockRestore();
+    });
+
+    it('keeps the item under discussion current when the new card sorts before it', () => {
+      const goToResult = vi.fn();
+      const markItemDiscussed = vi.fn();
+      const quietGroup = {
+        type: 'group',
+        id: 'group-2',
+        columnId: 'col-3',
+        votes: 0,
+        data: { name: 'Quiet group', cardIds: [] }
+      };
+      const newCard = {
+        type: 'card',
+        id: 'new-card',
+        columnId: 'col-3',
+        votes: 0,
+        data: { content: 'Fix the build' }
+      };
+      const [topCard] = baseContext.getSortedItemsForResults();
+      const context = {
+        ...actionContext,
+        resultsViewIndex: 1,
+        goToResult,
+        markItemDiscussed,
+        discussedItems: { 'card-1': true, 'group-2': true },
+        getSortedItemsForResults: () => [topCard, quietGroup]
+      };
+      addCardsWithData.mockReset();
+      addCardsWithData.mockImplementation((boardId, columnId, contents, user, name, color, onCards) => {
+        const cards = [{ id: 'new-card', data: { content: contents[0] } }];
+        onCards(cards);
+        return new Promise(() => {});
+      });
+      useBoardContext.mockReturnValue(context);
+
+      const { rerender } = render(<ResultsView onExpandCard={vi.fn()} />);
+      const input = screen.getByRole('textbox', { name: placeholder });
+      fireEvent.change(input, { target: { value: 'Fix the build' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      // The new 0-vote card lands before the current 0-vote group
+      useBoardContext.mockReturnValue({
+        ...context,
+        getSortedItemsForResults: () => [topCard, newCard, quietGroup]
+      });
+      rerender(<ResultsView onExpandCard={vi.fn()} />);
+
+      expect(screen.getByRole('button', { name: 'Quiet group' })).toBeInTheDocument();
+      expect(goToResult).toHaveBeenCalledWith(2);
+      expect(markItemDiscussed).not.toHaveBeenCalled();
+
+      // Once the shared index follows, the shared position is shown again
+      useBoardContext.mockReturnValue({
+        ...context,
+        resultsViewIndex: 2,
+        getSortedItemsForResults: () => [topCard, newCard, quietGroup]
+      });
+      rerender(<ResultsView onExpandCard={vi.fn()} />);
+      expect(screen.getByRole('button', { name: 'Quiet group' })).toBeInTheDocument();
+      expect(goToResult).toHaveBeenCalledTimes(1);
     });
   });
 });
