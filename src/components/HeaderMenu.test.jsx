@@ -65,6 +65,19 @@ describe('HeaderMenu', () => {
     expect(item('Second')).toHaveFocus();
   });
 
+  test('Left and Right arrows are prevented and leave focus and the menu as they were', () => {
+    renderMenu();
+    openMenu();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowDown' });
+
+    for (const key of ['ArrowLeft', 'ArrowRight']) {
+      const notCancelled = fireEvent.keyDown(item('Second'), { key });
+      expect(notCancelled).toBe(false);
+      expect(item('Second')).toHaveFocus();
+      expect(screen.getByRole('menu')).toBeInTheDocument();
+    }
+  });
+
   test('Home and End jump to the first and last enabled items', () => {
     renderMenu();
     openMenu();
