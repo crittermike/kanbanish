@@ -129,7 +129,7 @@ describe('ExportBoardModal with Card Grouping', () => {
     
     // Check that grouped cards are properly formatted as list items
     expect(content).toContain('- **Grouped card 1** (3 votes)');
-    expect(content).toContain('- **Grouped card 2** (1 votes)');
+    expect(content).toContain('- **Grouped card 2** (1 vote)');
     
     // Check that individual card is still present
     expect(content).toContain('### Individual card (2 votes)');
@@ -165,7 +165,7 @@ describe('ExportBoardModal with Card Grouping', () => {
     
     // Check that grouped cards are properly indented
     expect(content).toContain('  • Grouped card 1 (3 votes)');
-    expect(content).toContain('  • Grouped card 2 (1 votes)');
+    expect(content).toContain('  • Grouped card 2 (1 vote)');
     
     // Check that individual card is still present
     expect(content).toContain('Individual card (2 votes)');
@@ -179,6 +179,37 @@ describe('ExportBoardModal with Card Grouping', () => {
     // Check that ungrouped card comments are not indented  
     expect(content).toContain('Comments:\n- Test comment');
     expect(content).toContain('👍 (1)');
+  });
+
+  test('writes "1 vote" for one-vote cards and groups in markdown and plain text', () => {
+    boardContext = {
+      boardTitle: 'Test Board',
+      columns: {
+        column1: {
+          title: 'To Do',
+          cards: {
+            loose: { content: 'Loose card', votes: 1 },
+            grouped: { content: 'Grouped card', votes: 1, groupId: 'g1' }
+          },
+          groups: { g1: { name: 'One group', votes: 1, cardIds: ['grouped'] } }
+        }
+      }
+    };
+    render(<ExportBoardModal {...mockProps} />);
+
+    const markdown = screen.getByRole('textbox').value;
+    expect(markdown).toContain('### 📁 One group (1 vote)');
+    expect(markdown).toContain('**Grouped card** (1 vote)');
+    expect(markdown).toContain('### Loose card (1 vote)');
+
+    fireEvent.click(screen.getByRole('radio', { name: /plain text/i }));
+    const text = screen.getByRole('textbox').value;
+    expect(text).toContain('📁 One group (1 vote)');
+    expect(text).toContain('  • Grouped card (1 vote)');
+    expect(text).toContain('Loose card (1 vote)');
+    expect(`${markdown}${text}`).not.toContain('1 votes');
+
+    boardContext = mockBoardContext;
   });
 });
 
@@ -983,7 +1014,7 @@ describe('ExportBoardModal - hidden interactions before Discuss', () => {
 
     [/markdown/i, /plain text/i].forEach(formatName => {
       const content = exportIn(formatName);
-      expect(content).toContain('Solo card (1 votes)');
+      expect(content).toContain('Solo card (1 vote)');
       expect(content).toMatch(/📁 Visible group \n/);
       expect(content).toMatch(/Grouped card(\*\*)? \n/);
       expect(content).not.toMatch(/\((7|9|11) votes\)/);
@@ -1009,8 +1040,8 @@ describe('ExportBoardModal - hidden interactions before Discuss', () => {
     boardContext = context;
     render(<ExportBoardModal {...mockProps} />);
 
-    expect(exportIn(/markdown/i)).toContain('(-1 votes)');
-    expect(exportIn(/plain text/i)).toContain('(-1 votes)');
+    expect(exportIn(/markdown/i)).toContain('(-1 vote)');
+    expect(exportIn(/plain text/i)).toContain('(-1 vote)');
     expect(exportIn(/csv/i)).toContain('To Do,Visible group,,-1,,,');
 
     const json = JSON.parse(exportIn(/json/i));
@@ -1084,7 +1115,7 @@ describe('ExportBoardModal - multi-line cards', () => {
 
   test('keeps votes and tags in the heading and puts later lines below it', () => {
     expect(renderMarkdown()).toContain(
-      '### First line (1 votes) [tag]\n\nSecond line\n\n**Comments:**\n\n- Comment one\n  Comment two\n'
+      '### First line (1 vote) [tag]\n\nSecond line\n\n**Comments:**\n\n- Comment one\n  Comment two\n'
     );
   });
 
@@ -1113,7 +1144,7 @@ describe('ExportBoardModal - multi-line cards', () => {
 
   test('plain text keeps votes and tags on the underlined first line and puts later lines below it', () => {
     expect(renderPlainText()).toContain(
-      'First line (1 votes) (tags: tag)\n----------\n\nSecond line\n\nComments:\n'
+      'First line (1 vote) (tags: tag)\n----------\n\nSecond line\n\nComments:\n'
     );
   });
 
