@@ -56,6 +56,11 @@ const HeaderMenu = ({ className = '', buttonClassName = '', label, title, button
   }, [isOpen, close]);
 
   const handleMenuKeyDown = (e) => {
+    // Keep page-level ←/→ handlers (e.g. Discuss navigation) from acting behind the open menu.
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      return;
+    }
     const items = Array.from(menuRef.current?.querySelectorAll(ITEM_SELECTOR) || []);
     if (items.length === 0) return;
     const index = items.indexOf(document.activeElement);
