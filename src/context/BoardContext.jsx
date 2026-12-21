@@ -393,10 +393,9 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
 
   // Voting operations
   const {
-    resetAllVotes, getTotalVotes, getUserVoteCount,
-    getTotalVotesRemaining, upvoteGroup, downvoteGroup
+    resetAllVotes, getUserVoteCount, upvoteGroup, downvoteGroup
   } = useVoting({
-    boardId, user, columns, activeUsers,
+    boardId, user, columns,
     votesPerUser, multipleVotesAllowed, retrospectiveMode
   });
 
@@ -532,7 +531,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     setRetrospectiveMode, updateBoardSettings,
     showDisplayNames, updateShowDisplayNames, detailNavigationHintsDismissed,
     boardRef, moveCard, resetAllVotes,
-    getTotalVotes, getUserVoteCount, getTotalVotesRemaining, darkMode,
+    getUserVoteCount, darkMode,
       updateDarkMode,
       // Tags
       boardTags,
@@ -607,7 +606,7 @@ export const BoardProvider = ({ children, initialBoardId = null }) => {
     setRetrospectiveMode, updateBoardSettings,
     showDisplayNames, updateShowDisplayNames, detailNavigationHintsDismissed,
     boardRef, moveCard, resetAllVotes,
-    getTotalVotes, getUserVoteCount, getTotalVotesRemaining, darkMode, boardTags,
+    getUserVoteCount, darkMode, boardTags,
     displayName, userColor, updateDisplayName, updateUserColor, clearDisplayName,
     prefsLoaded,
     activeUsers, presenceData, workflowPhase, setWorkflowPhase,

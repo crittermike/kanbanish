@@ -54,8 +54,7 @@ describe('ResultsView', () => {
           'card-3': { content: 'Second grouped card' }
         }
       }
-    },
-    getTotalVotes: () => 9
+    }
   };
 
   it('opens the current card in detail view using results-order navigation', () => {
@@ -99,8 +98,7 @@ describe('ResultsView', () => {
             'card-3': { content: 'Second grouped card' }
           }
         }
-      },
-      getTotalVotes: () => 4
+      }
     });
 
     render(<ResultsView onExpandCard={onExpandCard} />);

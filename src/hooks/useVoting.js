@@ -23,40 +23,16 @@ const clearVotes = item => {
  * @param {string|null} params.boardId - Current board ID
  * @param {Object|null} params.user - Current Firebase user
  * @param {Object} params.columns - Board columns data
- * @param {number} params.activeUsers - Number of active users
  * @param {number} params.votesPerUser - Votes allowed per user
  * @param {boolean} params.multipleVotesAllowed - Whether multiple votes are allowed
 
  * @returns {Object} Voting operations
  */
 export const useVoting = ({
-  boardId, user, columns, activeUsers,
+  boardId, user, columns,
   votesPerUser, multipleVotesAllowed
 }) => {
   const { showNotification } = useNotification();
-  // Calculate total votes across all cards and groups
-  const getTotalVotes = useCallback(() => {
-    let totalVotes = 0;
-
-    Object.values(columns).forEach(column => {
-      // Sum votes from all cards
-      if (column.cards) {
-        Object.values(column.cards).forEach(card => {
-          totalVotes += card.votes || 0;
-        });
-      }
-
-      // Sum votes from all groups
-      if (column.groups) {
-        Object.values(column.groups).forEach(group => {
-          totalVotes += group.votes || 0;
-        });
-      }
-    });
-
-    return totalVotes;
-  }, [columns]);
-
   // Calculate total votes cast by a specific user across all cards and groups
   const getUserVoteCount = useCallback((userId) => {
     if (!userId) return 0;
@@ -85,16 +61,6 @@ export const useVoting = ({
 
     return userVotes;
   }, [columns]);
-
-  // Calculate total votes remaining across all active users
-  const getTotalVotesRemaining = useCallback(() => {
-    if (!activeUsers || activeUsers === 0) return 0;
-    
-    const totalPossibleVotes = activeUsers * votesPerUser;
-    const totalVotesCast = getTotalVotes();
-    
-    return Math.max(0, totalPossibleVotes - totalVotesCast);
-  }, [activeUsers, votesPerUser, getTotalVotes]);
 
   // Reset all votes in the board
   const resetAllVotes = useCallback(() => {
@@ -263,9 +229,7 @@ export const useVoting = ({
 
   return {
     resetAllVotes,
-    getTotalVotes,
     getUserVoteCount,
-    getTotalVotesRemaining,
     upvoteGroup,
     downvoteGroup
   };
