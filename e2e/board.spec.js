@@ -259,7 +259,7 @@ test.describe('Board', () => {
     await expect(remoteRating).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: 'See results', exact: true }).click();
     await expect(page.getByTestId('health-overall-score')).toHaveText('4.0');
-    await expect(page.locator('.health-results-participants')).toHaveText('2');
+    await expect(page.locator('.health-results-participants')).toHaveText('2 participants');
 
     await steps.getByRole('button', { name: 'Group', exact: true }).click();
     await expect(page.locator('.column-title').first()).toHaveText(/^Good stuff/);

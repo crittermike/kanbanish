@@ -144,9 +144,11 @@ describe('HealthCheckResults Component', () => {
       }
     });
 
-    render(<HealthCheckResults />);
+    const { container } = render(<HealthCheckResults />);
 
-    expect(screen.getByText('4')).toBeInTheDocument();
+    const participants = container.querySelector('.health-results-participants');
+    expect(participants).toHaveTextContent(/^4 participants$/);
+    expect(participants.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   });
 
   test('shows correct overall label for great score', () => {
@@ -241,9 +243,10 @@ describe('HealthCheckResults Component', () => {
       healthCheckVotes: { teamwork: { u1: 5 } }
     });
 
-    render(<HealthCheckResults />);
+    const { container } = render(<HealthCheckResults />);
 
     expect(screen.getByTestId('health-result-teamwork')).toHaveTextContent('5.0');
+    expect(container.querySelector('.health-results-participants')).toHaveTextContent(/^1 participant$/);
   });
 
   test('shows question descriptions as tooltips', () => {

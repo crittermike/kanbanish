@@ -112,8 +112,9 @@ const HealthCheckResults = () => {
         )}
         <span className={`health-results-label score-color-${overallLevel}`}>{getScoreLabel(overallAverage)}</span>
         <span className="health-results-participants">
-          <Users size={14} />
+          <Users size={14} aria-hidden="true" />
           {totalParticipants}
+          <span className="visually-hidden">{totalParticipants === 1 ? ' participant' : ' participants'}</span>
         </span>
       </div>
 

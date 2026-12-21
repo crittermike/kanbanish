@@ -145,7 +145,7 @@ describe('PollVoting Component', () => {
     render(<PollVoting />);
 
     expect(screen.getByText('Voting Progress')).toBeInTheDocument();
-    expect(screen.getByText('5 of 8 participants have voted (63%)')).toBeInTheDocument();
+    expect(screen.getByText('5 of 8 voted (63%)')).toBeInTheDocument();
   });
 
   test('shows completion message when all participants have voted', () => {
@@ -172,7 +172,7 @@ describe('PollVoting Component', () => {
 
     const { container } = render(<PollVoting />);
 
-    expect(screen.getByText('199 of 200 participants have voted (99%)')).toBeInTheDocument();
+    expect(screen.getByText('199 of 200 voted (99%)')).toBeInTheDocument();
     expect(container.querySelector('.progress-fill')).toHaveStyle({ width: '99%' });
     expect(screen.queryByText('✓ All participants have voted! Ready to view results.')).not.toBeInTheDocument();
   });
@@ -187,7 +187,7 @@ describe('PollVoting Component', () => {
 
     const { container } = render(<PollVoting />);
 
-    expect(screen.getByText('3 of 3 participants have voted (100%)')).toBeInTheDocument();
+    expect(screen.getByText('3 of 3 voted (100%)')).toBeInTheDocument();
     expect(container.querySelector('.progress-fill')).toHaveStyle({ width: '100%' });
     expect(screen.getByText('✓ All participants have voted! Ready to view results.')).toBeInTheDocument();
   });
