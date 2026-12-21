@@ -714,7 +714,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
 };
 
 function toFilenameSlug(title) {
-  return (title || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+  return (title || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
 }
 
 function roundAverage(average) {

@@ -734,6 +734,7 @@ describe('ExportBoardModal - download', () => {
     ['Café review', 'café-review.md'],
     ['振り返り', '振り返り.md'],
     ['Ретро', 'ретро.md'],
+    ['हिन्दी', 'हिन्दी.md'],
     ['  --Sprint 3!!  ', 'sprint-3.md'],
     ['!!! 🎉 ???', 'my-board.md'],
     ['', 'my-board.md'],
