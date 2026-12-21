@@ -196,8 +196,13 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
       });
   }, [isCreating, user, onOpenBoard, onClearTemplateLinkError]);
 
-  // Navigate to a board
-  const handleOpenBoard = (boardId) => {
+  // Plain left clicks open the board in place; modified or middle clicks
+  // fall through so the browser can open the link in a new tab or window.
+  const handleOpenBoardClick = (e, boardId) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      return;
+    }
+    e.preventDefault();
     onOpenBoard(boardId);
   };
 
@@ -226,13 +231,13 @@ function Dashboard({ onOpenBoard, darkMode, onToggleDarkMode, templateLinkFailed
       <div key={board.id} className="dashboard-board-card">
         <div className="dashboard-board-info">
           <h3 className="dashboard-board-title">
-            <button
-              type="button"
+            <a
+              href={`?board=${encodeURIComponent(board.id)}`}
               className="dashboard-board-open"
-              onClick={() => handleOpenBoard(board.id)}
+              onClick={e => handleOpenBoardClick(e, board.id)}
             >
               {title}
-            </button>
+            </a>
           </h3>
           <div className="dashboard-board-meta">
             {loadingMeta.has(board.id) ? (
