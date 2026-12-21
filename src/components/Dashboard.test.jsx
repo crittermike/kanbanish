@@ -382,14 +382,19 @@ describe('Dashboard Component', () => {
     expect(mockTogglePin).toHaveBeenCalledWith('board-1');
   });
 
-  test('opens a board with its title button, and Pin/Remove are named by the title', async () => {
+  test('opens a board with its title link, and Pin/Remove are named by the title', async () => {
     await renderRecentBoards([
       { id: 'board-pinned', title: 'Pinned One', lastVisited: Date.now(), cardCount: 0, pinned: true },
       { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned: false },
       { id: 'board-2', title: '', lastVisited: Date.now(), cardCount: 0, pinned: false }
     ]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Board One' }));
+    expect(screen.getByRole('link', { name: 'Pinned One' })).toHaveAttribute('href', '?board=board-pinned');
+    expect(screen.getByRole('link', { name: 'Untitled Board' })).toHaveAttribute('href', '?board=board-2');
+    const link = screen.getByRole('link', { name: 'Board One' });
+    expect(link).toHaveAttribute('href', '?board=board-1');
+
+    expect(fireEvent.click(link)).toBe(false);
     expect(mockOnOpenBoard).toHaveBeenCalledTimes(1);
     expect(mockOnOpenBoard).toHaveBeenCalledWith('board-1');
 
@@ -398,14 +403,29 @@ describe('Dashboard Component', () => {
     expect(screen.getByRole('button', { name: 'Pin Untitled Board' })).toHaveAttribute('title', 'Pin board');
     expect(screen.getByRole('button', { name: 'Remove Untitled Board from list' })).toBeInTheDocument();
 
-    const row = screen.getByRole('button', { name: 'Board One' }).closest('.dashboard-board-card');
+    const row = link.closest('.dashboard-board-card');
     expect(row).not.toHaveAttribute('role');
     expect(row).not.toHaveAttribute('tabindex');
-    expect(Array.from(row.querySelectorAll('button')).map(b => b.getAttribute('aria-label') || b.textContent))
+    expect(Array.from(row.querySelectorAll('a, button')).map(b => b.getAttribute('aria-label') || b.textContent))
       .toEqual(['Board One', 'Pin Board One', 'Remove Board One from list']);
-    document.querySelectorAll('button, [role="button"]').forEach(el => {
-      expect(el.querySelector('button, [role="button"]')).toBeNull();
+    document.querySelectorAll('a, button, [role="button"]').forEach(el => {
+      expect(el.querySelector('a, button, [role="button"]')).toBeNull();
     });
+  });
+
+  test.each([
+    ['ctrl click', { button: 0, ctrlKey: true }],
+    ['meta click', { button: 0, metaKey: true }],
+    ['shift click', { button: 0, shiftKey: true }],
+    ['alt click', { button: 0, altKey: true }],
+    ['middle click', { button: 1 }]
+  ])('leaves a %s on a board title to the browser', async (_name, init) => {
+    await renderRecentBoards([
+      { id: 'board-1', title: 'Board One', lastVisited: Date.now(), cardCount: 0, pinned: false }
+    ]);
+
+    expect(fireEvent.click(screen.getByRole('link', { name: 'Board One' }), init)).toBe(true);
+    expect(mockOnOpenBoard).not.toHaveBeenCalled();
   });
 
   test.each([

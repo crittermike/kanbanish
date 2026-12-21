@@ -431,10 +431,15 @@
   color: inherit;
   font: inherit;
   text-align: left;
+  text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: pointer;
+}
+
+.dashboard-board-open:hover {
+  text-decoration: none;
 }
 
 .dashboard-board-open::after {
