@@ -728,6 +728,37 @@ describe('ExportBoardModal - download', () => {
 
     document.createElement.mockRestore();
   });
+
+  test.each([
+    ['Retro – 2026-12-21', 'retro-2026-12-21.md'],
+    ['Café review', 'café-review.md'],
+    ['振り返り', '振り返り.md'],
+    ['Ретро', 'ретро.md'],
+    ['  --Sprint 3!!  ', 'sprint-3.md'],
+    ['!!! 🎉 ???', 'my-board.md'],
+    ['', 'my-board.md'],
+  ])('download filename for title %j is %s', (boardTitle, expected) => {
+    global.URL.createObjectURL = vi.fn().mockReturnValue('blob:test');
+    global.URL.revokeObjectURL = vi.fn();
+    const createdLinks = [];
+    const originalCreateElement = document.createElement.bind(document);
+    vi.spyOn(document, 'createElement').mockImplementation((tag) => {
+      const el = originalCreateElement(tag);
+      if (tag === 'a') {
+        createdLinks.push(el);
+      }
+      return el;
+    });
+    boardContext = { ...mockBoardContext, boardTitle };
+
+    try {
+      render(<ExportBoardModal {...mockProps} />);
+      fireEvent.click(screen.getByText('Download File'));
+      expect(createdLinks[createdLinks.length - 1].download).toBe(expected);
+    } finally {
+      boardContext = mockBoardContext;
+    }
+  });
 });
 
 describe('ExportBoardModal - hidden cards during Add', () => {

@@ -623,7 +623,7 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
   const downloadFile = () => {
     const formatOption = FORMAT_OPTIONS.find(f => f.value === format);
     const ext = formatOption ? formatOption.ext : '.txt';
-    const title = (boardTitle || DEFAULT_BOARD_TITLE).replace(/[^a-z0-9]/gi, '-').toLowerCase();
+    const title = toFilenameSlug(boardTitle) || toFilenameSlug(DEFAULT_BOARD_TITLE);
     const filename = `${title}${ext}`;
 
     const mimeTypes = {
@@ -712,6 +712,10 @@ const ExportBoardModal = ({ isOpen, onClose }) => {
     </div>
   );
 };
+
+function toFilenameSlug(title) {
+  return (title || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '');
+}
 
 function roundAverage(average) {
   return Math.round(average * 10) / 10;
