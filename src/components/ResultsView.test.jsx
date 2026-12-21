@@ -532,5 +532,88 @@ describe('ResultsView', () => {
       expect(discardAction).toHaveBeenCalled();
       console.error.mockRestore();
     });
+
+    it('keeps every failed draft when overlapping saves fail', async () => {
+      const rejects = [];
+      addCardsWithData.mockReset();
+      addCardsWithData.mockImplementation(() => new Promise((_, reject) => rejects.push(reject)));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      useBoardContext.mockReturnValue(actionContext);
+
+      render(<ResultsView onExpandCard={vi.fn()} />);
+
+      const input = screen.getByRole('textbox', { name: placeholder });
+      fireEvent.change(input, { target: { value: 'First' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.change(input, { target: { value: 'Second' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      rejects[0](new Error('denied'));
+      await waitFor(() => expect(input).toHaveValue('First'));
+      rejects[1](new Error('denied'));
+      await waitFor(() => expect(input).toHaveValue('Second First'));
+      console.error.mockRestore();
+    });
+
+    it('keeps the item under discussion current when the new card sorts before it', () => {
+      const goToResult = vi.fn();
+      const markItemDiscussed = vi.fn();
+      const quietGroup = {
+        type: 'group',
+        id: 'group-2',
+        columnId: 'col-3',
+        votes: 0,
+        data: { name: 'Quiet group', cardIds: [] }
+      };
+      const newCard = {
+        type: 'card',
+        id: 'new-card',
+        columnId: 'col-3',
+        votes: 0,
+        data: { content: 'Fix the build' }
+      };
+      const [topCard] = baseContext.getSortedItemsForResults();
+      const context = {
+        ...actionContext,
+        resultsViewIndex: 1,
+        goToResult,
+        markItemDiscussed,
+        discussedItems: { 'card-1': true, 'group-2': true },
+        getSortedItemsForResults: () => [topCard, quietGroup]
+      };
+      addCardsWithData.mockReset();
+      addCardsWithData.mockImplementation((boardId, columnId, contents, user, name, color, onCards) => {
+        const cards = [{ id: 'new-card', data: { content: contents[0] } }];
+        onCards(cards);
+        return new Promise(() => {});
+      });
+      useBoardContext.mockReturnValue(context);
+
+      const { rerender } = render(<ResultsView onExpandCard={vi.fn()} />);
+      const input = screen.getByRole('textbox', { name: placeholder });
+      fireEvent.change(input, { target: { value: 'Fix the build' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+
+      // The new 0-vote card lands before the current 0-vote group
+      useBoardContext.mockReturnValue({
+        ...context,
+        getSortedItemsForResults: () => [topCard, newCard, quietGroup]
+      });
+      rerender(<ResultsView onExpandCard={vi.fn()} />);
+
+      expect(screen.getByRole('button', { name: 'Quiet group' })).toBeInTheDocument();
+      expect(goToResult).toHaveBeenCalledWith(2);
+      expect(markItemDiscussed).not.toHaveBeenCalled();
+
+      // Once the shared index follows, the shared position is shown again
+      useBoardContext.mockReturnValue({
+        ...context,
+        resultsViewIndex: 2,
+        getSortedItemsForResults: () => [topCard, newCard, quietGroup]
+      });
+      rerender(<ResultsView onExpandCard={vi.fn()} />);
+      expect(screen.getByRole('button', { name: 'Quiet group' })).toBeInTheDocument();
+      expect(goToResult).toHaveBeenCalledTimes(1);
+    });
   });
 });

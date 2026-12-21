@@ -23,7 +23,7 @@ const getItemLabel = item => {
   return String(text).replace(/\s+/g, ' ').trim();
 };
 
-const ActionItemInput = ({ columnId, columnTitle }) => {
+const ActionItemInput = ({ columnId, columnTitle, onCardsAdded }) => {
   const { boardId, user, displayName, userColor, recordAction, discardAction } = useBoardContext();
   const { showNotification } = useNotification();
   const [text, setText] = useState('');
@@ -36,6 +36,7 @@ const ActionItemInput = ({ columnId, columnTitle }) => {
     let action = null;
     // Same "Card added" history as adding a card in the column itself
     const recordAdd = cards => {
+      onCardsAdded?.(cards);
       if (!recordAction) {
         return;
       }
@@ -58,8 +59,8 @@ const ActionItemInput = ({ columnId, columnTitle }) => {
           discardAction?.(action);
         }
         console.error('Error adding card:', error);
-        // Keep the text unless something new was typed meanwhile
-        setText(current => (current ? current : submitted));
+        // Keep the failed text, next to anything typed (or restored by another failed save) meanwhile
+        setText(current => (current.trim() ? `${submitted} ${current}` : submitted));
         showNotification('Error adding card');
       });
   };
@@ -276,12 +277,33 @@ const ResultsView = ({ onExpandCard = null }) => {
   } = useBoardContext();
   // Marks this client already tried to write, so a rejected write is not retried in a loop
   const attemptedMarksRef = useRef(new Set());
+  // An added action item joins the sorted list and can shift the item under discussion,
+  // so that item stays current until the shared index is moved to its new position
+  const [keptItem, setKeptItem] = useState(null);
 
   const isResults = workflowPhase === WORKFLOW_PHASES.RESULTS;
   const resultItems = isResults ? getSortedItemsForResults() : [];
-  const currentItemId = resultItems.length
-    ? resultItems[Math.max(0, Math.min(resultsViewIndex, resultItems.length - 1))].id
-    : null;
+  const sharedIndex = Math.max(0, Math.min(resultsViewIndex, resultItems.length - 1));
+  const keptIndex = keptItem && resultsViewIndex === keptItem.fromIndex
+    ? resultItems.findIndex(item => item.id === keptItem.itemId)
+    : -1;
+  const shownIndex = keptIndex >= 0 ? keptIndex : sharedIndex;
+  const currentItemId = resultItems.length ? resultItems[shownIndex].id : null;
+  const keptCardsShown = !!keptItem && keptItem.cardIds.every(cardId => resultItems.some(item => item.id === cardId));
+
+  useEffect(() => {
+    if (!keptItem) {
+      return;
+    }
+    if (keptIndex < 0) {
+      // Someone navigated meanwhile, or the item is gone
+      setKeptItem(null);
+    } else if (keptIndex !== sharedIndex) {
+      goToResult(keptIndex);
+    } else if (keptCardsShown) {
+      setKeptItem(null);
+    }
+  }, [keptItem, keptIndex, sharedIndex, keptCardsShown, goToResult]);
   const currentAlreadyDiscussed = !!(currentItemId && discussedItems?.[currentItemId]);
 
   // Whoever sees an item as current records it, so the mark is shared with the whole board
@@ -335,7 +357,7 @@ const ResultsView = ({ onExpandCard = null }) => {
   const sortedItems = resultItems;
   const totalItems = sortedItems.length;
   // The shared index can outlive a shrinking item list; show the last item instead of getting stuck
-  const currentIndex = Math.max(0, Math.min(resultsViewIndex, totalItems - 1));
+  const currentIndex = shownIndex;
   const currentItem = sortedItems[currentIndex];
 
   if (totalItems === 0) {
@@ -443,6 +465,11 @@ const ResultsView = ({ onExpandCard = null }) => {
           key={actionColumn[0]}
           columnId={actionColumn[0]}
           columnTitle={actionColumn[1].title}
+          onCardsAdded={cards => setKeptItem({
+            itemId: currentItem.id,
+            fromIndex: resultsViewIndex,
+            cardIds: cards.map(card => card.id)
+          })}
         />
       )}
     </div>
